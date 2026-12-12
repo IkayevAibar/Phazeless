@@ -56,7 +56,17 @@ namespace Phazeless.Character
 
         // ---- state ----
         public float Strength { get; private set; } = 1f;
-        public bool IsLimp { get; private set; }
+
+        /// <summary>True while SetLimp holds the body limp or while <see cref="Incapacitated"/>.</summary>
+        public bool IsLimp => _limp || Incapacitated;
+
+        /// <summary>
+        /// Limp no matter what SetLimp is called with (a debug toggle, a timed knockdown running
+        /// out, AI, network). Owned by Combat.Health: set when the character dies and cleared only
+        /// by Revive, so a dead body cannot stand up again.
+        /// </summary>
+        public bool Incapacitated { get; set; }
+
         public bool IsGrounded { get; private set; }
         public Vector3 GroundPoint { get; private set; }
         public float TotalMass { get; private set; }
@@ -74,6 +84,9 @@ namespace Phazeless.Character
         readonly Quaternion[] _targetPose = new Quaternion[System.Enum.GetValues(typeof(BodyPartId)).Length];
         readonly RaycastHit[] _hits = new RaycastHit[16];
         readonly List<Rigidbody> _attachments = new List<Rigidbody>();
+        // Mass each attachment had when registered: a destroyed Rigidbody can no longer be asked.
+        readonly List<float> _attachmentMasses = new List<float>();
+        bool _limp;
         float _limpTimer;
 
         void Awake()
@@ -122,16 +135,26 @@ namespace Phazeless.Character
         {
             if (body == null || _attachments.Contains(body)) return;
             _attachments.Add(body);
+            _attachmentMasses.Add(body.mass);
             TotalMass += body.mass;
             IgnoreBoneCollisions(body, true);
         }
 
-        /// <summary>Undo <see cref="RegisterAttachment"/>, e.g. when a weapon is dropped.</summary>
+        /// <summary>
+        /// Undo <see cref="RegisterAttachment"/>, e.g. when a weapon is dropped. Also works for a
+        /// body that has already been destroyed (its registered mass is taken off).
+        /// </summary>
         public void UnregisterAttachment(Rigidbody body)
         {
-            if (body == null || !_attachments.Remove(body)) return;
-            TotalMass -= body.mass;
-            IgnoreBoneCollisions(body, false);
+            if (ReferenceEquals(body, null)) return;
+            int i = -1;
+            for (int k = 0; k < _attachments.Count; k++)
+                if (ReferenceEquals(_attachments[k], body)) { i = k; break; }
+            if (i < 0) return;
+            TotalMass -= _attachmentMasses[i];
+            _attachments.RemoveAt(i);
+            _attachmentMasses.RemoveAt(i);
+            if (body != null) IgnoreBoneCollisions(body, false); // a destroyed body has no colliders left
         }
 
         void IgnoreBoneCollisions(Rigidbody body, bool ignore)
@@ -146,10 +169,13 @@ namespace Phazeless.Character
             }
         }
 
-        /// <summary>Go limp for <paramref name="seconds"/> (or until SetLimp(false) if seconds &lt;= 0).</summary>
+        /// <summary>
+        /// Go limp for <paramref name="seconds"/> (or until SetLimp(false) if seconds &lt;= 0).
+        /// Has no visible effect while <see cref="Incapacitated"/>: the body stays limp.
+        /// </summary>
         public void SetLimp(bool limp, float seconds = 0f)
         {
-            IsLimp = limp;
+            _limp = limp;
             _limpTimer = limp && seconds > 0f ? seconds : 0f;
         }
 
@@ -172,10 +198,10 @@ namespace Phazeless.Character
         {
             float dt = Time.fixedDeltaTime;
 
-            if (IsLimp && _limpTimer > 0f)
+            if (_limp && _limpTimer > 0f)
             {
                 _limpTimer -= dt;
-                if (_limpTimer <= 0f) IsLimp = false;
+                if (_limpTimer <= 0f) _limp = false;
             }
             float targetStrength = IsLimp ? 0f : 1f;
             Strength = Mathf.MoveTowards(Strength, targetStrength, dt / (IsLimp ? 0.15f : RecoverTime));
@@ -214,7 +240,7 @@ namespace Phazeless.Character
             {
                 var h = _hits[i];
                 if (h.distance <= 0f) continue; // started inside a collider
-                if (IsOwnCollider(h.collider)) continue;
+                if (IsOwnCollider(h.collider) || IsCharacterCollider(h.collider)) continue;
                 if (h.distance < best)
                 {
                     best = h.distance;
@@ -228,6 +254,17 @@ namespace Phazeless.Character
         {
             var rb = c.attachedRigidbody;
             return rb != null && (rb.transform.parent == transform || _attachments.Contains(rb));
+        }
+
+        /// <summary>
+        /// A bone or held weapon of another character (they all hang under an ActiveRagdoll root).
+        /// Not ground: an opponent's blade under the pelvis would otherwise make the hover spring
+        /// lift this body onto it.
+        /// </summary>
+        static bool IsCharacterCollider(Collider c)
+        {
+            var rb = c.attachedRigidbody;
+            return rb != null && rb.GetComponentInParent<ActiveRagdoll>() != null;
         }
 
         void ApplyHover()

@@ -97,6 +97,12 @@ namespace Phazeless.Sandbox
             }
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
+
+            // Physics.autoSyncTransforms is off: push the floor's position/scale (and everything else
+            // created above) into PhysX now. Otherwise ActiveRagdoll's first ground probe, which runs
+            // before the next simulation step syncs them, sees the floor as a 1 m cube at the origin
+            // and the hover spring launches the characters.
+            Physics.SyncTransforms();
         }
 
         static GameObject Box(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)

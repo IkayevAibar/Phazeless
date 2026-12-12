@@ -101,8 +101,14 @@ namespace Phazeless.Combat
         public float BraceDamper = 50f;
         [Tooltip("Below this ragdoll Strength the arm is not driven (state Disabled).")]
         public float MinStrength = 0.15f;
-        [Tooltip("When true the blade deals damage only in the Attack state (attack button held).")]
+        [Tooltip("When true the blade deals damage only in the Attack state (attack button held), once the " +
+                 "blend into the attack pose has finished.")]
         public bool DamageOnlyWhileAttacking = true;
+
+        [Header("Input")]
+        [Tooltip("Seconds without a Submit after which Attack and Block count as released (0 = never). " +
+                 "Covers a disabled controller or a dropped input stream.")]
+        public float InputTimeout = 0.25f;
 
         public SwordArmState State { get; private set; } = SwordArmState.Disabled;
         public Sword Sword { get; private set; }
@@ -112,13 +118,18 @@ namespace Phazeless.Combat
 
         /// <summary>
         /// Where the aim is heading, clamped to [-1, 1] on both axes. Submit moves it by AimDelta;
-        /// AI and tests may also set it directly while <see cref="State"/> is Attack. It is reset
-        /// to AttackStartAim each time an attack begins.
+        /// AI and tests may also set it directly. It is reset to AttackStartAim each time an attack
+        /// begins, unless it was set since the previous physics step (so Attack can be pressed and
+        /// the aim chosen together).
         /// </summary>
         public Vector2 AimTarget
         {
             get => _aimTarget;
-            set => _aimTarget = ClampAim(value);
+            set
+            {
+                _aimTarget = ClampAim(value);
+                _aimTargetSet = true;
+            }
         }
 
         /// <summary>World position the hand is being driven to (for gizmos and tests).</summary>
@@ -135,8 +146,10 @@ namespace Phazeless.Combat
         bool _initialized;
 
         bool _attack, _block;
+        float _sinceSubmit = float.PositiveInfinity; // simulated seconds since the last Submit
         Vector2 _pendingAimDelta;
         Vector2 _aimTarget;
+        bool _aimTargetSet; // AimTarget written from outside since the last FixedUpdate
 
         // Current pose in the aim frame, and the pose the running transition started from.
         Vector3 _hand, _blade, _fromHand, _fromBlade;
@@ -155,13 +168,15 @@ namespace Phazeless.Combat
         /// <summary>
         /// Latch the held buttons and add the aim delta. Call from Update or FixedUpdate, any number
         /// of times per physics step: buttons take the latest value, deltas add up until the next
-        /// FixedUpdate consumes them.
+        /// FixedUpdate consumes them. Deltas only count while Attack is held. Without a Submit for
+        /// <see cref="InputTimeout"/> seconds both buttons count as released.
         /// </summary>
         public void Submit(in SwordArmInput input)
         {
             _attack = input.Attack;
             _block = input.Block;
-            _pendingAimDelta += input.AimDelta;
+            if (input.Attack) _pendingAimDelta += input.AimDelta;
+            _sinceSubmit = 0f;
         }
 
         /// <summary>
@@ -215,11 +230,31 @@ namespace Phazeless.Combat
             State = SwordArmState.Disabled;
         }
 
+        void OnDestroy()
+        {
+            // The sword is a separate object under the ragdoll root; it goes with its arm.
+            // (Sword.OnDestroy gives the wielder its mass back.)
+            if (Sword != null) Destroy(Sword.gameObject);
+        }
+
         void FixedUpdate()
         {
+            // Only an AimTarget written since the previous step survives the start of an attack.
+            bool aimTargetSet = _aimTargetSet;
+            _aimTargetSet = false;
             if (!EnsureInitialized()) return;
             float dt = Time.fixedDeltaTime;
             float strength = _ragdoll.Strength;
+            if (_gait == null) _gait = GetComponent<ProceduralGait>(); // may have been added later
+
+            // Input that stopped arriving (controller disabled, control handed over, stream dropped)
+            // must not hold the buttons forever.
+            _sinceSubmit += dt;
+            if (InputTimeout > 0f && _sinceSubmit > InputTimeout)
+            {
+                _attack = _block = false;
+                _pendingAimDelta = Vector2.zero;
+            }
 
             // Stronger drives on the arm that carries the sword, and the feet braced.
             _upper.BaseSpring = ShoulderSpring; _upper.BaseDamper = ShoulderDamper;
@@ -235,10 +270,11 @@ namespace Phazeless.Combat
                 : _block ? SwordArmState.Block
                 : _attack ? SwordArmState.Attack
                 : SwordArmState.Guard;
-            if (next != State) Enter(next);
-            // Only a deliberate attack hurts: moving between poses (to guard, to block, getting up)
-            // swings the blade fast enough to count as a hit otherwise.
-            Sword.CanDamage = active && (State == SwordArmState.Attack || !DamageOnlyWhileAttacking);
+            if (next != State) Enter(next, aimTargetSet);
+            // Only a deliberate attack hurts: moving between poses (to guard, to block, getting up,
+            // and from guard into the attack's start pose) swings the blade fast enough to count as
+            // a hit otherwise. So in Attack the blade is harmless until that entry blend is done.
+            Sword.CanDamage = active && (!DamageOnlyWhileAttacking || (State == SwordArmState.Attack && _blend >= 1f));
 
             if (!active)
             {
@@ -353,12 +389,14 @@ namespace Phazeless.Combat
             BladeTarget = frame * _blade;
         }
 
-        void Enter(SwordArmState next)
+        void Enter(SwordArmState next, bool keepAimTarget)
         {
             if (next == SwordArmState.Attack)
             {
-                // Deltas submitted together with the press still count (added in FixedUpdate).
-                _aimTarget = Aim = AttackStartAim;
+                // Deltas submitted together with the press still count (added in FixedUpdate), and so
+                // does an AimTarget set together with the press: the aim then heads there from the start.
+                Aim = AttackStartAim;
+                if (!keepAimTarget) _aimTarget = AttackStartAim;
             }
             if (State == SwordArmState.Disabled)
             {

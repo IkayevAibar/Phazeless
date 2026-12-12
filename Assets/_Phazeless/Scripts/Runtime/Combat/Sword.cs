@@ -36,6 +36,8 @@ namespace Phazeless.Combat
         [Tooltip("Collision impulse (N*s) below which a contact is a graze or a speculative contact that never " +
                  "became a touch. For scale: this sword moving at MinHitSpeed carries about 3.6 N*s.")]
         public float MinHitImpulse = 0.3f;
+        [Tooltip("Off: contacts never call Health.ApplyHit (co-op: only the host turns contacts into damage).")]
+        public bool AppliesDamage = true;
 
         [Header("Built by SwordBuilder")]
         public Rigidbody Body;
@@ -46,7 +48,10 @@ namespace Phazeless.Combat
         [Tooltip("Distance from the grip to the tip along local +Z.")]
         public float Length = 0.97f;
 
-        /// <summary>False while the wielder is limp or dead, so a flopping sword does not hurt anyone.</summary>
+        /// <summary>
+        /// Set every step by SwordArmController: false while the wielder is limp or dead, and outside
+        /// a deliberate attack, so a flopping or repositioning sword does not hurt anyone.
+        /// </summary>
         public bool CanDamage { get; set; } = true;
 
         /// <summary>Raised after Health accepted a hit: (hit, target, final damage after multipliers).</summary>
@@ -56,6 +61,7 @@ namespace Phazeless.Combat
         public Vector3 TipVelocity => Body.GetPointVelocity(TipPosition);
 
         readonly Dictionary<Health, float> _lastHitTime = new Dictionary<Health, float>();
+        readonly List<Health> _expired = new List<Health>();
         Quaternion _startLocalRotation = Quaternion.identity;
         Vector3 _stepVelocity, _stepAngularVelocity, _stepCenterOfMass;
 
@@ -96,6 +102,12 @@ namespace Phazeless.Combat
 
         void FixedUpdate() => SnapshotVelocity();
 
+        void OnDestroy()
+        {
+            // Give the wielder its weight and bone collisions back (Body may already be destroyed).
+            if (Wielder != null) Wielder.UnregisterAttachment(Body);
+        }
+
         void SnapshotVelocity()
         {
             if (Body == null) return;
@@ -112,7 +124,7 @@ namespace Phazeless.Combat
 
         void HandleCollision(Collision collision)
         {
-            if (!CanDamage || Body == null) return;
+            if (!CanDamage || !AppliesDamage || Body == null) return;
             // Not the contact separation: a speculative contact reports the gap from before the step
             // even when the blade closes it within the step. The impulse says whether it really landed.
             if (collision.impulse.sqrMagnitude < MinHitImpulse * MinHitImpulse) return;
@@ -158,9 +170,19 @@ namespace Phazeless.Combat
             float final = target.ApplyHit(in hit);
             if (final <= 0f) return;
 
-            if (_lastHitTime.Count > 32) _lastHitTime.Clear(); // destroyed targets; cheap to forget
+            if (_lastHitTime.Count > 32) PruneCooldowns();
             _lastHitTime[target] = Time.time;
             Hit?.Invoke(hit, target, final);
+        }
+
+        /// <summary>Forget targets whose cooldown is over or that were destroyed; running cooldowns stay.</summary>
+        void PruneCooldowns()
+        {
+            _expired.Clear();
+            foreach (var pair in _lastHitTime)
+                if (pair.Key == null || Time.time - pair.Value >= HitCooldown) _expired.Add(pair.Key);
+            foreach (var h in _expired) _lastHitTime.Remove(h);
+            _expired.Clear();
         }
 
         /// <summary>

@@ -38,7 +38,15 @@ namespace Phazeless.Combat
         [Tooltip("Limp seconds for a hit of twice the knockdown threshold or more.")]
         public float KnockdownMaxSeconds = 2.5f;
 
-        public float Current { get; private set; }
+        /// <summary>
+        /// Hit points left. Follows MaxHealth until the first hit (or Revive), so MaxHealth can be
+        /// set right after AddComponent.
+        /// </summary>
+        public float Current
+        {
+            get => _currentSet ? _current : MaxHealth;
+            private set { _current = value; _currentSet = true; }
+        }
         public bool IsDead { get; private set; }
 
         /// <summary>Raised for every accepted hit: (hit, final damage).</summary>
@@ -48,11 +56,12 @@ namespace Phazeless.Combat
 
         ActiveRagdoll _ragdoll;
         float _reviveTimer = -1f;
+        float _current;
+        bool _currentSet;
 
         void Awake()
         {
             _ragdoll = GetComponent<ActiveRagdoll>();
-            Current = MaxHealth;
         }
 
         void Update()
@@ -93,7 +102,11 @@ namespace Phazeless.Combat
             _reviveTimer = -1f;
             Current = MaxHealth;
             IsDead = false;
-            if (_ragdoll != null) _ragdoll.SetLimp(false);
+            if (_ragdoll != null)
+            {
+                _ragdoll.Incapacitated = false;
+                _ragdoll.SetLimp(false); // also cancels a knockdown that was still running
+            }
             Revived?.Invoke();
         }
 
@@ -120,7 +133,8 @@ namespace Phazeless.Combat
         void Die()
         {
             IsDead = true;
-            if (_ragdoll != null) _ragdoll.SetLimp(true); // no timer: limp until revived
+            // Held limp until Revive, whatever else calls SetLimp in the meantime.
+            if (_ragdoll != null) _ragdoll.Incapacitated = true;
             Died?.Invoke();
             if (RespawnDelay > 0f) _reviveTimer = RespawnDelay;
         }

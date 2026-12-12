@@ -72,6 +72,7 @@ namespace Phazeless.Character
             float speed = input.Run ? RunSpeed : WalkSpeed;
             _ragdoll.DesiredVelocity = move * speed;
 
+            if (_swordArm == null) _swordArm = GetComponent<SwordArmController>(); // may be added after Start
             bool armed = _swordArm != null && _swordArm.isActiveAndEnabled;
             if (armed)
             {

@@ -466,6 +466,269 @@ namespace Phazeless.Tests
             Assert.That(PelvisTilt(r), Is.LessThan(MaxStandTiltDeg), "Pelvis not upright at the end");
             Assert.AreEqual(SwordArmState.Guard, arm.State, "Sword arm not back in Guard");
         }
+
+        [UnityTest]
+        public IEnumerator Dead_StaysDown_WhateverSetLimpSays_UntilRevived()
+        {
+            var go = MakeCharacter("Corpse", Vector3.zero, 0f, armed: true, health: true);
+            var r = go.GetComponent<ActiveRagdoll>();
+            var arm = go.GetComponent<SwordArmController>();
+            var health = go.GetComponent<Health>();
+            Assert.AreEqual(0f, health.RespawnDelay, "RespawnDelay default changed");
+
+            for (int i = 0; i < Steps(1f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+            }
+            health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 1000f, Point = r.Pelvis.position });
+            Assert.IsTrue(health.IsDead, "Not dead after a large hit");
+            Assert.IsTrue(r.IsLimp, "Not limp after dying");
+
+            // Let the body fall.
+            for (int i = 0; i < Steps(1f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+            }
+
+            // Everything that used to stand a dead body back up.
+            r.SetLimp(false);
+            Assert.IsTrue(r.IsLimp, "SetLimp(false) made a dead body not limp");
+            r.SetLimp(!r.IsLimp); // PlayerController's R debug toggle
+            Assert.IsTrue(r.IsLimp, "The limp toggle made a dead body not limp");
+            r.SetLimp(true, 0.2f); // a timed knockdown that runs out
+
+            bool alwaysLimp = true;
+            float maxStrength = 0f, maxHeight = float.MinValue;
+            int canDamageSteps = 0, notDisabledSteps = 0;
+            for (int i = 0; i < Steps(2f); i++) // longer than RecoverTime
+            {
+                arm.Submit(new SwordArmInput { Attack = true });
+                yield return new WaitForFixedUpdate();
+                alwaysLimp &= r.IsLimp;
+                maxStrength = Mathf.Max(maxStrength, r.Strength);
+                maxHeight = Mathf.Max(maxHeight, PelvisHeight(r));
+                if (arm.Sword.CanDamage) canDamageSteps++;
+                if (arm.State != SwordArmState.Disabled) notDisabledSteps++;
+            }
+            Debug.Log($"[TEST] Dead 2s after SetLimp(false)/toggle/timed limp: always limp {alwaysLimp}, max strength {maxStrength:F3}, " +
+                      $"max pelvis height {maxHeight:F3}, CanDamage steps {canDamageSteps}, non-Disabled arm steps {notDisabledSteps}");
+
+            Assert.IsTrue(alwaysLimp, "Dead body stopped being limp");
+            Assert.That(maxStrength, Is.LessThan(0.01f), "Dead body regained strength");
+            Assert.That(maxHeight, Is.LessThan(r.StandHeight - 0.3f), "Dead body got up");
+            Assert.AreEqual(0, canDamageSteps, "A dead wielder's sword could deal damage");
+            Assert.AreEqual(0, notDisabledSteps, "A dead wielder's sword arm left Disabled");
+
+            health.Revive();
+            Assert.IsFalse(health.IsDead, "Still dead after Revive");
+            Assert.IsFalse(r.IsLimp, "Still limp after Revive");
+            for (int i = 0; i < Steps(5f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+            }
+            Debug.Log($"[TEST] Revived +5s: pelvis height {PelvisHeight(r):F3}, tilt {PelvisTilt(r):F1} deg, strength {r.Strength:F2}, " +
+                      $"grounded {r.IsGrounded}, state {arm.State}");
+            Assert.That(r.Strength, Is.GreaterThan(0.99f), "Strength did not come back after Revive");
+            Assert.IsTrue(r.IsGrounded, "Not grounded after Revive");
+            Assert.That(PelvisHeight(r), Is.EqualTo(r.StandHeight).Within(HeightTolerance), "Did not stand up after Revive");
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Sword arm not back in Guard after Revive");
+        }
+
+        [UnityTest]
+        public IEnumerator HoldingAttack_WithoutAimChange_DoesNoDamage()
+        {
+            var attackerGo = MakeCharacter("Attacker", Vector3.zero, 0f, armed: true);
+            var dummyGo = MakeCharacter("Dummy", new Vector3(0f, 0f, 1.4f), 180f, armed: false, health: true);
+            var arm = attackerGo.GetComponent<SwordArmController>();
+            var dummy = dummyGo.GetComponent<Health>();
+            var sword = arm.Sword;
+
+            var hits = new List<string>();
+            float pressTime = 0f;
+            var dummyRagdoll = dummyGo.GetComponent<ActiveRagdoll>();
+            sword.Hit += (hit, target, final) =>
+            {
+                var part = dummyRagdoll.Part(hit.Part).Body;
+                hits.Add($"{hit.Part} final {final:F1} relSpeed {hit.Velocity.magnitude:F2} at {Time.fixedTime - pressTime:F2} s after the press; " +
+                         $"blade point vel {sword.PointVelocityBeforeStep(hit.Point).magnitude:F2}, bone point vel " +
+                         $"{dummyRagdoll.Part(hit.Part).PointVelocityBeforeStep(hit.Point).magnitude:F2} (live {part.GetPointVelocity(hit.Point).magnitude:F2}), " +
+                         $"point {hit.Point}, dummy pelvis h {PelvisHeight(dummyRagdoll):F2} tilt {PelvisTilt(dummyRagdoll):F0}, state {arm.State}");
+            };
+            var spy = sword.gameObject.AddComponent<SwordContactSpy>();
+            spy.Target = dummy;
+
+            for (int i = 0; i < Steps(1f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Not in guard before the press");
+            pressTime = Time.fixedTime;
+
+            float maxTip = 0f, minDist = float.MaxValue, firstCanDamage = -1f;
+            float maxDummyHeight = float.MinValue;
+            int attackSteps = 0;
+            var trace = new System.Text.StringBuilder();
+            for (int i = 0; i < Steps(2f); i++)
+            {
+                arm.Submit(new SwordArmInput { Attack = true }); // no AimDelta, AimTarget untouched
+                yield return new WaitForFixedUpdate();
+                if (arm.State == SwordArmState.Attack) attackSteps++;
+                if (firstCanDamage < 0f && sword.CanDamage) firstCanDamage = (i + 1) * Dt;
+                maxTip = Mathf.Max(maxTip, sword.TipVelocity.magnitude);
+                minDist = Mathf.Min(minDist, BladeDistance(sword, dummyGo));
+                maxDummyHeight = Mathf.Max(maxDummyHeight, PelvisHeight(dummyRagdoll));
+                if (i % 6 == 5)
+                    trace.Append($" t={(i + 1) * Dt:F2}:tip{sword.TipVelocity.magnitude:F1}/tipY{sword.TipPosition.y:F2}" +
+                                 $"/d{BladeDistance(sword, dummyGo):F3}/dh{PelvisHeight(dummyRagdoll):F2}/dgp{dummyRagdoll.GroundPoint.y:F2}" +
+                                 $"/dTilt{PelvisTilt(dummyRagdoll):F0}" +
+                                 $"/footL{dummyRagdoll.Part(BodyPartId.FootL).Body.linearVelocity.magnitude:F1}/{(sword.CanDamage ? "D" : "-")}");
+            }
+            Debug.Log($"[TEST] Hold Attack trace:{trace}");
+            foreach (var h in hits) Debug.Log($"[TEST] Hit while only holding Attack: {h}");
+            Debug.Log($"[TEST] Hold Attack 2s, no aim: dummy health {dummy.Current:F1}/{dummy.MaxHealth}, hits {hits.Count}, " +
+                      $"Attack-state steps {attackSteps}/{Steps(2f)}, CanDamage first at {firstCanDamage:F2} s, max tip speed {maxTip:F2} m/s, " +
+                      $"min blade-dummy dist {minDist:F3} m, contact callbacks {spy.Contacts} (max impulse {spy.MaxImpulse:F3} N*s), aim {arm.Aim}, " +
+                      $"dummy max pelvis height {maxDummyHeight:F3}");
+
+            Assert.AreEqual(SwordArmState.Attack, arm.State, "Not in Attack while holding Attack");
+            // The dummy's ground probe must not take the attacker's blade for ground (it used to stand on it).
+            Assert.That(maxDummyHeight, Is.LessThan(dummyRagdoll.StandHeight + HeightTolerance), "Dummy was lifted onto the blade");
+            Assert.AreEqual(0, hits.Count, "Pressing Attack alone was a damaging blow");
+            Assert.AreEqual(dummy.MaxHealth, dummy.Current, "Dummy took damage from pressing Attack alone");
+        }
+
+        [UnityTest]
+        public IEnumerator Attack_IsReleased_WhenSubmitStops()
+        {
+            var go = MakeCharacter("Abandoned", Vector3.zero, 0f, armed: true);
+            var arm = go.GetComponent<SwordArmController>();
+            for (int i = 0; i < Steps(1f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Not in guard before the press");
+
+            arm.Submit(new SwordArmInput { Attack = true }); // once, then never again
+            yield return new WaitForFixedUpdate();
+            Assert.AreEqual(SwordArmState.Attack, arm.State, "One Submit(Attack) did not enter Attack");
+
+            int limit = Mathf.CeilToInt(arm.InputTimeout / Dt) + 5;
+            int steps = 0;
+            while (arm.State == SwordArmState.Attack && steps < limit)
+            {
+                yield return new WaitForFixedUpdate();
+                steps++;
+            }
+            Debug.Log($"[TEST] Input timeout {arm.InputTimeout} s: left Attack {steps} steps ({steps * Dt:F3} s) after the first Attack step, " +
+                      $"state {arm.State}");
+
+            Assert.AreEqual(SwordArmState.Guard, arm.State, $"Still attacking {steps} steps after the last Submit");
+            Assert.That(steps, Is.GreaterThanOrEqualTo(Steps(arm.InputTimeout) - 2), "Released well before InputTimeout");
+        }
+
+        [UnityTest]
+        public IEnumerator AimTarget_SetWithAttackPress_IsKept()
+        {
+            var go = MakeCharacter("Aimer", Vector3.zero, 0f, armed: true);
+            var arm = go.GetComponent<SwordArmController>();
+            for (int i = 0; i < Steps(1f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Not in guard before the press");
+
+            var aim = new Vector2(0.8f, 0.5f);
+            arm.Submit(new SwordArmInput { Attack = true });
+            arm.AimTarget = aim;
+            yield return new WaitForFixedUpdate();
+            Assert.AreEqual(SwordArmState.Attack, arm.State, "Did not enter Attack");
+            var kept = arm.AimTarget;
+            for (int i = 0; i < 10; i++)
+            {
+                arm.Submit(new SwordArmInput { Attack = true });
+                yield return new WaitForFixedUpdate();
+            }
+            Debug.Log($"[TEST] AimTarget set with the press: target {kept} (wanted {aim}), aim after 10 steps {arm.Aim}");
+            Assert.That(Vector2.Distance(kept, aim), Is.LessThan(1e-4f), "AimTarget set together with the press was overwritten");
+            Assert.That(Vector2.Distance(arm.AimTarget, aim), Is.LessThan(1e-4f), "AimTarget did not stay where it was set");
+            Assert.That(arm.Aim.x, Is.GreaterThan(arm.AttackStartAim.x + 0.5f), "Aim did not move towards the AimTarget");
+
+            // An AimTarget set before the previous physics step still gives way to AttackStartAim.
+            for (int i = 0; i < Steps(0.5f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Did not go back to guard");
+            arm.AimTarget = aim;
+            arm.Submit(new SwordArmInput());
+            yield return new WaitForFixedUpdate();
+            arm.Submit(new SwordArmInput { Attack = true });
+            yield return new WaitForFixedUpdate();
+            Assert.AreEqual(SwordArmState.Attack, arm.State, "Did not enter Attack the second time");
+            Assert.That(Vector2.Distance(arm.AimTarget, arm.AttackStartAim), Is.LessThan(1e-4f),
+                "A stale AimTarget was not reset to AttackStartAim");
+        }
+
+        [UnityTest]
+        public IEnumerator Health_MaxHealthSetRightAfterAddComponent_IsTheStartingHealth()
+        {
+            var go = MakeCharacter("Tough", Vector3.zero, 0f, armed: false);
+            var health = go.AddComponent<Health>();
+            health.MaxHealth = 200f;
+            Assert.AreEqual(200f, health.Current, "Current did not follow MaxHealth set after AddComponent");
+
+            yield return new WaitForFixedUpdate();
+            yield return null;
+            Assert.AreEqual(200f, health.Current, "Current changed by itself");
+
+            float final = health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Point = go.transform.position });
+            Assert.AreEqual(10f, final, 1e-4f, "Chest multiplier changed");
+            Assert.AreEqual(190f, health.Current, 1e-4f, "Hit not taken off MaxHealth");
+            health.MaxHealth = 300f;
+            Assert.AreEqual(190f, health.Current, 1e-4f, "Changing MaxHealth after a hit changed Current");
+            health.Revive();
+            Assert.AreEqual(300f, health.Current, 1e-4f, "Revive did not restore MaxHealth");
+        }
+
+        [UnityTest]
+        public IEnumerator Attachments_CleanUp_WhenDestroyed()
+        {
+            var go = MakeCharacter("Disarmed", Vector3.zero, 0f, armed: false);
+            var r = go.GetComponent<ActiveRagdoll>();
+            float mass0 = r.TotalMass;
+
+            var arm = go.AddComponent<SwordArmController>();
+            Assert.IsTrue(arm.EnsureInitialized());
+            Assert.AreEqual(mass0 + SwordBuilder.Mass, r.TotalMass, 1e-4f, "Sword not added to TotalMass");
+            var swordGo = arm.Sword.gameObject;
+            Object.Destroy(arm);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(swordGo == null, "Sword object outlived its SwordArmController");
+            Assert.AreEqual(mass0, r.TotalMass, 1e-4f, "Sword mass still in TotalMass after the arm was destroyed");
+
+            // Unregistering a body that is already destroyed still takes its mass off.
+            var extra = new GameObject("Extra attachment");
+            _created.Add(extra);
+            var rb = extra.AddComponent<Rigidbody>();
+            rb.mass = 2f;
+            extra.AddComponent<BoxCollider>();
+            r.RegisterAttachment(rb);
+            Assert.AreEqual(mass0 + 2f, r.TotalMass, 1e-4f);
+            Object.Destroy(extra);
+            yield return null;
+            Assert.IsTrue(rb == null, "Extra attachment not destroyed");
+            r.UnregisterAttachment(rb);
+            Assert.AreEqual(mass0, r.TotalMass, 1e-4f, "Destroyed attachment's mass not taken off");
+            yield return new WaitForFixedUpdate();
+        }
     }
 
     /// <summary>Test-only: counts the sword's collision callbacks against one target's bones.</summary>
