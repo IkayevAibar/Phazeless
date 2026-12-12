@@ -1,0 +1,488 @@
+using System.Collections;
+using System.Collections.Generic;
+using NUnit.Framework;
+using Phazeless.Character;
+using Phazeless.Combat;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Phazeless.Tests
+{
+    /// <summary>
+    /// PlayMode tests for the active ragdoll, the sword arm and Health. Every test builds its own
+    /// small scene from code (floor box + characters), steps physics with WaitForFixedUpdate at
+    /// 60 Hz and logs what it measured as "[TEST] ...".
+    /// </summary>
+    public class ActiveRagdollPlayModeTests
+    {
+        const float Dt = 1f / 60f;
+
+        // Fixed before the first run; not tuned to the results.
+        const float HeightTolerance = 0.12f;  // m, |pelvis height - StandHeight|
+        const float MaxStandTiltDeg = 15f;    // pelvis up vs world up while standing
+        const float SettleSeconds = 0.25f;    // ignored at the start of a standing window
+
+        float _savedFixedDt;
+        int _savedSolverIterations, _savedVelocityIterations;
+        readonly List<GameObject> _created = new List<GameObject>();
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            _savedFixedDt = Time.fixedDeltaTime;
+            _savedSolverIterations = Physics.defaultSolverIterations;
+            _savedVelocityIterations = Physics.defaultSolverVelocityIterations;
+
+            Time.fixedDeltaTime = Dt;
+            Physics.defaultSolverIterations = 12;
+            Physics.defaultSolverVelocityIterations = 4;
+
+            // Floor: a thin box (like the sandbox) with its top at y = 0, big enough to walk on.
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "Test Floor";
+            floor.transform.position = new Vector3(0f, -0.25f, 0f);
+            floor.transform.localScale = new Vector3(60f, 0.5f, 60f);
+            _created.Add(floor);
+            // Push the floor's position/scale into PhysX now. Physics.autoSyncTransforms is off, so a
+            // collider created and moved this frame is still a 1 m cube at the origin for scene queries
+            // until the next simulation step. ActiveRagdoll.ProbeGround runs its sphere cast in
+            // FixedUpdate, before that sync: without this line the first test's character sees ground
+            // at y = 0.5 and the hover launches it ~0.28 m into the air (see report).
+            Physics.SyncTransforms();
+            yield return null;
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            foreach (var go in _created)
+                if (go != null) Object.Destroy(go);
+            _created.Clear();
+            yield return null; // let the destroys happen before the next test's first physics step
+
+            Time.fixedDeltaTime = _savedFixedDt;
+            Physics.defaultSolverIterations = _savedSolverIterations;
+            Physics.defaultSolverVelocityIterations = _savedVelocityIterations;
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        GameObject MakeCharacter(string name, Vector3 position, float yaw, bool armed, bool health = false)
+        {
+            // Pose first: ActiveRagdoll.Awake builds the bones and reads the facing right away.
+            var go = new GameObject(name);
+            go.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
+            _created.Add(go);
+            go.AddComponent<ActiveRagdoll>();
+            go.AddComponent<ProceduralGait>();
+            if (health) go.AddComponent<Health>();
+            if (armed)
+            {
+                var sword = go.AddComponent<SwordArmController>();
+                Assert.IsTrue(sword.EnsureInitialized(), "SwordArmController.EnsureInitialized returned false");
+                Assert.IsNotNull(sword.Sword, "No sword after EnsureInitialized");
+            }
+            return go;
+        }
+
+        static float PelvisHeight(ActiveRagdoll r) => r.Pelvis.position.y; // floor top is y = 0
+        static float PelvisTilt(ActiveRagdoll r) => Vector3.Angle(r.Pelvis.transform.up, Vector3.up);
+
+        struct StandStats
+        {
+            public float MinHeight, MaxHeight, MaxTilt, SumHeight;
+            public int Steps, GroundedSteps;
+            public static StandStats New() => new StandStats { MinHeight = float.MaxValue, MaxHeight = float.MinValue };
+
+            public void Add(ActiveRagdoll r)
+            {
+                float h = PelvisHeight(r);
+                MinHeight = Mathf.Min(MinHeight, h);
+                MaxHeight = Mathf.Max(MaxHeight, h);
+                SumHeight += h;
+                MaxTilt = Mathf.Max(MaxTilt, PelvisTilt(r));
+                Steps++;
+                if (r.IsGrounded) GroundedSteps++;
+            }
+
+            public override string ToString() =>
+                $"pelvisHeight min {MinHeight:F3} max {MaxHeight:F3} mean {SumHeight / Mathf.Max(1, Steps):F3}, " +
+                $"maxTilt {MaxTilt:F1} deg, grounded {GroundedSteps}/{Steps} steps";
+        }
+
+        static void AssertStanding(string label, ActiveRagdoll r, StandStats s)
+        {
+            Assert.AreEqual(s.Steps, s.GroundedSteps, $"{label}: not grounded on every step ({s})");
+            Assert.That(s.MinHeight, Is.GreaterThan(r.StandHeight - HeightTolerance), $"{label}: pelvis sank ({s})");
+            Assert.That(s.MaxHeight, Is.LessThan(r.StandHeight + HeightTolerance), $"{label}: pelvis rose ({s})");
+            Assert.That(s.MaxTilt, Is.LessThan(MaxStandTiltDeg), $"{label}: pelvis tilted ({s})");
+        }
+
+        static int Steps(float seconds) => Mathf.RoundToInt(seconds / Dt);
+
+        /// <summary>Smallest distance from points along the blade to any collider of <paramref name="target"/>.</summary>
+        static float BladeDistance(Sword sword, GameObject target)
+        {
+            float best = float.MaxValue;
+            foreach (var c in target.GetComponentsInChildren<Collider>())
+            {
+                for (int i = 0; i <= 6; i++)
+                {
+                    var p = sword.transform.TransformPoint(0f, 0f, Mathf.Lerp(0.12f, sword.Length, i / 6f));
+                    float d = Vector3.Distance(p, c.ClosestPoint(p));
+                    if (d < best) best = d;
+                }
+            }
+            return best;
+        }
+
+        static float PelvisYaw(ActiveRagdoll r)
+        {
+            var f = r.Pelvis.transform.forward;
+            return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>Informational only: keep standing 7 more seconds and log the pelvis/chest every second.</summary>
+        static IEnumerator LogLongStand(string label, ActiveRagdoll r, SwordArmController arm)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < Steps(7f); i++)
+            {
+                if (arm != null) arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+                if (i % 60 == 59)
+                    sb.Append($" t={3 + (i + 1) / 60}s:h{PelvisHeight(r):F3}/pelvisTilt{PelvisTilt(r):F1}" +
+                              $"/chestTilt{Vector3.Angle(r.Part(BodyPartId.Chest).Body.transform.up, Vector3.up):F1}" +
+                              $"/drift{new Vector2(r.Pelvis.position.x, r.Pelvis.position.z).magnitude:F2}");
+            }
+            Debug.Log($"[TEST] {label} long stand (info, not asserted):{sb}");
+        }
+
+        // ------------------------------------------------------------------ tests
+
+        [UnityTest]
+        public IEnumerator Unarmed_StandsUpright_For3Seconds()
+        {
+            var r = MakeCharacter("Unarmed", Vector3.zero, 0f, armed: false).GetComponent<ActiveRagdoll>();
+            var stats = StandStats.New();
+            int n = Steps(3f);
+            for (int i = 0; i < n; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                if (i >= Steps(SettleSeconds)) stats.Add(r);
+            }
+            Debug.Log($"[TEST] Unarmed stand 3s: {stats}; final height {PelvisHeight(r):F3}, StandHeight {r.StandHeight}");
+            yield return LogLongStand("Unarmed", r, null);
+            AssertStanding("Unarmed", r, stats);
+        }
+
+        [UnityTest]
+        public IEnumerator Armed_StandsInGuard_For3Seconds()
+        {
+            var go = MakeCharacter("Armed", Vector3.zero, 0f, armed: true);
+            var r = go.GetComponent<ActiveRagdoll>();
+            var arm = go.GetComponent<SwordArmController>();
+            var stats = StandStats.New();
+            float minSwordY = float.MaxValue, minTipY = float.MaxValue;
+            float maxH = float.MinValue, maxHAt = 0f;
+            var trace = new System.Text.StringBuilder();
+            int n = Steps(3f);
+            for (int i = 0; i < n; i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+                if (i >= Steps(SettleSeconds)) stats.Add(r);
+                minSwordY = Mathf.Min(minSwordY, arm.Sword.Body.worldCenterOfMass.y);
+                minTipY = Mathf.Min(minTipY, arm.Sword.TipPosition.y);
+                float h = PelvisHeight(r);
+                if (h > maxH) { maxH = h; maxHAt = (i + 1) * Dt; }
+                if (i < 90 ? i % 3 == 2 : i % 30 == 29)
+                    trace.Append($" t={(i + 1) * Dt:F2}:h{h:F3}/vy{r.Pelvis.linearVelocity.y:F2}/tilt{PelvisTilt(r):F1}/{(r.IsGrounded ? "G" : "-")}" +
+                                 $"/gp{r.GroundPoint.y:F2}/{arm.State}");
+            }
+            var sword = arm.Sword;
+            Debug.Log($"[TEST] Armed guard trace (max pelvis height {maxH:F3} at t={maxHAt:F2}s):{trace}");
+            Debug.Log($"[TEST] Armed guard 3s: {stats}; state {arm.State}; sword COM y {sword.Body.worldCenterOfMass.y:F3} " +
+                      $"(min {minSwordY:F3}), tip y {sword.TipPosition.y:F3} (min {minTipY:F3}), " +
+                      $"sword-hand dist {Vector3.Distance(sword.transform.position, r.Part(BodyPartId.LowerArmR).transform.TransformPoint(SwordBuilder.GripOnForearm)):F3}");
+            yield return LogLongStand("Armed", r, arm);
+
+            AssertStanding("Armed", r, stats);
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Not in guard");
+            Assert.IsTrue(sword != null && sword.Body != null, "Sword missing");
+            Assert.That(minSwordY, Is.GreaterThan(0f), "Sword centre of mass went below the floor");
+            Assert.That(minTipY, Is.GreaterThan(-0.05f), "Sword tip went through the floor");
+        }
+
+        [UnityTest]
+        public IEnumerator Unarmed_WalksForward_AndStaysUp()
+        {
+            var r = MakeCharacter("Walker", Vector3.zero, 0f, armed: false).GetComponent<ActiveRagdoll>();
+            // Short settle, then walk at the player's walk speed (PlayerController.WalkSpeed = 2.2).
+            for (int i = 0; i < Steps(0.5f); i++) yield return new WaitForFixedUpdate();
+
+            const float speed = 2.2f;
+            var start = r.Pelvis.position;
+            r.DesiredVelocity = Vector3.forward * speed;
+            var stats = StandStats.New();
+            float sumChest = 0f, maxChest = 0f;
+            float sumTilt = 0f, maxPitch = float.MinValue, minPitch = float.MaxValue, maxLateral = 0f, maxSpeed = 0f;
+            int n = Steps(3f);
+            for (int i = 0; i < n; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                stats.Add(r);
+                sumTilt += PelvisTilt(r);
+                float chestTilt = Vector3.Angle(r.Part(BodyPartId.Chest).Body.transform.up, Vector3.up);
+                sumChest += chestTilt;
+                maxChest = Mathf.Max(maxChest, chestTilt);
+                // Signed pitch: + = pelvis up leans forward (+Z).
+                var up = r.Pelvis.transform.up;
+                float pitch = Mathf.Atan2(up.z, up.y) * Mathf.Rad2Deg;
+                maxPitch = Mathf.Max(maxPitch, pitch);
+                minPitch = Mathf.Min(minPitch, pitch);
+                maxLateral = Mathf.Max(maxLateral, Mathf.Abs(r.Pelvis.position.x - start.x));
+                maxSpeed = Mathf.Max(maxSpeed, r.HorizontalVelocity.magnitude);
+            }
+            var end = r.Pelvis.position;
+            var travel = end - start; travel.y = 0f;
+            float forward = end.z - start.z;
+            r.DesiredVelocity = Vector3.zero;
+
+            Debug.Log($"[TEST] Walk 3s @ {speed} m/s: forward {forward:F2} m (ideal {speed * 3f:F1}), horizontal {travel.magnitude:F2} m, " +
+                      $"max lateral drift {maxLateral:F2} m, final speed {r.HorizontalVelocity.magnitude:F2} max speed {maxSpeed:F2}; " +
+                      $"{stats}; mean tilt {sumTilt / n:F1} deg, pitch range [{minPitch:F1}, {maxPitch:F1}] deg; " +
+                      $"final height {PelvisHeight(r):F3}, final tilt {PelvisTilt(r):F1}; chest tilt mean {sumChest / n:F1} max {maxChest:F1} deg, " +
+                      $"head height {r.Part(BodyPartId.Head).Body.position.y:F3}");
+
+            Assert.That(forward, Is.GreaterThan(3f), "Walker did not travel a meaningful distance forward");
+            Assert.IsTrue(r.IsGrounded, "Walker not grounded at the end");
+            Assert.That(PelvisHeight(r), Is.EqualTo(r.StandHeight).Within(HeightTolerance), "Walker pelvis height at the end");
+            Assert.That(stats.MinHeight, Is.GreaterThan(r.StandHeight - 0.25f), "Walker pelvis dropped (fell?) during the walk");
+        }
+
+        [UnityTest]
+        public IEnumerator ScriptedSwing_DamagesDummy()
+        {
+            var attackerGo = MakeCharacter("Attacker", Vector3.zero, 0f, armed: true);
+            var dummyGo = MakeCharacter("Dummy", new Vector3(0f, 0f, 1.4f), 180f, armed: false, health: true);
+            var attacker = attackerGo.GetComponent<ActiveRagdoll>();
+            var arm = attackerGo.GetComponent<SwordArmController>();
+            var dummy = dummyGo.GetComponent<Health>();
+            var sword = arm.Sword;
+
+            var hits = new List<string>();
+            sword.Hit += (hit, target, final) =>
+                hits.Add($"{hit.Part} dmg {hit.Damage:F1} final {final:F1} relSpeed {hit.Velocity.magnitude:F2} at t={Time.fixedTime:F2}");
+
+            // Let both stand in guard for 1 s first.
+            float settleMax = float.MinValue, dummySettleMax = float.MinValue;
+            var dummyRagdoll = dummyGo.GetComponent<ActiveRagdoll>();
+            for (int i = 0; i < Steps(1f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+                settleMax = Mathf.Max(settleMax, PelvisHeight(attacker));
+                dummySettleMax = Mathf.Max(dummySettleMax, PelvisHeight(dummyRagdoll));
+            }
+            Debug.Log($"[TEST] Swing settle 1s: attacker (armed) max pelvis height {settleMax:F3}, dummy (unarmed) {dummySettleMax:F3}");
+            float yaw0 = PelvisYaw(attacker);
+            Debug.Log($"[TEST] Swing setup: dummy health {dummy.Current}, attacker height {PelvisHeight(attacker):F3}, " +
+                      $"guard blade-dummy dist {BladeDistance(sword, dummyGo):F3}");
+
+            // Press Attack until the controller is in Attack.
+            int wait = 0;
+            while (arm.State != SwordArmState.Attack && wait < 30)
+            {
+                arm.Submit(new SwordArmInput { Attack = true });
+                yield return new WaitForFixedUpdate();
+                wait++;
+            }
+            Assert.AreEqual(SwordArmState.Attack, arm.State, "Never entered Attack");
+
+            int cutsDone = 0;
+            for (int cut = 0; cut < 3 && hits.Count == 0; cut++)
+            {
+                float maxTip = 0f, minDist = float.MaxValue, maxTilt = 0f, maxYawDrift = 0f;
+                for (int phase = 0; phase < 2; phase++)
+                {
+                    var aim = phase == 0 ? new Vector2(1f, 0.1f) : new Vector2(-1f, -0.2f);
+                    for (int i = 0; i < Steps(0.6f); i++)
+                    {
+                        arm.Submit(new SwordArmInput { Attack = true });
+                        arm.AimTarget = aim;
+                        yield return new WaitForFixedUpdate();
+                        maxTip = Mathf.Max(maxTip, sword.TipVelocity.magnitude);
+                        minDist = Mathf.Min(minDist, BladeDistance(sword, dummyGo));
+                        maxTilt = Mathf.Max(maxTilt, PelvisTilt(attacker));
+                        maxYawDrift = Mathf.Max(maxYawDrift, Mathf.Abs(Mathf.DeltaAngle(yaw0, PelvisYaw(attacker))));
+                    }
+                }
+                cutsDone++;
+                Debug.Log($"[TEST] Cut {cut + 1}: max tip speed {maxTip:F2} m/s, min blade-dummy dist {minDist:F3} m, " +
+                          $"hits {hits.Count}, dummy health {dummy.Current:F1}, attacker max tilt {maxTilt:F1} deg, " +
+                          $"max yaw drift {maxYawDrift:F1} deg, state {arm.State}, aim {arm.Aim}");
+            }
+            foreach (var h in hits) Debug.Log($"[TEST] Hit: {h}");
+            Debug.Log($"[TEST] Swing result after {cutsDone} cut(s): dummy health {dummy.Current:F1}/{dummy.MaxHealth}, " +
+                      $"hits {hits.Count}, dummy dead {dummy.IsDead}");
+
+            Assert.That(hits.Count, Is.GreaterThan(0), "Sword.Hit never fired");
+            Assert.That(dummy.Current, Is.LessThan(dummy.MaxHealth), "Dummy health did not drop");
+        }
+
+        [UnityTest]
+        public IEnumerator NoDamage_OutsideAttack()
+        {
+            var attackerGo = MakeCharacter("Attacker", Vector3.zero, 0f, armed: true);
+            var dummyGo = MakeCharacter("Dummy", new Vector3(0f, 0f, 1.4f), 180f, armed: false, health: true);
+            var arm = attackerGo.GetComponent<SwordArmController>();
+            var dummy = dummyGo.GetComponent<Health>();
+            var sword = arm.Sword;
+            Assert.IsTrue(arm.DamageOnlyWhileAttacking, "DamageOnlyWhileAttacking default changed");
+
+            int hits = 0;
+            sword.Hit += (_, __, ___) => hits++;
+            var spy = sword.gameObject.AddComponent<SwordContactSpy>();
+            spy.Target = dummy;
+            float minDist = float.MaxValue, maxTip = 0f;
+            int canDamageSteps = 0, blockSteps = 0;
+            int n = Steps(3f);
+            for (int i = 0; i < n; i++)
+            {
+                // Block on for 0.5 s, off for 0.5 s, ...
+                bool block = (i / Steps(0.5f)) % 2 == 1;
+                arm.Submit(new SwordArmInput { Block = block });
+                yield return new WaitForFixedUpdate();
+                if (sword.CanDamage) canDamageSteps++;
+                if (arm.State == SwordArmState.Block) blockSteps++;
+                minDist = Mathf.Min(minDist, BladeDistance(sword, dummyGo));
+                maxTip = Mathf.Max(maxTip, sword.TipVelocity.magnitude);
+            }
+            Debug.Log($"[TEST] No-attack 3s: dummy health {dummy.Current:F1}/{dummy.MaxHealth}, hits {hits}, " +
+                      $"CanDamage steps {canDamageSteps}/{n}, Block-state steps {blockSteps}, " +
+                      $"min blade centre-line-dummy dist {minDist:F3} m, blade-dummy contact callbacks {spy.Contacts} " +
+                      $"(max impulse {spy.MaxImpulse:F3} N*s), max tip speed {maxTip:F2} m/s");
+
+            Assert.That(blockSteps, Is.GreaterThan(0), "Block never engaged");
+            Assert.AreEqual(0, canDamageSteps, "Sword.CanDamage was true outside an attack");
+            Assert.AreEqual(0, hits, "Sword.Hit fired outside an attack");
+            Assert.AreEqual(dummy.MaxHealth, dummy.Current, "Dummy took damage outside an attack");
+        }
+
+        [UnityTest]
+        public IEnumerator Death_GoesLimp_ThenRespawns()
+        {
+            var go = MakeCharacter("Victim", Vector3.zero, 0f, armed: false, health: true);
+            var r = go.GetComponent<ActiveRagdoll>();
+            var health = go.GetComponent<Health>();
+            health.RespawnDelay = 0.5f; // read by Die(), so before the hit
+
+            for (int i = 0; i < Steps(0.5f); i++) yield return new WaitForFixedUpdate();
+
+            int died = 0, revived = 0;
+            health.Died += () => died++;
+            health.Revived += () => revived++;
+            float final = health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 1000f, Point = r.Pelvis.position });
+            float hitTime = Time.time;
+
+            Debug.Log($"[TEST] Death: final damage {final:F1}, IsDead {health.IsDead}, IsLimp {r.IsLimp}, current {health.Current}");
+            Assert.IsTrue(health.IsDead, "Not dead after a large hit");
+            Assert.IsTrue(r.IsLimp, "Not limp after dying");
+            Assert.AreEqual(1, died);
+
+            // Wait up to 2 s of game time (Health counts down in Update with Time.deltaTime).
+            float minHeight = float.MaxValue;
+            float revivedAfter = -1f;
+            int steps = 0;
+            while (steps < Steps(2f))
+            {
+                yield return new WaitForFixedUpdate();
+                steps++;
+                minHeight = Mathf.Min(minHeight, PelvisHeight(r));
+                if (revivedAfter < 0f && !health.IsDead) revivedAfter = Time.time - hitTime;
+                if (revivedAfter >= 0f) break;
+            }
+            Debug.Log($"[TEST] Respawn: revived after {revivedAfter:F2} s (delay 0.5), IsDead {health.IsDead}, IsLimp {r.IsLimp}, " +
+                      $"health {health.Current}/{health.MaxHealth}, revived events {revived}, min pelvis height while dead {minHeight:F3}");
+
+            Assert.IsFalse(health.IsDead, "Did not revive within 2 s");
+            Assert.IsFalse(r.IsLimp, "Still limp after revive");
+            Assert.AreEqual(health.MaxHealth, health.Current, "Health not full after revive");
+            Assert.AreEqual(1, revived);
+            Assert.That(revivedAfter, Is.GreaterThanOrEqualTo(0.45f), "Revived before RespawnDelay");
+
+            // Informational only: where the body is a little later.
+            for (int i = 0; i < Steps(3f); i++) yield return new WaitForFixedUpdate();
+            Debug.Log($"[TEST] Respawn +3s: pelvis height {PelvisHeight(r):F3}, tilt {PelvisTilt(r):F1} deg, grounded {r.IsGrounded}, strength {r.Strength:F2}");
+        }
+
+        [UnityTest]
+        public IEnumerator KnockedDown_GetsBackUp_InGuard()
+        {
+            var go = MakeCharacter("Knocked", Vector3.zero, 0f, armed: true);
+            var r = go.GetComponent<ActiveRagdoll>();
+            var arm = go.GetComponent<SwordArmController>();
+
+            float settleMax = float.MinValue;
+            for (int i = 0; i < Steps(1f); i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+                settleMax = Mathf.Max(settleMax, PelvisHeight(r));
+            }
+            Debug.Log($"[TEST] Knockdown settle 1s (armed, spawned fresh): max pelvis height {settleMax:F3}, now {PelvisHeight(r):F3}");
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Not in guard before knockdown");
+
+            r.SetLimp(true, 1.5f);
+            float minHeight = float.MaxValue, maxTilt = 0f;
+            bool sawDisabled = false;
+            float upAt = -1f; // first time back within tolerance and not limp
+            var trace = new System.Text.StringBuilder();
+            int n = Steps(5f);
+            for (int i = 0; i < n; i++)
+            {
+                arm.Submit(new SwordArmInput());
+                yield return new WaitForFixedUpdate();
+                float h = PelvisHeight(r);
+                minHeight = Mathf.Min(minHeight, h);
+                maxTilt = Mathf.Max(maxTilt, PelvisTilt(r));
+                if (arm.State == SwordArmState.Disabled) sawDisabled = true;
+                if (upAt < 0f && !r.IsLimp && Mathf.Abs(h - r.StandHeight) < HeightTolerance && PelvisTilt(r) < MaxStandTiltDeg)
+                    upAt = (i + 1) * Dt;
+                if (i % 30 == 29)
+                    trace.Append($" t={(i + 1) * Dt:F1}:h{h:F2}/tilt{PelvisTilt(r):F0}/s{r.Strength:F2}/{(r.IsGrounded ? "G" : "-")}/{arm.State}");
+            }
+            Debug.Log($"[TEST] Knockdown trace:{trace}");
+            Debug.Log($"[TEST] Knockdown 1.5s then 5s total: min pelvis height {minHeight:F3}, max tilt {maxTilt:F1} deg, " +
+                      $"saw Disabled {sawDisabled}, first upright at {upAt:F2} s; final height {PelvisHeight(r):F3}, " +
+                      $"tilt {PelvisTilt(r):F1}, limp {r.IsLimp}, strength {r.Strength:F2}, grounded {r.IsGrounded}, state {arm.State}");
+
+            Assert.IsTrue(sawDisabled, "Arm never went Disabled while limp");
+            Assert.That(minHeight, Is.LessThan(r.StandHeight - 0.3f), "Never actually fell down");
+            Assert.IsFalse(r.IsLimp, "Still limp");
+            Assert.IsTrue(r.IsGrounded, "Not grounded at the end");
+            Assert.That(PelvisHeight(r), Is.EqualTo(r.StandHeight).Within(HeightTolerance), "Pelvis not back at stand height");
+            Assert.That(PelvisTilt(r), Is.LessThan(MaxStandTiltDeg), "Pelvis not upright at the end");
+            Assert.AreEqual(SwordArmState.Guard, arm.State, "Sword arm not back in Guard");
+        }
+    }
+
+    /// <summary>Test-only: counts the sword's collision callbacks against one target's bones.</summary>
+    public class SwordContactSpy : MonoBehaviour
+    {
+        public Health Target;
+        public int Contacts;
+        public float MaxImpulse;
+
+        void OnCollisionEnter(Collision c) => Count(c);
+        void OnCollisionStay(Collision c) => Count(c);
+
+        void Count(Collision c)
+        {
+            if (Target == null || c.collider == null || c.collider.GetComponentInParent<Health>() != Target) return;
+            Contacts++;
+            MaxImpulse = Mathf.Max(MaxImpulse, c.impulse.magnitude);
+        }
+    }
+}
