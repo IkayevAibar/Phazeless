@@ -50,3 +50,6 @@ Thumbs.db
 # Paid third-party assets (do not commit, licences forbid redistribution)
 /[Aa]ssets/Plugins/RootMotion/
 /[Aa]ssets/_ThirdPartyPaid/
+
+# Unity solution file (generated)
+*.slnx
