@@ -95,10 +95,6 @@ namespace Phazeless.Combat
         public float WristDamper = 10f;
 
         [Header("Balance")]
-        [Tooltip("Pushed into ActiveRagdoll.BraceSpring while this component is enabled.")]
-        public float BraceSpring = 400f;
-        [Tooltip("Pushed into ActiveRagdoll.BraceDamper while this component is enabled.")]
-        public float BraceDamper = 50f;
         [Tooltip("Below this ragdoll Strength the arm is not driven (state Disabled).")]
         public float MinStrength = 0.15f;
         [Tooltip("When true the blade deals damage only in the Attack state (attack button held), once the " +
@@ -142,7 +138,7 @@ namespace Phazeless.Combat
         ProceduralGait _gait;
         BodyPart _chest, _upper, _fore;
         float _upperLength, _foreLength;
-        float _upperSpring0, _upperDamper0, _foreSpring0, _foreDamper0, _braceSpring0, _braceDamper0;
+        float _upperSpring0, _upperDamper0, _foreSpring0, _foreDamper0;
         bool _initialized;
 
         bool _attack, _block;
@@ -201,7 +197,6 @@ namespace Phazeless.Combat
 
             _upperSpring0 = _upper.BaseSpring; _upperDamper0 = _upper.BaseDamper;
             _foreSpring0 = _fore.BaseSpring; _foreDamper0 = _fore.BaseDamper;
-            _braceSpring0 = _ragdoll.BraceSpring; _braceDamper0 = _ragdoll.BraceDamper;
 
             // The sword is built where the arm is now: hanging, blade forward. The first Enter blends from there.
             _hand = _fromHand = HangingHand;
@@ -217,10 +212,9 @@ namespace Phazeless.Combat
         void OnDisable()
         {
             if (!_initialized) return;
-            // Hand the arm and the balance back the way step 1 had them.
+            // Hand the arm back the way step 1 had it.
             _upper.BaseSpring = _upperSpring0; _upper.BaseDamper = _upperDamper0;
             _fore.BaseSpring = _foreSpring0; _fore.BaseDamper = _foreDamper0;
-            _ragdoll.BraceSpring = _braceSpring0; _ragdoll.BraceDamper = _braceDamper0;
             if (_gait != null) _gait.RightArmOverridden = false;
             if (Sword != null)
             {
@@ -256,10 +250,10 @@ namespace Phazeless.Combat
                 _pendingAimDelta = Vector2.zero;
             }
 
-            // Stronger drives on the arm that carries the sword, and the feet braced.
+            // Stronger drives on the arm that carries the sword. (The reaction of a swing is taken by
+            // the ragdoll's own facing hold, ActiveRagdoll.TurnFrequency; there is no separate brace.)
             _upper.BaseSpring = ShoulderSpring; _upper.BaseDamper = ShoulderDamper;
             _fore.BaseSpring = ElbowSpring; _fore.BaseDamper = ElbowDamper;
-            _ragdoll.BraceSpring = BraceSpring; _ragdoll.BraceDamper = BraceDamper;
             // The wrist is not one of the ragdoll's bones, so it follows Strength here (same curve as BodyPart).
             Sword.SetWristDrive(WristSpring * strength, Mathf.Lerp(WristDamper * 0.08f, WristDamper, strength));
 

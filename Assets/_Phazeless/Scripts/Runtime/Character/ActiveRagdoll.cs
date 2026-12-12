@@ -6,13 +6,25 @@ namespace Phazeless.Character
     /// <summary>
     /// Physics-driven humanoid. Nothing here is animated kinematically: every bone is a
     /// Rigidbody pulled towards a target pose by ConfigurableJoint slerp drives, and the
-    /// pelvis is kept up and balanced by forces. Getting hit, tripping or going limp is
+    /// body is kept up and balanced by forces. Getting hit, tripping or going limp is
     /// therefore "free": we only lower <see cref="Strength"/>.
+    ///
+    /// Balance model (all three scale with Strength):
+    ///  - Support: a vertical force on the pelvis that carries the whole weight (gravity
+    ///    feed-forward) plus a spring/damper around StandHeight. The legs do not hold the
+    ///    body up; ProceduralGait only makes them reach the ground. The centre of mass of the
+    ///    standing body is at pelvis height, so this force has no pitching moment of its own.
+    ///  - Upright and facing: one angular acceleration for the whole body, computed from the
+    ///    pelvis' tilt and yaw error and given to every bone as if the body were rigid
+    ///    (torque on each bone plus the force that makes it circle the centre of mass). Net
+    ///    force is zero, the net torque is the whole body's inertia times that acceleration,
+    ///    and no joint has to transmit it. The gains are therefore frequencies, not N*m.
+    ///  - Locomotion: a horizontal force on the pelvis towards DesiredVelocity.
     ///
     /// Who writes what:
     ///  - a controller (player input, AI, network) sets DesiredVelocity and FacingDirection;
     ///  - pose providers (ProceduralGait, then Combat.SwordArmController) call SetTargetPose;
-    ///  - this component applies joint targets, balance and locomotion in FixedUpdate.
+    ///  - this component applies joint targets, support, balance and locomotion in FixedUpdate.
     /// </summary>
     [DefaultExecutionOrder(100)]
     public class ActiveRagdoll : MonoBehaviour
@@ -22,25 +34,30 @@ namespace Phazeless.Character
         public Color SkinColor = new Color(0.86f, 0.70f, 0.58f);
 
         [Header("Balance")]
-        [Tooltip("Pelvis height above the ground when standing.")]
+        [Tooltip("Pelvis height above the ground when standing. The legs bend to fit (ProceduralGait): about 0.98 is " +
+                 "straight-legged, lower is a deeper stance, higher and the feet leave the ground.")]
         public float StandHeight = 0.97f;
+        [Tooltip("Height spring of the support force: m/s^2 of extra lift per metre the pelvis is below StandHeight " +
+                 "(on top of the lift that cancels gravity).")]
         public float HoverSpring = 300f;
+        [Tooltip("m/s^2 per m/s of vertical pelvis speed.")]
         public float HoverDamper = 32f;
-        public float UprightSpring = 220f;
-        public float UprightDamper = 22f;
-        [Tooltip("How strongly the chest is kept upright in addition to the waist joint.")]
-        public float ChestUprightFactor = 0.6f;
+        [Tooltip("Hz. How stiffly the whole body is pulled upright (as a rigid body: stiffness = whole-body inertia x " +
+                 "(2 pi f)^2, about 1900 N*m/rad at 2 Hz). Lower = sways more when hit. Below about 0.7 Hz it can no longer " +
+                 "hold the trunk up against gravity; a stagger gets there by lowering Strength.")]
+        public float UprightFrequency = 2f;
+        [Tooltip("Damping ratio of the upright spring. 1 = no overshoot.")]
+        public float UprightDamping = 1f;
+        [Tooltip("Degrees. The upright spring saturates beyond this tilt, so getting up from the floor is not a snap.")]
+        public float MaxUprightError = 30f;
+        [Tooltip("Hz. How stiffly the body holds its facing (about 300 N*m/rad at 2.5 Hz). This is also what the " +
+                 "reaction of a sword swing pushes against.")]
+        public float TurnFrequency = 2.5f;
+        [Tooltip("Damping ratio of the facing spring.")]
+        public float TurnDamping = 1f;
+        [Tooltip("Degrees per second the body turns at when FacingDirection is far from where it points.")]
+        public float MaxTurnRate = 400f;
         public float GroundProbeDistance = 1.6f;
-
-        [Header("Brace (off by default; a weapon controller turns it on)")]
-        [Tooltip("Extra pelvis upright/facing hold in N*m per radian (a real torque, unlike UprightSpring which is an " +
-                 "acceleration on the light pelvis only). Stands in for the feet bracing against the ground: without it " +
-                 "the reaction of a sword swing turns the body instead of the blade.")]
-        public float BraceSpring = 0f;
-        [Tooltip("N*m per rad/s.")]
-        public float BraceDamper = 0f;
-        [Tooltip("Radians. The brace spring saturates beyond this error, which caps how fast the body turns to a new facing.")]
-        public float BraceMaxError = 0.5f;
 
         [Header("Locomotion")]
         public float MoveResponsiveness = 10f;
@@ -53,6 +70,8 @@ namespace Phazeless.Character
         // ---- set by controllers ----
         [HideInInspector] public Vector3 DesiredVelocity;
         [HideInInspector] public Vector3 FacingDirection = Vector3.forward;
+        /// <summary>Metres added to StandHeight by a pose provider (the gait lowers the pelvis a little while striding).</summary>
+        [HideInInspector] public float HeightOffset;
 
         // ---- state ----
         public float Strength { get; private set; } = 1f;
@@ -70,6 +89,10 @@ namespace Phazeless.Character
         public bool IsGrounded { get; private set; }
         public Vector3 GroundPoint { get; private set; }
         public float TotalMass { get; private set; }
+        /// <summary>Centre of mass of the bones (without attachments), updated every physics step.</summary>
+        public Vector3 CenterOfMass { get; private set; }
+        /// <summary>Support force of the last physics step as a fraction of the body's weight (1 = carries all of it).</summary>
+        public float SupportShare { get; private set; }
         public BodyPart[] Parts { get; private set; }
 
         public Rigidbody Pelvis => Parts[(int)BodyPartId.Pelvis].Body;
@@ -210,13 +233,27 @@ namespace Phazeless.Character
             foreach (var p in Parts) p.SnapshotVelocity();
 
             ProbeGround();
+            UpdateCenterOfMass();
             ApplyJointTargets();
+            SupportShare = 0f;
             if (Strength > 0.01f)
             {
-                ApplyHover();
-                ApplyUpright();
+                ApplySupport();
+                ApplyUprightAndFacing();
                 ApplyLocomotion();
             }
+        }
+
+        void UpdateCenterOfMass()
+        {
+            var sum = Vector3.zero;
+            float mass = 0f;
+            foreach (var p in Parts)
+            {
+                sum += p.Body.worldCenterOfMass * p.Body.mass;
+                mass += p.Body.mass;
+            }
+            CenterOfMass = mass > 0f ? sum / mass : Pelvis.position;
         }
 
         void ApplyJointTargets()
@@ -267,68 +304,83 @@ namespace Phazeless.Character
             return rb != null && rb.GetComponentInParent<ActiveRagdoll>() != null;
         }
 
-        void ApplyHover()
+        /// <summary>
+        /// Carry the body: cancel gravity for the whole mass and add a spring/damper around
+        /// StandHeight. With only the spring (no gravity term) the pelvis had to sag 3 cm below
+        /// StandHeight before the force equalled the weight; the straight legs reached the ground
+        /// first, so the body stood on them like on stilts and this force was zero.
+        /// </summary>
+        void ApplySupport()
         {
             if (!IsGrounded) return;
+            float gravity = -Physics.gravity.y;
             float height = Pelvis.position.y - GroundPoint.y;
-            float error = StandHeight - height;
-            float accel = error * HoverSpring - Pelvis.linearVelocity.y * HoverDamper;
+            float accel = gravity + (StandHeight + HeightOffset - height) * HoverSpring - Pelvis.linearVelocity.y * HoverDamper;
             if (accel <= 0f) return; // never pull down; gravity does that
-            // Hold up the whole body's weight through the pelvis.
-            Pelvis.AddForce(Vector3.up * (accel * TotalMass * Strength), ForceMode.Force);
-        }
-
-        void ApplyUpright()
-        {
-            var facing = FacingDirection;
-            facing.y = 0f;
-            if (facing.sqrMagnitude < 1e-4f) facing = Pelvis.transform.forward;
-            var desired = Quaternion.LookRotation(facing.normalized, Vector3.up);
-
-            ApplyRotationPD(Pelvis, desired, UprightSpring * Strength, UprightDamper * Strength);
-            var chest = Part(BodyPartId.Chest).Body;
-            ApplyRotationPD(chest, desired, UprightSpring * ChestUprightFactor * Strength, UprightDamper * ChestUprightFactor * Strength);
-
-            if (IsGrounded && (BraceSpring > 0f || BraceDamper > 0f)) ApplyBrace(desired);
-        }
-
-        static void ApplyRotationPD(Rigidbody rb, Quaternion desired, float spring, float damper)
-        {
-            RotationError(rb, desired, out Vector3 axis, out float angle);
-            var torque = axis * (angle * spring) - rb.angularVelocity * damper;
-            rb.AddTorque(torque, ForceMode.Acceleration);
+            accel *= Strength;
+            Pelvis.AddForce(Vector3.up * (accel * TotalMass), ForceMode.Force);
+            if (gravity > 1e-4f) SupportShare = accel / gravity;
         }
 
         /// <summary>
-        /// Same PD as the upright one but as a real torque sized for the whole body, with the
-        /// spring saturating at BraceMaxError. Only while grounded: it stands for the feet.
+        /// Keep the body upright and turn it to FacingDirection. Tilt and yaw are handled
+        /// separately (a half turn must not use up the tilt correction), each as a critically
+        /// damped spring written as an angular acceleration. That acceleration is then applied
+        /// to every bone as a rigid rotation about the centre of mass.
+        ///
+        /// Why not a torque on the pelvis: the pelvis alone has about 0.07 kg*m^2. A torque big
+        /// enough for the whole body (about 12 kg*m^2 in pitch) with a matching damper is far
+        /// beyond what explicit integration can take on such a light bone (damper * dt / inertia
+        /// would be about 70; the limit is 2), and the pelvis buzzes. Per bone, as an
+        /// acceleration, the same damper is 2 * ratio * 2 pi f * dt, about 0.4.
         /// </summary>
-        void ApplyBrace(Quaternion desired)
+        void ApplyUprightAndFacing()
         {
-            var rb = Pelvis;
-            RotationError(rb, desired, out Vector3 axis, out float angle);
-            angle = Mathf.Min(angle, Mathf.Max(0f, BraceMaxError));
-            var torque = axis * (angle * BraceSpring) - rb.angularVelocity * BraceDamper;
-            rb.AddTorque(torque * Strength, ForceMode.Force);
-        }
+            var pelvis = Pelvis;
+            var rotation = pelvis.rotation;
 
-        /// <summary>Shortest rotation from the body's rotation to <paramref name="desired"/>: unit axis and angle in radians.</summary>
-        static void RotationError(Rigidbody rb, Quaternion desired, out Vector3 axis, out float angle)
-        {
-            var delta = desired * Quaternion.Inverse(rb.rotation);
-            if (delta.w < 0f) // shortest path
+            // Tilt: the rotation that takes the pelvis' up axis to world up.
+            var up = rotation * Vector3.up;
+            var tiltAxis = Vector3.Cross(up, Vector3.up);
+            float sin = tiltAxis.magnitude;
+            Vector3 tiltError;
+            if (sin > 1e-5f)
+                tiltError = tiltAxis / sin * Mathf.Min(Mathf.Atan2(sin, up.y), MaxUprightError * Mathf.Deg2Rad);
+            else if (up.y < 0f) // exactly upside down: any horizontal axis will do
+                tiltError = rotation * Vector3.right * (MaxUprightError * Mathf.Deg2Rad);
+            else
+                tiltError = Vector3.zero;
+
+            // Yaw: from where the pelvis points on the ground plane to FacingDirection.
+            float yawError = 0f;
+            var forward = rotation * Vector3.forward;
+            forward.y = 0f;
+            var facing = FacingDirection;
+            facing.y = 0f;
+            float turnOmega = 2f * Mathf.PI * Mathf.Max(0f, TurnFrequency);
+            // Lying on the back or the face the pelvis' forward points up or down: no yaw to speak of.
+            if (forward.sqrMagnitude > 0.1f && facing.sqrMagnitude > 1e-4f && turnOmega > 1e-3f)
             {
-                delta.x = -delta.x; delta.y = -delta.y; delta.z = -delta.z; delta.w = -delta.w;
+                yawError = Vector3.SignedAngle(forward, facing, Vector3.up) * Mathf.Deg2Rad;
+                // Saturate so that a large error turns the body at MaxTurnRate (spring = damper there).
+                float maxError = MaxTurnRate * Mathf.Deg2Rad * 2f * TurnDamping / turnOmega;
+                yawError = Mathf.Clamp(yawError, -maxError, maxError);
             }
-            delta.ToAngleAxis(out float angleDeg, out axis);
-            if (float.IsNaN(axis.x) || angleDeg < 0.01f)
+
+            float uprightOmega = 2f * Mathf.PI * Mathf.Max(0f, UprightFrequency);
+            var spin = pelvis.angularVelocity;
+            var alpha = tiltError * (uprightOmega * uprightOmega)
+                        - new Vector3(spin.x, 0f, spin.z) * (2f * UprightDamping * uprightOmega)
+                        + Vector3.up * (yawError * turnOmega * turnOmega - spin.y * (2f * TurnDamping * turnOmega));
+            alpha *= Strength;
+
+            var com = CenterOfMass;
+            foreach (var p in Parts)
             {
-                axis = Vector3.zero;
-                angle = 0f;
-                return;
+                var body = p.Body;
+                body.AddTorque(alpha, ForceMode.Acceleration);
+                body.AddForce(Vector3.Cross(alpha, body.worldCenterOfMass - com), ForceMode.Acceleration);
             }
-            axis = axis.normalized;
-            angle = angleDeg * Mathf.Deg2Rad;
         }
 
         void ApplyLocomotion()
@@ -338,7 +390,14 @@ namespace Phazeless.Character
             desired.y = 0f;
             var accel = (desired - HorizontalVelocity) * MoveResponsiveness;
             accel = Vector3.ClampMagnitude(accel, MaxMoveAcceleration);
-            Pelvis.AddForce(accel * (TotalMass * Strength), ForceMode.Force);
+            // The trunk is driven, the limbs are carried along. The chest gets the share for what hangs
+            // from it (itself, head, arms): pushed through the pelvis alone, a hard stop or reversal
+            // would have to go through the spine joint and folds the chest 25 - 40 degrees forward.
+            float upper = 0f;
+            foreach (var part in Parts)
+                if (part.Id != BodyPartId.Pelvis && part.Id < BodyPartId.ThighL) upper += part.Body.mass;
+            Pelvis.AddForce(accel * ((TotalMass - upper) * Strength), ForceMode.Force);
+            Part(BodyPartId.Chest).Body.AddForce(accel * (upper * Strength), ForceMode.Force);
         }
 
         void OnDrawGizmosSelected()

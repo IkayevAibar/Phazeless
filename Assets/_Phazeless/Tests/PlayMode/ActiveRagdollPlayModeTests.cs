@@ -13,16 +13,18 @@ namespace Phazeless.Tests
     /// small scene from code (floor box + characters), steps physics with WaitForFixedUpdate at
     /// 60 Hz and logs what it measured as "[TEST] ...".
     /// </summary>
-    public class ActiveRagdollPlayModeTests
+    public partial class ActiveRagdollPlayModeTests
     {
         const float Dt = 1f / 60f;
 
-        // Fixed before the first run; not tuned to the results.
-        const float HeightTolerance = 0.12f;  // m, |pelvis height - StandHeight|
-        const float MaxStandTiltDeg = 15f;    // pelvis up vs world up while standing
+        // Tightened with the balance rework (were 0.12 m and 15 degrees). Measured standing: pelvis 3 mm
+        // above StandHeight (the feet press lightly on the ground), tilt under 1 degree.
+        const float HeightTolerance = 0.05f;  // m, |pelvis height - StandHeight|
+        const float MaxStandTiltDeg = 5f;     // pelvis up vs world up while standing
         const float SettleSeconds = 0.25f;    // ignored at the start of a standing window
+        const float BestDamageFloor = 24f;    // base damage (before per-bone multipliers) the scripted cut must reach
 
-        float _savedFixedDt;
+        float _savedFixedDt, _savedCaptureDt;
         int _savedSolverIterations, _savedVelocityIterations;
         readonly List<GameObject> _created = new List<GameObject>();
 
@@ -34,6 +36,11 @@ namespace Phazeless.Tests
             _savedVelocityIterations = Physics.defaultSolverVelocityIterations;
 
             Time.fixedDeltaTime = Dt;
+            // Opt-in fast mode for iterating (set PHAZELESS_TEST_FAST=1 before starting Unity): one physics
+            // step per frame, as fast as the machine can go. The whole suite then takes seconds and gives
+            // the same numbers on every run, so it says nothing about run-to-run variation. Off by default.
+            _savedCaptureDt = Time.captureDeltaTime;
+            if (System.Environment.GetEnvironmentVariable("PHAZELESS_TEST_FAST") == "1") Time.captureDeltaTime = Dt;
             Physics.defaultSolverIterations = 12;
             Physics.defaultSolverVelocityIterations = 4;
 
@@ -61,6 +68,7 @@ namespace Phazeless.Tests
             yield return null; // let the destroys happen before the next test's first physics step
 
             Time.fixedDeltaTime = _savedFixedDt;
+            Time.captureDeltaTime = _savedCaptureDt;
             Physics.defaultSolverIterations = _savedSolverIterations;
             Physics.defaultSolverVelocityIterations = _savedVelocityIterations;
         }
@@ -142,22 +150,6 @@ namespace Phazeless.Tests
             return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
         }
 
-        /// <summary>Informational only: keep standing 7 more seconds and log the pelvis/chest every second.</summary>
-        static IEnumerator LogLongStand(string label, ActiveRagdoll r, SwordArmController arm)
-        {
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < Steps(7f); i++)
-            {
-                if (arm != null) arm.Submit(new SwordArmInput());
-                yield return new WaitForFixedUpdate();
-                if (i % 60 == 59)
-                    sb.Append($" t={3 + (i + 1) / 60}s:h{PelvisHeight(r):F3}/pelvisTilt{PelvisTilt(r):F1}" +
-                              $"/chestTilt{Vector3.Angle(r.Part(BodyPartId.Chest).Body.transform.up, Vector3.up):F1}" +
-                              $"/drift{new Vector2(r.Pelvis.position.x, r.Pelvis.position.z).magnitude:F2}");
-            }
-            Debug.Log($"[TEST] {label} long stand (info, not asserted):{sb}");
-        }
-
         // ------------------------------------------------------------------ tests
 
         [UnityTest]
@@ -172,7 +164,6 @@ namespace Phazeless.Tests
                 if (i >= Steps(SettleSeconds)) stats.Add(r);
             }
             Debug.Log($"[TEST] Unarmed stand 3s: {stats}; final height {PelvisHeight(r):F3}, StandHeight {r.StandHeight}");
-            yield return LogLongStand("Unarmed", r, null);
             AssertStanding("Unarmed", r, stats);
         }
 
@@ -205,7 +196,6 @@ namespace Phazeless.Tests
             Debug.Log($"[TEST] Armed guard 3s: {stats}; state {arm.State}; sword COM y {sword.Body.worldCenterOfMass.y:F3} " +
                       $"(min {minSwordY:F3}), tip y {sword.TipPosition.y:F3} (min {minTipY:F3}), " +
                       $"sword-hand dist {Vector3.Distance(sword.transform.position, r.Part(BodyPartId.LowerArmR).transform.TransformPoint(SwordBuilder.GripOnForearm)):F3}");
-            yield return LogLongStand("Armed", r, arm);
 
             AssertStanding("Armed", r, stats);
             Assert.AreEqual(SwordArmState.Guard, arm.State, "Not in guard");
@@ -255,10 +245,16 @@ namespace Phazeless.Tests
                       $"final height {PelvisHeight(r):F3}, final tilt {PelvisTilt(r):F1}; chest tilt mean {sumChest / n:F1} max {maxChest:F1} deg, " +
                       $"head height {r.Part(BodyPartId.Head).Body.position.y:F3}");
 
-            Assert.That(forward, Is.GreaterThan(3f), "Walker did not travel a meaningful distance forward");
+            Assert.That(forward, Is.GreaterThan(5.9f), "Walker too slow (ideal 6.6 m)");                               // measured 6.53
+            Assert.That(maxLateral, Is.LessThan(0.3f), "Walker veered off its line");                                  // measured 0.01
             Assert.IsTrue(r.IsGrounded, "Walker not grounded at the end");
             Assert.That(PelvisHeight(r), Is.EqualTo(r.StandHeight).Within(HeightTolerance), "Walker pelvis height at the end");
-            Assert.That(stats.MinHeight, Is.GreaterThan(r.StandHeight - 0.25f), "Walker pelvis dropped (fell?) during the walk");
+            Assert.That(stats.MinHeight, Is.GreaterThan(r.StandHeight - 0.08f), "Walker pelvis dropped during the walk"); // measured 0.949
+            // Upright, not folded forward (this used to average 47 degrees with peaks of 66).
+            Assert.That(sumTilt / n, Is.LessThan(4f), "Walker pelvis leans (mean)");                                   // measured 1.3
+            Assert.That(stats.MaxTilt, Is.LessThan(8f), "Walker pelvis leans (peak)");                                 // measured 3.0
+            Assert.That(sumChest / n, Is.LessThan(10f), "Walker chest leans (mean)");                                  // measured 4.4
+            Assert.That(maxChest, Is.LessThan(15f), "Walker chest leans (peak)");                                      // measured 5.8
         }
 
         [UnityTest]
@@ -272,8 +268,12 @@ namespace Phazeless.Tests
             var sword = arm.Sword;
 
             var hits = new List<string>();
+            float bestDamage = 0f;
             sword.Hit += (hit, target, final) =>
+            {
                 hits.Add($"{hit.Part} dmg {hit.Damage:F1} final {final:F1} relSpeed {hit.Velocity.magnitude:F2} at t={Time.fixedTime:F2}");
+                bestDamage = Mathf.Max(bestDamage, hit.Damage);
+            };
 
             // Let both stand in guard for 1 s first.
             float settleMax = float.MinValue, dummySettleMax = float.MinValue;
@@ -301,6 +301,11 @@ namespace Phazeless.Tests
             Assert.AreEqual(SwordArmState.Attack, arm.State, "Never entered Attack");
 
             int cutsDone = 0;
+            float bestTip = 0f, worstTilt = 0f, worstYawDrift = 0f, lowest = float.MaxValue, highest = float.MinValue;
+            // How the dummy takes the blow (it is hit by the blade and staggered by Health, nothing else).
+            var dummyStart = dummyRagdoll.Pelvis.position;
+            var dummyChest = dummyRagdoll.Part(BodyPartId.Chest).Body;
+            float dummyTilt = 0f, dummyChestTilt = 0f, dummyPushed = 0f, dummyLowest = float.MaxValue, dummyMinStrength = 1f;
             for (int cut = 0; cut < 3 && hits.Count == 0; cut++)
             {
                 float maxTip = 0f, minDist = float.MaxValue, maxTilt = 0f, maxYawDrift = 0f;
@@ -316,9 +321,20 @@ namespace Phazeless.Tests
                         minDist = Mathf.Min(minDist, BladeDistance(sword, dummyGo));
                         maxTilt = Mathf.Max(maxTilt, PelvisTilt(attacker));
                         maxYawDrift = Mathf.Max(maxYawDrift, Mathf.Abs(Mathf.DeltaAngle(yaw0, PelvisYaw(attacker))));
+                        lowest = Mathf.Min(lowest, PelvisHeight(attacker));
+                        highest = Mathf.Max(highest, PelvisHeight(attacker));
+                        dummyTilt = Mathf.Max(dummyTilt, PelvisTilt(dummyRagdoll));
+                        dummyChestTilt = Mathf.Max(dummyChestTilt, Vector3.Angle(dummyChest.transform.up, Vector3.up));
+                        var pushed = dummyRagdoll.Pelvis.position - dummyStart; pushed.y = 0f;
+                        dummyPushed = Mathf.Max(dummyPushed, pushed.magnitude);
+                        dummyLowest = Mathf.Min(dummyLowest, PelvisHeight(dummyRagdoll));
+                        dummyMinStrength = Mathf.Min(dummyMinStrength, dummyRagdoll.Strength);
                     }
                 }
                 cutsDone++;
+                bestTip = Mathf.Max(bestTip, maxTip);
+                worstTilt = Mathf.Max(worstTilt, maxTilt);
+                worstYawDrift = Mathf.Max(worstYawDrift, maxYawDrift);
                 Debug.Log($"[TEST] Cut {cut + 1}: max tip speed {maxTip:F2} m/s, min blade-dummy dist {minDist:F3} m, " +
                           $"hits {hits.Count}, dummy health {dummy.Current:F1}, attacker max tilt {maxTilt:F1} deg, " +
                           $"max yaw drift {maxYawDrift:F1} deg, state {arm.State}, aim {arm.Aim}");
@@ -327,8 +343,22 @@ namespace Phazeless.Tests
             Debug.Log($"[TEST] Swing result after {cutsDone} cut(s): dummy health {dummy.Current:F1}/{dummy.MaxHealth}, " +
                       $"hits {hits.Count}, dummy dead {dummy.IsDead}");
 
+            Debug.Log($"[TEST] Swing attacker: best tip speed {bestTip:F2} m/s, best hit base damage {bestDamage:F1}, max tilt {worstTilt:F1} deg, " +
+                      $"max yaw drift {worstYawDrift:F1} deg, pelvis height [{lowest:F3}, {highest:F3}]");
+
+            Debug.Log($"[TEST] Swing dummy reaction: max pelvis tilt {dummyTilt:F1} deg, max chest tilt {dummyChestTilt:F1} deg, pushed {dummyPushed:F2} m, " +
+                      $"lowest pelvis {dummyLowest:F3}, lowest strength {dummyMinStrength:F2}");
+
             Assert.That(hits.Count, Is.GreaterThan(0), "Sword.Hit never fired");
             Assert.That(dummy.Current, Is.LessThan(dummy.MaxHealth), "Dummy health did not drop");
+            // The cut itself must not have got weaker with the balance rework (before: tip 15 - 19 m/s,
+            // 24 - 40 base damage for a good cut), and the attacker must stand through it.
+            Assert.That(bestTip, Is.GreaterThan(14f), "Blade tip slower than before");                                 // measured 18.2
+            Assert.That(bestDamage, Is.GreaterThan(BestDamageFloor), "The best hit of the cut was a weak one");        // measured 39.1
+            Assert.That(worstTilt, Is.LessThan(8f), "Attacker tipped while swinging");                                 // measured 2.5
+            Assert.That(worstYawDrift, Is.LessThan(30f), "The swing turned the attacker instead of the blade");        // measured 12.6
+            Assert.That(lowest, Is.GreaterThan(attacker.StandHeight - HeightTolerance), "Attacker sank while swinging");
+            Assert.That(highest, Is.LessThan(attacker.StandHeight + HeightTolerance), "Attacker rose while swinging");
         }
 
         [UnityTest]
