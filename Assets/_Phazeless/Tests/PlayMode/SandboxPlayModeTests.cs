@@ -13,13 +13,12 @@ using UnityEngine.TestTools;
 namespace Phazeless.Tests
 {
     /// <summary>
-    /// Smoke test of the real sandbox arena: SandboxBootstrap on an empty GameObject in an empty
-    /// scene, as in the editor. Not part of ActiveRagdollPlayModeTests because that fixture's
-    /// SetUp adds a floor of its own.
-    ///
-    /// The bootstrap is added from a coroutine, so its Awake runs in the middle of a frame rather
-    /// than during a scene load; the order of the first Start/FixedUpdate calls may therefore differ
-    /// a little from pressing Play on the sandbox scene.
+    /// Smoke tests of the real sandbox arena. Not part of ActiveRagdollPlayModeTests because that
+    /// fixture's SetUp adds a floor of its own. Two ways in, with the same checks:
+    /// - SandboxBootstrap added to an empty GameObject from the test coroutine, so its Awake runs
+    ///   in the middle of a frame;
+    /// - the Sandbox scene loaded as when pressing Play on it, so Awake runs during the scene load
+    ///   and the order of the first Start/FixedUpdate calls is the game's.
     /// </summary>
     public class SandboxPlayModeTests
     {
@@ -28,10 +27,18 @@ namespace Phazeless.Tests
         const float MaxStandTiltDeg = 5f;
         const float SettleSeconds = 1f;      // the player may turn towards wherever the (absent) cursor is
         const float SpawnRiseLimit = 0.06f;  // the pelvis spawns 3 cm above StandHeight
+        // Over the first 10 physics steps. The bones do not just settle: the player turns towards the
+        // (absent) cursor and the sword arm takes guard, so the lower arms reach 2.46 - 2.64 m/s by step
+        // 10 on both paths (step 1: 0.61 m/s, a foot). With the material helpers' temporary cubes
+        // still live at the first step, the scene-load path measured 5.6 m/s (a lower arm) and the
+        // pelvis rose at 4.2 m/s, up to 1.65 m; settling, the pelvis only falls (vy about -0.2 .. -0.07).
+        const float SpawnBoneSpeedLimit = 3.5f; // m/s, any player bone
+        const float SpawnPelvisVyLimit = 0.5f;  // m/s upwards
+        const string SandboxScenePath = "Assets/_Phazeless/Scenes/Sandbox.unity";
 
         float _savedFixedDt, _savedCaptureDt;
         int _savedSolverIterations, _savedVelocityIterations;
-        Scene _scene;
+        Scene _scene, _loadedScene;
         readonly List<string> _errors = new List<string>();
         readonly List<string> _warnings = new List<string>();
 
@@ -68,6 +75,15 @@ namespace Phazeless.Tests
         public IEnumerator TearDown()
         {
             Application.logMessageReceived -= OnLog;
+            if (_loadedScene.IsValid() && _loadedScene.isLoaded)
+            {
+                // The Sandbox scene was loaded in Single mode and may be the only scene left: give
+                // the following tests an empty one to be active in before it goes.
+                if (SceneManager.sceneCount == 1 || SceneManager.GetActiveScene() == _loadedScene)
+                    SceneManager.SetActiveScene(SceneManager.CreateScene("After Sandbox Scene Test"));
+                yield return SceneManager.UnloadSceneAsync(_loadedScene);
+            }
+            _loadedScene = default;
             if (_scene.IsValid() && _scene.isLoaded) yield return SceneManager.UnloadSceneAsync(_scene);
             yield return null;
 
@@ -127,12 +143,106 @@ namespace Phazeless.Tests
                 $"grounded {Grounded}/{Steps}";
         }
 
+        /// <summary>
+        /// Records the player's bones over the first physics steps after the arena is built. Added
+        /// in the same frame as the bootstrap's Awake, so its Start (and the WaitForFixedUpdate
+        /// after it) comes before the first simulation step that sees the new bodies.
+        /// </summary>
+        sealed class SpawnRecorder : MonoBehaviour
+        {
+            public const int Steps = 10;
+            public float MaxBone, MaxPelvisY = float.MinValue, MaxPelvisVy = float.MinValue;
+            public string FastestBone = "-";
+            public int StepsSeen, TempCubesAtFirstStep = -1;
+            public readonly StringBuilder Trace = new StringBuilder();
+            ActiveRagdoll _player;
+
+            // Leftover 1 m cubes ("Cube", the default primitive name) that are still around when
+            // physics runs for the first time: the material helpers' temporaries.
+            static int CountTempCubes()
+            {
+                int n = 0;
+                foreach (var c in Object.FindObjectsByType<Collider>())
+                    if (c.name == "Cube" && c.enabled && c.gameObject.activeInHierarchy) n++;
+                return n;
+            }
+
+            void FixedUpdate()
+            {
+                if (TempCubesAtFirstStep < 0) TempCubesAtFirstStep = CountTempCubes();
+            }
+
+            IEnumerator Start()
+            {
+                var go = GameObject.Find("Player");
+                _player = go != null ? go.GetComponent<ActiveRagdoll>() : null;
+                if (_player == null) yield break;
+                while (StepsSeen < Steps)
+                {
+                    yield return new WaitForFixedUpdate();
+                    StepsSeen++;
+                    float v = MaxBoneSpeed(_player, out var which);
+                    if (v > MaxBone) { MaxBone = v; FastestBone = which; }
+                    MaxPelvisY = Mathf.Max(MaxPelvisY, _player.Pelvis.position.y);
+                    MaxPelvisVy = Mathf.Max(MaxPelvisVy, _player.Pelvis.linearVelocity.y);
+                    Trace.Append($" s{StepsSeen}:bone{N(v, "F2")}({which})/h{N(_player.Pelvis.position.y)}/vy{N(_player.Pelvis.linearVelocity.y, "F2")}");
+                }
+            }
+
+            public override string ToString() =>
+                $"first {StepsSeen} physics steps: max player bone speed {N(MaxBone, "F3")} m/s ({FastestBone}), max pelvis height {N(MaxPelvisY)}, " +
+                $"max pelvis vy {N(MaxPelvisVy, "F3")} m/s; temp cubes with an enabled collider at the first FixedUpdate: {TempCubesAtFirstStep}";
+        }
+
+        static SpawnRecorder AddSpawnRecorder(Scene scene)
+        {
+            var go = new GameObject("Spawn Recorder");
+            if (scene.IsValid() && go.scene != scene) SceneManager.MoveGameObjectToScene(go, scene);
+            return go.AddComponent<SpawnRecorder>();
+        }
+
         [UnityTest]
         public IEnumerator Sandbox_BootsClean_EveryoneStandsUnhurt_For5s()
         {
             var bootstrapGo = new GameObject("Sandbox");
             bootstrapGo.AddComponent<SandboxBootstrap>(); // Awake builds the arena right here
+            var rec = AddSpawnRecorder(_scene);
+            yield return CheckSandboxFor5s("coroutine path", rec);
+        }
 
+        /// <summary>
+        /// The way the game is actually started: the Sandbox scene (one GameObject with
+        /// SandboxBootstrap) is loaded, so the bootstrap's Awake runs during the scene load and the
+        /// first physics step of that frame follows straight after it.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Sandbox_LoadedFromScene_BootsClean_EveryoneStandsUnhurt_For5s()
+        {
+            SpawnRecorder rec = null;
+            void OnLoaded(Scene s, LoadSceneMode mode)
+            {
+                if (s.path != SandboxScenePath) return;
+                _loadedScene = s;
+                rec = AddSpawnRecorder(s);
+            }
+            SceneManager.sceneLoaded += OnLoaded;
+            try
+            {
+                SceneManager.LoadScene(SandboxScenePath, LoadSceneMode.Single);
+                for (int i = 0; i < 300 && rec == null; i++) yield return null;
+            }
+            finally { SceneManager.sceneLoaded -= OnLoaded; }
+            Assert.IsNotNull(rec, $"{SandboxScenePath} did not load (is it in the build settings?)");
+            Assert.IsNotNull(Object.FindAnyObjectByType<SandboxBootstrap>(), "The Sandbox scene has no SandboxBootstrap");
+            var player = GameObject.Find("Player");
+            Assert.IsNotNull(player, "No Player");
+            // Everything the bootstrap builds must go with the scene when it is unloaded.
+            Assert.AreEqual(_loadedScene, player.scene, $"Player was created in scene '{player.scene.name}', not in the Sandbox scene");
+            yield return CheckSandboxFor5s("scene-load path", rec);
+        }
+
+        IEnumerator CheckSandboxFor5s(string path, SpawnRecorder rec)
+        {
             var playerGo = GameObject.Find("Player");
             var dummyGo = GameObject.Find("Training Dummy");
             Assert.IsNotNull(playerGo, "No Player");
@@ -178,19 +288,25 @@ namespace Phazeless.Tests
             }
 
             var hud = Object.FindAnyObjectByType<HealthDebugHud>();
-            Debug.Log($"[TEST] Sandbox boot: {crates} crates, nearest crate to player {N(nearestPlayer, "F2")} m, to dummy {N(nearestDummy, "F2")} m; " +
+            Debug.Log($"[TEST] Sandbox boot ({path}) spawn, {rec}");
+            Debug.Log($"[TEST] Sandbox boot ({path}) spawn trace:{rec.Trace}");
+            Debug.Log($"[TEST] Sandbox boot ({path}): {crates} crates, nearest crate to player {N(nearestPlayer, "F2")} m, to dummy {N(nearestDummy, "F2")} m; " +
                       $"Screen {Screen.width}x{Screen.height}, cursor {pc.LastInput.MouseScreen}, mouse delta {pc.LastInput.MouseDelta}, " +
                       $"AimPoint {pc.AimPoint}, player FacingDirection {player.FacingDirection}, player yaw {N(playerYaw0, "F1")} -> " +
                       $"{N(Yaw(player.Pelvis.transform.forward), "F1")} (max change {N(maxPlayerYawChange, "F1")} deg), DesiredVelocity {player.DesiredVelocity}");
-            foreach (var t in tracks) Debug.Log($"[TEST] Sandbox boot {t}");
-            foreach (var t in tracks) Debug.Log($"[TEST] Sandbox boot early trace {t.Label}:{t.Early}");
-            Debug.Log($"[TEST] Sandbox boot end: sword {(arm.Sword != null ? "present" : "MISSING")}, arm state {arm.State}, HUD {(hud != null ? "present" : "MISSING")}, " +
+            foreach (var t in tracks) Debug.Log($"[TEST] Sandbox boot ({path}) {t}");
+            foreach (var t in tracks) Debug.Log($"[TEST] Sandbox boot ({path}) early trace {t.Label}:{t.Early}");
+            Debug.Log($"[TEST] Sandbox boot ({path}) end: sword {(arm.Sword != null ? "present" : "MISSING")}, arm state {arm.State}, HUD {(hud != null ? "present" : "MISSING")}, " +
                       $"player health {N(playerHealth.Current, "F1")}/{N(playerHealth.MaxHealth, "F1")}, dummy health {N(dummyHealth.Current, "F1")}/{N(dummyHealth.MaxHealth, "F1")}, " +
                       $"damage events {damage.Count}, errors {_errors.Count}, warnings {_warnings.Count}");
             foreach (var d in damage) Debug.Log($"[TEST] Sandbox boot damage: {d}");
             foreach (var w in _warnings) Debug.Log($"[TEST] Sandbox boot warning: {w}");
 
             Assert.IsEmpty(_errors, "Errors/exceptions were logged:\n" + string.Join("\n", _errors));
+            Assert.AreEqual(SpawnRecorder.Steps, rec.StepsSeen, $"Spawn recorder did not see the first physics steps ({rec})");
+            Assert.AreEqual(0, rec.TempCubesAtFirstStep, $"Temporary cubes still had live colliders at the first physics step ({rec})");
+            Assert.That(rec.MaxBone, Is.LessThan(SpawnBoneSpeedLimit), $"Player's bones kicked at spawn ({rec};{rec.Trace})");
+            Assert.That(rec.MaxPelvisVy, Is.LessThan(SpawnPelvisVyLimit), $"Player's pelvis thrown up at spawn ({rec};{rec.Trace})");
             foreach (var t in tracks)
             {
                 var r = t.R;

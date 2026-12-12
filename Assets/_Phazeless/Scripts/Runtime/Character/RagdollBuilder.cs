@@ -171,6 +171,9 @@ namespace Phazeless.Character
             // Copy the default material of a primitive so it works in Built-in RP and URP alike.
             var temp = GameObject.CreatePrimitive(PrimitiveType.Cube);
             var mat = new Material(temp.GetComponent<Renderer>().sharedMaterial) { color = color };
+            // Destroy is deferred to the end of the frame: deactivate the cube first so its collider
+            // (a 1 m box at the world origin) is gone before any physics step or ground probe sees it.
+            temp.SetActive(false);
             if (Application.isPlaying) Object.Destroy(temp); else Object.DestroyImmediate(temp);
             return mat;
         }

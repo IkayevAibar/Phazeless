@@ -120,6 +120,10 @@ namespace Phazeless.Sandbox
         {
             var temp = GameObject.CreatePrimitive(PrimitiveType.Cube);
             var mat = new Material(temp.GetComponent<Renderer>().sharedMaterial) { color = c };
+            // Destroy is deferred to the end of the frame: take the 1 m cube (and its collider, at
+            // the origin where the player spawns) out of the world now: when the scene is loaded, a
+            // physics step runs in this frame and a live cube there launched the player.
+            temp.SetActive(false);
             Destroy(temp);
             return mat;
         }
