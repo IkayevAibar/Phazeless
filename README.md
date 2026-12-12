@@ -41,4 +41,4 @@ PuppetMaster (платный, ~$90) не используется. Если ку
 
 ## План
 
-См. [docs/ROADMAP.md](docs/ROADMAP.md).
+См. [docs/ROADMAP.md](docs/ROADMAP.md) и текущее состояние в [docs/STATUS.md](docs/STATUS.md).
