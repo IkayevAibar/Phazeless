@@ -55,6 +55,33 @@ namespace Phazeless.Character
             Joint.targetRotation = Quaternion.Inverse(targetLocalRotation) * StartLocalRotation;
         }
 
+        Vector3 _stepVelocity, _stepAngularVelocity, _stepCenterOfMass;
+        float _stepTime = float.NegativeInfinity;
+
+        /// <summary>
+        /// Remember the body's velocity as it is before this physics step is simulated.
+        /// Called by ActiveRagdoll every FixedUpdate so that collision callbacks (which run
+        /// after the solver has already changed the velocities) can ask how fast the bone
+        /// was moving when it was hit.
+        /// </summary>
+        public void SnapshotVelocity()
+        {
+            _stepVelocity = Body.linearVelocity;
+            _stepAngularVelocity = Body.angularVelocity;
+            _stepCenterOfMass = Body.worldCenterOfMass;
+            _stepTime = Time.fixedTime;
+        }
+
+        /// <summary>
+        /// Velocity of a world point on this bone before the current physics step was solved.
+        /// Falls back to the live velocity if no snapshot was taken this step.
+        /// </summary>
+        public Vector3 PointVelocityBeforeStep(Vector3 worldPoint)
+        {
+            if (Time.fixedTime - _stepTime > Time.fixedDeltaTime * 1.5f) return Body.GetPointVelocity(worldPoint);
+            return _stepVelocity + Vector3.Cross(_stepAngularVelocity, worldPoint - _stepCenterOfMass);
+        }
+
         public void SetStrength(float strength01)
         {
             if (Joint == null) return;

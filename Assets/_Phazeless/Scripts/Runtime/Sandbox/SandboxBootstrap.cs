@@ -1,12 +1,14 @@
 using Phazeless.CameraRig;
 using Phazeless.Character;
+using Phazeless.Combat;
 using UnityEngine;
 
 namespace Phazeless.Sandbox
 {
     /// <summary>
     /// Builds the test arena at runtime from primitives so the prototype needs no imported
-    /// assets: floor, walls, a ramp, loose crates, a training dummy, light, camera, player.
+    /// assets: floor, walls, a ramp, loose crates, a training dummy, light, camera, and a
+    /// player with a sword. The dummy has Health and gets back up 3 seconds after it dies.
     /// Put it on an empty GameObject in an empty scene and press Play.
     /// </summary>
     public class SandboxBootstrap : MonoBehaviour
@@ -80,6 +82,8 @@ namespace Phazeless.Sandbox
             player.transform.position = Vector3.zero;
             player.AddComponent<ActiveRagdoll>();
             player.AddComponent<ProceduralGait>();
+            player.AddComponent<Health>();
+            player.AddComponent<SwordArmController>(); // builds the sword in the right hand
             player.AddComponent<PlayerController>();
 
             if (SpawnDummy)
@@ -89,7 +93,10 @@ namespace Phazeless.Sandbox
                 var rd = dummy.AddComponent<ActiveRagdoll>();
                 rd.ClothesColor = new Color(0.55f, 0.18f, 0.16f);
                 dummy.AddComponent<ProceduralGait>();
+                dummy.AddComponent<Health>().RespawnDelay = 3f;
             }
+
+            new GameObject("Health HUD").AddComponent<HealthDebugHud>();
         }
 
         static GameObject Box(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)

@@ -27,8 +27,17 @@ namespace Phazeless.Character
         public float ArmSwing = 0.7f;
         public float ChestLean = 8f;
 
-        /// <summary>When true, arm targets are left to another component (weapon control in step 2).</summary>
-        public bool ArmsOverridden { get; set; }
+        /// <summary>When true, the left arm's targets are left to another component (shield, grab, ...).</summary>
+        public bool LeftArmOverridden { get; set; }
+        /// <summary>When true, the right arm's targets are left to another component (SwordArmController).</summary>
+        public bool RightArmOverridden { get; set; }
+
+        /// <summary>Both arms at once: true only if both are overridden; setting it sets both.</summary>
+        public bool ArmsOverridden
+        {
+            get => LeftArmOverridden && RightArmOverridden;
+            set { LeftArmOverridden = value; RightArmOverridden = value; }
+        }
 
         ActiveRagdoll _ragdoll;
         float _phase;
@@ -78,13 +87,16 @@ namespace Phazeless.Character
             _ragdoll.SetTargetPose(BodyPartId.Chest, Quaternion.Euler(lean, twist, 0f));
             _ragdoll.SetTargetPose(BodyPartId.Head, Quaternion.Euler(-lean, -twist, 0f));
 
-            if (!ArmsOverridden)
+            // Arms swing opposite to the legs. Each arm can be taken over separately.
+            float elbow = -15f - 20f * speed01;
+            if (!LeftArmOverridden)
             {
-                // Arms swing opposite to the legs.
-                float elbow = -15f - 20f * speed01;
                 _ragdoll.SetTargetPose(BodyPartId.UpperArmL, Quaternion.Euler(hipRX * ArmSwing, 0f, -8f));
-                _ragdoll.SetTargetPose(BodyPartId.UpperArmR, Quaternion.Euler(hipLX * ArmSwing, 0f, 8f));
                 _ragdoll.SetTargetPose(BodyPartId.LowerArmL, Quaternion.Euler(elbow, 0f, 0f));
+            }
+            if (!RightArmOverridden)
+            {
+                _ragdoll.SetTargetPose(BodyPartId.UpperArmR, Quaternion.Euler(hipLX * ArmSwing, 0f, 8f));
                 _ragdoll.SetTargetPose(BodyPartId.LowerArmR, Quaternion.Euler(elbow, 0f, 0f));
             }
         }
