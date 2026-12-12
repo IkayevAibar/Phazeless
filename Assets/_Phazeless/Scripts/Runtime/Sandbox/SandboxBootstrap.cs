@@ -1,12 +1,14 @@
 using Phazeless.CameraRig;
 using Phazeless.Character;
+using Phazeless.Combat;
 using UnityEngine;
 
 namespace Phazeless.Sandbox
 {
     /// <summary>
     /// Builds the test arena at runtime from primitives so the prototype needs no imported
-    /// assets: floor, walls, a ramp, loose crates, a training dummy, light, camera, player.
+    /// assets: floor, walls, a ramp, loose crates, a training dummy, light, camera, and a
+    /// player with a sword. The dummy has Health and gets back up 3 seconds after it dies.
     /// Put it on an empty GameObject in an empty scene and press Play.
     /// </summary>
     public class SandboxBootstrap : MonoBehaviour
@@ -80,6 +82,8 @@ namespace Phazeless.Sandbox
             player.transform.position = Vector3.zero;
             player.AddComponent<ActiveRagdoll>();
             player.AddComponent<ProceduralGait>();
+            player.AddComponent<Health>();
+            player.AddComponent<SwordArmController>(); // builds the sword in the right hand
             player.AddComponent<PlayerController>();
 
             if (SpawnDummy)
@@ -89,7 +93,16 @@ namespace Phazeless.Sandbox
                 var rd = dummy.AddComponent<ActiveRagdoll>();
                 rd.ClothesColor = new Color(0.55f, 0.18f, 0.16f);
                 dummy.AddComponent<ProceduralGait>();
+                dummy.AddComponent<Health>().RespawnDelay = 3f;
             }
+
+            new GameObject("Health HUD").AddComponent<HealthDebugHud>();
+
+            // Physics.autoSyncTransforms is off: push the floor's position/scale (and everything else
+            // created above) into PhysX now. Otherwise ActiveRagdoll's first ground probe, which runs
+            // before the next simulation step syncs them, sees the floor as a 1 m cube at the origin
+            // and the hover spring launches the characters.
+            Physics.SyncTransforms();
         }
 
         static GameObject Box(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
@@ -107,6 +120,10 @@ namespace Phazeless.Sandbox
         {
             var temp = GameObject.CreatePrimitive(PrimitiveType.Cube);
             var mat = new Material(temp.GetComponent<Renderer>().sharedMaterial) { color = c };
+            // Destroy is deferred to the end of the frame: take the 1 m cube (and its collider, at
+            // the origin where the player spawns) out of the world now: when the scene is loaded, a
+            // physics step runs in this frame and a live cube there launched the player.
+            temp.SetActive(false);
             Destroy(temp);
             return mat;
         }

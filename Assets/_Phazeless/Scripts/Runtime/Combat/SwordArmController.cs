@@ -1,0 +1,519 @@
+using Phazeless.Character;
+using UnityEngine;
+
+namespace Phazeless.Combat
+{
+    public enum SwordArmState
+    {
+        /// <summary>Wielder is limp or too weak: the arm is left to the gait and the wrist goes slack.</summary>
+        Disabled,
+        /// <summary>Nothing held: sword in front of the body, point towards the opponent.</summary>
+        Guard,
+        /// <summary>Attack held: the aim (moved by AimDelta) places the hand and the blade.</summary>
+        Attack,
+        /// <summary>Block held: blade across the body.</summary>
+        Block,
+    }
+
+    /// <summary>
+    /// Pose provider for the sword arm. Gives the ragdoll a sword and, every physics step,
+    /// writes joint targets for the right upper arm, forearm, the sword's wrist joint and a
+    /// little chest twist. It never moves anything kinematically: the blade is only as fast
+    /// as the joint drives can make it.
+    ///
+    /// It does not read any input device. Whoever controls the character calls
+    /// <see cref="Submit"/> (from Update or FixedUpdate, as often as it likes).
+    ///
+    /// Everything is laid out in the "aim frame": origin at the right shoulder, +Z where the
+    /// character is told to face (ActiveRagdoll.FacingDirection), +Y world up, +X to its right.
+    ///
+    ///  Guard  - hand low in front of the right hip, blade pointing forward and up.
+    ///  Block  - same hand, blade turned up and across to the left shoulder.
+    ///  Attack - the aim, a point in [-1, 1] x [-1, 1], is turned into an azimuth (x) and an
+    ///           elevation (y). The hand sits on a sphere around the shoulder in that direction
+    ///           and the blade points the same way but further out (BladeLead), so the tip sweeps
+    ///           a wider arc than the hand: a fast change of aim is a fast cut. Aim (0, 0) is a
+    ///           straight arm-and-blade thrust at the centre line. The aim moves at most
+    ///           MaxAimSpeed, which is what bounds the blade speed and the reaction on the body.
+    ///
+    /// Runs after ProceduralGait (50) and before ActiveRagdoll (100).
+    /// </summary>
+    [DefaultExecutionOrder(75)]
+    [RequireComponent(typeof(ActiveRagdoll))]
+    [DisallowMultipleComponent]
+    public class SwordArmController : MonoBehaviour
+    {
+        [Header("Guard (aim frame, metres from the right shoulder)")]
+        public Vector3 GuardHand = new Vector3(-0.05f, -0.35f, 0.33f);
+        public Vector3 GuardBlade = new Vector3(-0.2f, 0.55f, 0.8f);
+
+        [Header("Block")]
+        public Vector3 BlockHand = new Vector3(-0.05f, -0.28f, 0.36f);
+        public Vector3 BlockBlade = new Vector3(-0.62f, 0.77f, 0.12f);
+
+        [Header("Attack")]
+        [Tooltip("Distance of the hand from the shoulder while attacking. The arm is 0.60 m long.")]
+        public float SwingReach = 0.5f;
+        [Tooltip("Degrees of hand azimuth at aim.x = +1 (to the right) and -1 (across the body).")]
+        public float AzimuthRight = 80f;
+        public float AzimuthLeft = 65f;
+        [Tooltip("Degrees of hand elevation at aim.y = +1 and -1.")]
+        public float ElevationUp = 75f;
+        public float ElevationDown = 40f;
+        [Tooltip("Degrees added to the azimuth so that aim (0, 0) points the blade at the body's centre line " +
+                 "instead of straight out from the right shoulder.")]
+        public float AzimuthBias = -10f;
+        [Tooltip("Blade angle = hand angle x this. Above 1 the tip leads the hand and the cut gets a wider arc.")]
+        public float BladeLead = 1.3f;
+        [Tooltip("Aim the attack starts from when Attack is pressed: a low point forward, close to the guard.")]
+        public Vector2 AttackStartAim = new Vector2(0f, -0.3f);
+        [Tooltip("Aim units per second. 2 units is a full side-to-side sweep. Caps blade speed.")]
+        public float MaxAimSpeed = 6f;
+        [Tooltip("Degrees the chest turns with the aim at aim.x = +-1.")]
+        public float ChestTwist = 25f;
+
+        [Header("Motion")]
+        [Tooltip("Seconds to blend from one state's pose into the next. Shorter makes the change of pose itself a blow.")]
+        public float TransitionTime = 0.25f;
+        [Tooltip("How quickly the edge turns into the direction the blade is travelling (1/s).")]
+        public float EdgeSharpness = 18f;
+        [Tooltip("Degrees the arm may aim ahead of where the pelvis really points while the body is still turning.")]
+        public float MaxAimLead = 45f;
+        [Tooltip("Degrees per second the aim frame may turn. Keeps a flick of the facing direction from being a full-speed cut.")]
+        public float AimTurnRate = 240f;
+        [Tooltip("After a knockdown the arm first comes back to hanging at the side; give up waiting after this many seconds.")]
+        public float RehangTimeout = 2f;
+        [Tooltip("Where the elbow goes, in the aim frame: down, out to the right and a little back.")]
+        public Vector3 ElbowPole = new Vector3(0.6f, -1f, -0.4f);
+
+        [Header("Drives (N*m/rad and N*m*s/rad at full strength)")]
+        public float ShoulderSpring = 1000f;
+        public float ShoulderDamper = 45f;
+        public float ElbowSpring = 700f;
+        public float ElbowDamper = 30f;
+        public float WristSpring = 350f;
+        public float WristDamper = 10f;
+
+        [Header("Balance")]
+        [Tooltip("Below this ragdoll Strength the arm is not driven (state Disabled).")]
+        public float MinStrength = 0.15f;
+        [Tooltip("When true the blade deals damage only in the Attack state (attack button held), once the " +
+                 "blend into the attack pose has finished.")]
+        public bool DamageOnlyWhileAttacking = true;
+
+        [Header("Input")]
+        [Tooltip("Seconds without a Submit after which Attack and Block count as released (0 = never). " +
+                 "Covers a disabled controller or a dropped input stream. A single long frame never " +
+                 "releases them: a frame must also have passed without a Submit.")]
+        public float InputTimeout = 0.25f;
+
+        public SwordArmState State { get; private set; } = SwordArmState.Disabled;
+        public Sword Sword { get; private set; }
+
+        /// <summary>The aim in use right now (follows <see cref="AimTarget"/> at MaxAimSpeed).</summary>
+        public Vector2 Aim { get; private set; }
+
+        /// <summary>
+        /// Where the aim is heading, clamped to [-1, 1] on both axes. Submit moves it by AimDelta;
+        /// AI and tests may also set it directly. It is reset to AttackStartAim each time an attack
+        /// begins, unless it was set since the previous physics step (so Attack can be pressed and
+        /// the aim chosen together).
+        /// </summary>
+        public Vector2 AimTarget
+        {
+            get => _aimTarget;
+            set
+            {
+                _aimTarget = ClampAim(value);
+                _aimTargetSet = true;
+            }
+        }
+
+        /// <summary>World position the hand is being driven to (for gizmos and tests).</summary>
+        public Vector3 HandTarget { get; private set; }
+
+        /// <summary>World direction the blade is being driven to point in.</summary>
+        public Vector3 BladeTarget { get; private set; }
+
+        ActiveRagdoll _ragdoll;
+        ProceduralGait _gait;
+        BodyPart _chest, _upper, _fore;
+        float _upperLength, _foreLength;
+        float _upperSpring0, _upperDamper0, _foreSpring0, _foreDamper0;
+        bool _initialized;
+
+        bool _attack, _block;
+        float _sinceSubmit = float.PositiveInfinity; // simulated seconds since the last Submit
+        int _submitFrame = -2; // Time.frameCount at the last Submit from outside the fixed step (-2: none)
+        Vector2 _pendingAimDelta;
+        Vector2 _aimTarget;
+        bool _aimTargetSet; // AimTarget written from outside since the last FixedUpdate
+
+        // Current pose in the aim frame, and the pose the running transition started from.
+        Vector3 _hand, _blade, _fromHand, _fromBlade;
+        Vector3 _edge = Vector3.up;
+        Vector3 _lastTip;
+        float _blend = 1f;
+        float _twist;
+        float _frameYaw;
+        bool _frameValid;
+        // True from leaving Disabled until the arm hangs at the side again (see Rehang in FixedUpdate).
+        bool _rehanging = true;
+        float _rehangTime;
+
+        Vector3 HangingHand => new Vector3(0f, -(_upperLength + _foreLength) * 0.97f, 0.03f);
+
+        /// <summary>
+        /// Latch the held buttons and add the aim delta. Call from Update or FixedUpdate, any number
+        /// of times per physics step: buttons take the latest value, deltas add up until the next
+        /// FixedUpdate consumes them. Deltas only count while Attack is held. Without a Submit for
+        /// <see cref="InputTimeout"/> seconds of simulation, and for at least one whole frame, both
+        /// buttons count as released.
+        /// </summary>
+        public void Submit(in SwordArmInput input)
+        {
+            _attack = input.Attack;
+            _block = input.Block;
+            if (input.Attack) _pendingAimDelta += input.AimDelta;
+            _sinceSubmit = 0f;
+            // Only a Submit from Update needs the frame guard below; one from the fixed step is
+            // repeated by every catch-up step of a long frame anyway.
+            _submitFrame = Time.inFixedTimeStep ? -2 : Time.frameCount;
+        }
+
+        /// <summary>
+        /// Build the sword and take over the right arm. Runs by itself in Start; call it earlier if
+        /// you need <see cref="Sword"/> right after AddComponent. False until the ragdoll has its bones.
+        /// </summary>
+        public bool EnsureInitialized()
+        {
+            if (_initialized) return true;
+            if (_ragdoll == null) _ragdoll = GetComponent<ActiveRagdoll>();
+            if (_ragdoll == null || _ragdoll.Parts == null || _ragdoll.Parts.Length == 0) return false;
+
+            _gait = GetComponent<ProceduralGait>();
+            _chest = _ragdoll.Part(BodyPartId.Chest);
+            _upper = _ragdoll.Part(BodyPartId.UpperArmR);
+            _fore = _ragdoll.Part(BodyPartId.LowerArmR);
+
+            _upperLength = Vector3.Distance(_upper.transform.position, _fore.transform.position);
+            _foreLength = SwordBuilder.GripOnForearm.magnitude;
+
+            Sword = SwordBuilder.Build(_ragdoll);
+
+            _upperSpring0 = _upper.BaseSpring; _upperDamper0 = _upper.BaseDamper;
+            _foreSpring0 = _fore.BaseSpring; _foreDamper0 = _fore.BaseDamper;
+
+            // The sword is built where the arm is now: hanging, blade forward. The first Enter blends from there.
+            _hand = _fromHand = HangingHand;
+            _blade = _fromBlade = Vector3.forward;
+            _lastTip = _hand + _blade * Sword.Length;
+            _aimTarget = Aim = AttackStartAim;
+            _initialized = true;
+            return true;
+        }
+
+        void Start() => EnsureInitialized();
+
+        void OnDisable()
+        {
+            if (!_initialized) return;
+            // Hand the arm back the way step 1 had it.
+            _upper.BaseSpring = _upperSpring0; _upper.BaseDamper = _upperDamper0;
+            _fore.BaseSpring = _foreSpring0; _fore.BaseDamper = _foreDamper0;
+            if (_gait != null) _gait.RightArmOverridden = false;
+            if (Sword != null)
+            {
+                Sword.CanDamage = false;
+                Sword.SetWristDrive(0f, WristDamper * 0.08f);
+            }
+            State = SwordArmState.Disabled;
+        }
+
+        void OnDestroy()
+        {
+            // The sword is a separate object under the ragdoll root; it goes with its arm.
+            // (Sword.OnDestroy gives the wielder its mass back.)
+            if (Sword != null) Destroy(Sword.gameObject);
+        }
+
+        void FixedUpdate()
+        {
+            // Only an AimTarget written since the previous step survives the start of an attack.
+            bool aimTargetSet = _aimTargetSet;
+            _aimTargetSet = false;
+            if (!EnsureInitialized()) return;
+            float dt = Time.fixedDeltaTime;
+            float strength = _ragdoll.Strength;
+            if (_gait == null) _gait = GetComponent<ProceduralGait>(); // may have been added later
+
+            // Input that stopped arriving (controller disabled, control handed over, stream dropped)
+            // must not hold the buttons forever. Simulated time alone is not enough: a long frame (a
+            // hitch, up to Time.maximumDeltaTime) runs many catch-up steps before the Update that
+            // submits again, and must not release a held attack or block. So the timeout also needs
+            // a whole frame to have gone by without a Submit (a Submit in frame N's Update is
+            // followed by frame N+1's steps; only from frame N+2 on has the controller missed one).
+            _sinceSubmit += dt;
+            if (InputTimeout > 0f && _sinceSubmit > InputTimeout && Time.frameCount > _submitFrame + 1)
+            {
+                _attack = _block = false;
+                _pendingAimDelta = Vector2.zero;
+            }
+
+            // Stronger drives on the arm that carries the sword. (The reaction of a swing is taken by
+            // the ragdoll's own facing hold, ActiveRagdoll.TurnFrequency; there is no separate brace.)
+            _upper.BaseSpring = ShoulderSpring; _upper.BaseDamper = ShoulderDamper;
+            _fore.BaseSpring = ElbowSpring; _fore.BaseDamper = ElbowDamper;
+            // The wrist is not one of the ragdoll's bones, so it follows Strength here (same curve as BodyPart).
+            Sword.SetWristDrive(WristSpring * strength, Mathf.Lerp(WristDamper * 0.08f, WristDamper, strength));
+
+            bool active = !_ragdoll.IsLimp && strength > MinStrength;
+            if (_gait != null) _gait.RightArmOverridden = active;
+
+            var next = !active ? SwordArmState.Disabled
+                : _block ? SwordArmState.Block
+                : _attack ? SwordArmState.Attack
+                : SwordArmState.Guard;
+            if (next != State) Enter(next, aimTargetSet);
+            // Only a deliberate attack hurts: moving between poses (to guard, to block, getting up,
+            // and from guard into the attack's start pose) swings the blade fast enough to count as
+            // a hit otherwise. So in Attack the blade is harmless until that entry blend is done.
+            Sword.CanDamage = active && (!DamageOnlyWhileAttacking || (State == SwordArmState.Attack && _blend >= 1f));
+
+            if (!active)
+            {
+                _pendingAimDelta = Vector2.zero;
+                _frameValid = false;
+                return;
+            }
+
+            // --- aim ---
+            if (State == SwordArmState.Attack) _aimTarget = ClampAim(_aimTarget + _pendingAimDelta);
+            _pendingAimDelta = Vector2.zero;
+            Aim = Vector2.MoveTowards(Aim, _aimTarget, MaxAimSpeed * dt);
+
+            // --- where this state wants the hand and the blade (aim frame) ---
+            Vector3 hand, blade, edgeHint;
+            switch (State)
+            {
+                case SwordArmState.Attack:
+                    AttackPose(Aim, out hand, out blade);
+                    edgeHint = _edge; // follows the motion, below
+                    break;
+                case SwordArmState.Block:
+                    hand = BlockHand;
+                    blade = BlockBlade.normalized;
+                    edgeHint = Vector3.forward; // edge towards the opponent
+                    break;
+                default:
+                    hand = GuardHand;
+                    blade = GuardBlade.normalized;
+                    edgeHint = Vector3.up; // edge in the vertical plane
+                    break;
+            }
+
+            // Rehang: a joint drive always takes the shortest rotation to its target. After a fall
+            // the arm can lie more than half a turn away from a raised pose, and the short way round
+            // then runs into the joint limit and stays there. The hanging pose can be reached from
+            // anywhere inside the limits, so go there first and only then start the blend.
+            if (_rehanging)
+            {
+                _fromHand = HangingHand;
+                _fromBlade = Vector3.forward;
+                _blend = 0f;
+                _rehangTime += dt;
+            }
+            else
+            {
+                _blend = Mathf.MoveTowards(_blend, 1f, dt / Mathf.Max(0.01f, TransitionTime));
+            }
+            float t = Mathf.SmoothStep(0f, 1f, _blend);
+            _hand = Vector3.Lerp(_fromHand, hand, t);
+            _blade = Vector3.Slerp(_fromBlade, blade, t).normalized;
+
+            // Edge alignment: while attacking, turn the edge into the direction the tip is travelling
+            // across the blade. The sword has two edges, so never flip by more than a quarter turn.
+            var tip = _hand + _blade * Sword.Length;
+            if (State == SwordArmState.Attack)
+            {
+                var travel = (tip - _lastTip) / dt;
+                travel -= _blade * Vector3.Dot(travel, _blade);
+                if (travel.sqrMagnitude > 1f) edgeHint = travel.normalized;
+            }
+            _lastTip = tip;
+            if (Vector3.Dot(edgeHint, _edge) < 0f) edgeHint = -edgeHint;
+            _edge = Vector3.Slerp(_edge, edgeHint, 1f - Mathf.Exp(-EdgeSharpness * dt)).normalized;
+
+            // --- aim frame -> joint targets ---
+            var frame = AimFrame(dt);
+            // Rigidbody pose, not Transform: the bones interpolate, so their Transforms lag a step.
+            var shoulder = _upper.Body.position;
+
+            SolveArm(_hand, ElbowPole, _upperLength, _foreLength, out var upperRot, out var foreRot);
+            var swordRot = BladeRotation(_blade, _edge);
+
+            // Upper arm: through the chest's real rotation, so the aim holds while the chest moves.
+            // Forearm and wrist: relative to the pose of the bone above, so lag adds up along the
+            // chain and the blade trails the hand like a whip instead of fighting it.
+            var upperLocal = Quaternion.Inverse(_chest.Body.rotation) * (frame * upperRot);
+            // The elbow is a hinge, so the same shortest-way problem can be solved exactly: never ask
+            // for more than 170 degrees from where the forearm is now (it can be bent backwards).
+            float bend = Quaternion.Angle(upperRot, foreRot);
+            var foreNow = Quaternion.Inverse(_upper.Body.rotation) * _fore.Body.rotation * Vector3.down;
+            float elbowNow = Vector3.SignedAngle(Vector3.down, new Vector3(0f, foreNow.y, foreNow.z), Vector3.right); // - = bent forwards
+            float elbowGoal = -Mathf.Min(bend, 170f - elbowNow);
+            _ragdoll.SetTargetPose(BodyPartId.UpperArmR, upperLocal);
+            _ragdoll.SetTargetPose(BodyPartId.LowerArmR, Quaternion.Euler(elbowGoal, 0f, 0f));
+            Sword.SetWristTarget(Quaternion.Inverse(foreRot) * swordRot);
+
+            if (_rehanging)
+            {
+                var upperNow = Quaternion.Inverse(_chest.Body.rotation) * _upper.Body.rotation;
+                bool hanging = Quaternion.Angle(upperNow, upperLocal) < 50f && Mathf.Abs(elbowNow - elbowGoal) < 50f;
+                if (hanging || _rehangTime > RehangTimeout) _rehanging = false;
+            }
+
+            // Chest turns with the cut; the head stays on the opponent.
+            float twistGoal = State == SwordArmState.Attack ? Aim.x * ChestTwist : 0f;
+            _twist = Mathf.Lerp(_twist, twistGoal, 1f - Mathf.Exp(-12f * dt));
+            var twist = Quaternion.Euler(0f, _twist, 0f);
+            var untwist = Quaternion.Euler(0f, -_twist * 0.8f, 0f);
+            if (_gait != null && _gait.isActiveAndEnabled)
+            {
+                // The gait rewrote these this step; add to them.
+                _ragdoll.SetTargetPose(BodyPartId.Chest, twist * _ragdoll.GetTargetPose(BodyPartId.Chest));
+                _ragdoll.SetTargetPose(BodyPartId.Head, untwist * _ragdoll.GetTargetPose(BodyPartId.Head));
+            }
+            else
+            {
+                _ragdoll.SetTargetPose(BodyPartId.Chest, twist);
+                _ragdoll.SetTargetPose(BodyPartId.Head, untwist);
+            }
+
+            HandTarget = shoulder + frame * _hand;
+            BladeTarget = frame * _blade;
+        }
+
+        void Enter(SwordArmState next, bool keepAimTarget)
+        {
+            if (next == SwordArmState.Attack)
+            {
+                // Deltas submitted together with the press still count (added in FixedUpdate), and so
+                // does an AimTarget set together with the press: the aim then heads there from the start.
+                Aim = AttackStartAim;
+                if (!keepAimTarget) _aimTarget = AttackStartAim;
+            }
+            if (State == SwordArmState.Disabled)
+            {
+                _rehanging = true;
+                _rehangTime = 0f;
+            }
+            _fromHand = _hand;
+            _fromBlade = _blade;
+            _blend = 0f;
+            State = next;
+        }
+
+        /// <summary>Hand position and blade direction in the aim frame for an aim in [-1, 1]^2.</summary>
+        public void AttackPose(Vector2 aim, out Vector3 hand, out Vector3 blade)
+        {
+            aim = ClampAim(aim);
+            float azimuth = AzimuthBias + aim.x * (aim.x >= 0f ? AzimuthRight : AzimuthLeft);
+            float elevation = aim.y * (aim.y >= 0f ? ElevationUp : ElevationDown);
+            hand = Direction(azimuth, elevation) * SwingReach;
+            blade = Direction(
+                Mathf.Clamp(azimuth * BladeLead, -120f, 120f),
+                Mathf.Clamp(elevation * BladeLead, -70f, 100f));
+        }
+
+        /// <summary>
+        /// Analytic two-bone IK for an arm whose bones point along their local -Y and whose elbow
+        /// is a hinge about local X that bends the forearm towards the upper arm's local +Z
+        /// (the ragdoll's "-X on elbow = forearm bends forwards").
+        /// All vectors are in one frame with the shoulder at the origin; so are the results:
+        /// <paramref name="upperRot"/> * (0, -upperLength, 0) is the elbow and adding
+        /// <paramref name="foreRot"/> * (0, -foreLength, 0) gives the hand. The forearm's rotation
+        /// relative to the upper arm is a pure rotation about X. The hand is pulled inside the
+        /// arm's reach if it is too far or too close.
+        /// </summary>
+        public static void SolveArm(Vector3 hand, Vector3 elbowPole, float upperLength, float foreLength,
+            out Quaternion upperRot, out Quaternion foreRot)
+        {
+            float maxReach = (upperLength + foreLength) * 0.98f;
+            // A third of the arm's length: keeps the elbow bend under about 140 degrees (its limit is 150).
+            float minReach = Mathf.Max(Mathf.Abs(upperLength - foreLength), (upperLength + foreLength) / 3f);
+            float d = Mathf.Clamp(hand.magnitude, minReach, maxReach);
+            var toHand = hand.sqrMagnitude > 1e-8f ? hand.normalized : Vector3.forward;
+
+            // Triangle shoulder-elbow-hand: angle at the shoulder, and how far the elbow is bent.
+            float cosShoulder = (upperLength * upperLength + d * d - foreLength * foreLength) / (2f * upperLength * d);
+            float cosElbow = (upperLength * upperLength + foreLength * foreLength - d * d) / (2f * upperLength * foreLength);
+            float a = Mathf.Acos(Mathf.Clamp(cosShoulder, -1f, 1f));
+            float bend = 180f - Mathf.Acos(Mathf.Clamp(cosElbow, -1f, 1f)) * Mathf.Rad2Deg;
+
+            // Side of the shoulder-hand line the elbow sticks out to.
+            var side = elbowPole - toHand * Vector3.Dot(elbowPole, toHand);
+            if (side.sqrMagnitude < 1e-6f) side = Vector3.Cross(toHand, Vector3.forward);
+            if (side.sqrMagnitude < 1e-6f) side = Vector3.Cross(toHand, Vector3.right);
+            side.Normalize();
+
+            var upperDir = toHand * Mathf.Cos(a) + side * Mathf.Sin(a);
+            var bendDir = toHand * Mathf.Sin(a) - side * Mathf.Cos(a); // perpendicular to the upper arm, towards the hand
+            upperRot = Quaternion.LookRotation(bendDir, -upperDir);
+            foreRot = upperRot * Quaternion.Euler(-bend, 0f, 0f);
+        }
+
+        /// <summary>Sword rotation whose +Z is the blade and whose +Y (an edge) is as close to <paramref name="edge"/> as it can be.</summary>
+        static Quaternion BladeRotation(Vector3 blade, Vector3 edge)
+        {
+            var up = edge - blade * Vector3.Dot(edge, blade);
+            if (up.sqrMagnitude < 1e-4f) up = Vector3.Cross(blade, Vector3.right);
+            if (up.sqrMagnitude < 1e-4f) up = Vector3.Cross(blade, Vector3.up);
+            return Quaternion.LookRotation(blade, up.normalized);
+        }
+
+        /// <summary>Unit vector at an azimuth (degrees, + = right) and elevation (degrees, + = up) from straight ahead.</summary>
+        static Vector3 Direction(float azimuth, float elevation)
+        {
+            float az = azimuth * Mathf.Deg2Rad, el = elevation * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Sin(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el));
+        }
+
+        /// <summary>
+        /// Upright frame that looks along the ragdoll's FacingDirection, but at most MaxAimLead
+        /// away from where the pelvis really points, so that the arm leads a turning body without
+        /// being asked to reach behind its back. It turns at most AimTurnRate.
+        /// </summary>
+        Quaternion AimFrame(float dt)
+        {
+            var facing = _ragdoll.FacingDirection;
+            facing.y = 0f;
+            var body = _ragdoll.Pelvis.rotation * Vector3.forward; // Rigidbody, not the interpolated Transform
+            body.y = 0f;
+            if (facing.sqrMagnitude < 1e-4f) facing = body;
+            if (body.sqrMagnitude < 1e-4f) body = facing;
+            if (facing.sqrMagnitude < 1e-4f) return Quaternion.Euler(0f, _frameYaw, 0f);
+
+            float lead = Mathf.Clamp(Vector3.SignedAngle(body, facing, Vector3.up), -MaxAimLead, MaxAimLead);
+            float bodyYaw = Mathf.Atan2(body.x, body.z) * Mathf.Rad2Deg;
+            if (!_frameValid)
+            {
+                _frameYaw = bodyYaw;
+                _frameValid = true;
+            }
+            _frameYaw = Mathf.MoveTowardsAngle(_frameYaw, bodyYaw + lead, AimTurnRate * dt);
+            return Quaternion.Euler(0f, _frameYaw, 0f);
+        }
+
+        static Vector2 ClampAim(Vector2 aim) =>
+            new Vector2(Mathf.Clamp(aim.x, -1f, 1f), Mathf.Clamp(aim.y, -1f, 1f));
+
+        void OnDrawGizmosSelected()
+        {
+            if (!_initialized || State == SwordArmState.Disabled) return;
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawWireSphere(HandTarget, 0.04f);
+            Gizmos.DrawLine(HandTarget, HandTarget + BladeTarget * Sword.Length);
+        }
+    }
+}

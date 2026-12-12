@@ -13,12 +13,12 @@ namespace Phazeless.Core
     {
         public Vector2 Move;          // WASD, x = right, y = forward (camera relative)
         public Vector2 MouseScreen;   // cursor position in pixels
-        public Vector2 MouseDelta;    // cursor movement since last frame
+        public Vector2 MouseDelta;    // mouse movement since last frame, in pixels
         public float Zoom;            // scroll wheel
         public float Orbit;           // Q/E camera rotation, -1..1
         public bool Run;              // Shift
-        public bool AttackHeld;       // LMB (used in step 2)
-        public bool BlockHeld;        // RMB (used in step 2)
+        public bool AttackHeld;       // LMB: swing the sword with the mouse
+        public bool BlockHeld;        // RMB: block
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
     }
@@ -62,7 +62,8 @@ namespace Phazeless.Core
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
             f.MouseScreen = Input.mousePosition;
-            f.MouseDelta = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
+            // Pixels, like the Input System path. (The "Mouse X/Y" axes are scaled by their sensitivity setting.)
+            f.MouseDelta = Input.mousePositionDelta;
             f.Zoom = Mathf.Clamp(Input.mouseScrollDelta.y, -1f, 1f);
             f.AttackHeld = Input.GetMouseButton(0);
             f.BlockHeld = Input.GetMouseButton(1);
