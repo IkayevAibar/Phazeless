@@ -45,6 +45,21 @@ namespace Phazeless.Character
         /// <summary>Health hook for later steps (damage per limb, Exanima style).</summary>
         public float DamageMultiplier = 1f;
 
+        /// <summary>The body this bone belongs to; set by ActiveRagdoll.Awake.</summary>
+        [System.NonSerialized] public ActiveRagdoll Owner;
+
+        // Everything this bone touches is passed on: the body is "resting on something" while
+        // one of its bones is pressed on from below (see ActiveRagdoll.IsGrounded).
+        void OnCollisionEnter(Collision collision)
+        {
+            if (Owner != null) Owner.ReportContact(collision);
+        }
+
+        void OnCollisionStay(Collision collision)
+        {
+            if (Owner != null) Owner.ReportContact(collision);
+        }
+
         /// <summary>
         /// Drive the joint so that this bone's rotation relative to its parent becomes
         /// <paramref name="targetLocalRotation"/>. Assumes joint.axis = right, secondaryAxis = up.

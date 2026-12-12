@@ -8,7 +8,8 @@ namespace Phazeless.Character
     /// from two-bone IK, so strafing and walking backwards while facing the mouse work.
     ///
     /// The legs do not hold the body up (ActiveRagdoll's support force does). Their job is
-    /// to reach the ground under the hips:
+    /// to reach the ground under the hips (ActiveRagdoll.PoseLeg does the IK; without this
+    /// component, or while it is disabled, ActiveRagdoll holds the legs in a neutral stance):
     ///  - Standing, each ankle is asked to be straight below its hip at the height the
     ///    support force holds the pelvis at, plus FootPress. The legs are far stiffer than
     ///    the support spring, so FootPress (millimetres) is what decides how much weight
@@ -78,29 +79,33 @@ namespace Phazeless.Character
         float _phase;       // 0..1 over one cycle; the right leg is half a cycle behind the left
         float _gaitWeight;
 
-        // Leg measurements, taken once from the bones.
-        bool _measured;
-        float _hipDrop;     // hip joint below the pelvis pivot
-        float _thigh, _shin;
-        float _ankleHeight; // ankle joint above the sole
-
         void Awake() => _ragdoll = GetComponent<ActiveRagdoll>();
 
+        /// <summary>
+        /// Leave nothing of the stride behind: the pelvis goes back to StandHeight and the upper
+        /// body to its standing pose. The legs are taken over by ActiveRagdoll's neutral stance
+        /// from the next physics step on (they used to freeze where the stride had them).
+        /// </summary>
         void OnDisable()
         {
-            if (_ragdoll != null) _ragdoll.HeightOffset = 0f;
+            _gaitWeight = 0f;
+            if (_ragdoll == null || _ragdoll.Parts == null) return;
+            _ragdoll.HeightOffset = 0f;
+            _ragdoll.SetTargetPose(BodyPartId.Chest, Quaternion.identity);
+            _ragdoll.SetTargetPose(BodyPartId.Head, Quaternion.identity);
+            PoseArms(0f, 0f, 0f);
         }
 
         void FixedUpdate()
         {
             if (_ragdoll.Parts == null) return;
-            if (!_measured) MeasureLegs();
             float dt = Time.fixedDeltaTime;
 
+            // Rigidbody poses throughout: with interpolation on, Transforms are up to a step behind here.
             var pelvis = _ragdoll.Pelvis;
             var vel = _ragdoll.HorizontalVelocity;
             float speed = vel.magnitude;
-            var pelvisRot = Quaternion.LookRotation(Flat(pelvis.transform.forward), Vector3.up);
+            var pelvisRot = _ragdoll.Heading;
             var local = Quaternion.Inverse(pelvisRot) * vel;
             float fwd = speed > 0.05f ? local.z / speed : 0f;
             float side = speed > 0.05f ? local.x / speed : 0f;
@@ -123,16 +128,19 @@ namespace Phazeless.Character
 
             // Vertical distance from hip to ankle: down to the ground from where the pelvis is held,
             // or from where it really is if that is lower.
-            float pelvisHeight = _ragdoll.StandHeight - crouch;
-            if (_ragdoll.IsGrounded) pelvisHeight = Mathf.Min(pelvisHeight, pelvis.position.y - _ragdoll.GroundPoint.y);
-            float reach = pelvisHeight - _hipDrop - _ankleHeight + FootPress;
+            float reach = _ragdoll.LegReach(FootPress);
+
+            // With the pelvis far below StandHeight (kneeling, getting up, a heavy stagger) there is
+            // no room under the hips for a stride: the steps shrink to nothing as the legs fold up.
+            // Full size down to about three quarters of StandHeight, none below about half.
+            float folded = _ragdoll.ShortestLegReach;
+            float room = Mathf.Clamp01((reach - folded) / Mathf.Max(0.01f, 0.5f * (_ragdoll.StandLegReach - folded)));
+            float stepScale = _gaitWeight * room;
 
             float alongL = FootPath(_phase, out float liftL);
             float alongR = FootPath(Mathf.Repeat(_phase + 0.5f, 1f), out float liftR);
-            SetLeg(BodyPartId.ThighL, BodyPartId.ShinL, BodyPartId.FootL,
-                stepDir * (alongL * halfStep * _gaitWeight), reach - liftL * lift * _gaitWeight, pelvisRot);
-            SetLeg(BodyPartId.ThighR, BodyPartId.ShinR, BodyPartId.FootR,
-                stepDir * (alongR * halfStep * _gaitWeight), reach - liftR * lift * _gaitWeight, pelvisRot);
+            _ragdoll.PoseLeg(true, stepDir * (alongL * halfStep * stepScale), reach - liftL * lift * stepScale, MaxLegStretch);
+            _ragdoll.PoseLeg(false, stepDir * (alongR * halfStep * stepScale), reach - liftR * lift * stepScale, MaxLegStretch);
 
             // Upper body: lean into a run, twist against the legs.
             float swingL = alongL * _gaitWeight * fwd; // + = left foot in front
@@ -144,15 +152,20 @@ namespace Phazeless.Character
 
             // Arms swing opposite to the legs. Each arm can be taken over separately.
             float armSwing = ArmSwing * Mathf.Lerp(1f, 1.6f, speed01);
+            PoseArms(-swingR * armSwing, -swingL * armSwing, speed01);
+        }
+
+        void PoseArms(float swingLeft, float swingRight, float speed01)
+        {
             float elbow = -15f - 20f * speed01;
             if (!LeftArmOverridden)
             {
-                _ragdoll.SetTargetPose(BodyPartId.UpperArmL, Quaternion.Euler(-swingR * armSwing, 0f, -8f));
+                _ragdoll.SetTargetPose(BodyPartId.UpperArmL, Quaternion.Euler(swingLeft, 0f, -8f));
                 _ragdoll.SetTargetPose(BodyPartId.LowerArmL, Quaternion.Euler(elbow, 0f, 0f));
             }
             if (!RightArmOverridden)
             {
-                _ragdoll.SetTargetPose(BodyPartId.UpperArmR, Quaternion.Euler(-swingL * armSwing, 0f, 8f));
+                _ragdoll.SetTargetPose(BodyPartId.UpperArmR, Quaternion.Euler(swingRight, 0f, 8f));
                 _ragdoll.SetTargetPose(BodyPartId.LowerArmR, Quaternion.Euler(elbow, 0f, 0f));
             }
         }
@@ -172,34 +185,6 @@ namespace Phazeless.Character
             float s = (u - 0.5f) * 2f;
             lift = Mathf.Sin(s * Mathf.PI);
             return -Mathf.Cos(s * Mathf.PI);
-        }
-
-        /// <summary>
-        /// Targets for one leg so that its ankle is at <paramref name="offset"/> (pelvis space, on the
-        /// ground plane) from the point <paramref name="reach"/> metres straight below the hip.
-        /// </summary>
-        void SetLeg(BodyPartId thighId, BodyPartId shinId, BodyPartId footId, Vector3 offset, float reach, Quaternion heading)
-        {
-            var ankle = new Vector3(offset.x, -reach, offset.z);
-
-            // The hip drive needs time to swing the leg, so at a run the leg is not yet where it is
-            // asked to be. Its length is therefore worked out for the angle it really has: a leg that
-            // is still near vertical but already as long as the far end of the step needs it would
-            // dig into the ground and vault the pelvis.
-            var pelvis = _ragdoll.Pelvis.transform;
-            var real = pelvis.InverseTransformPoint(_ragdoll.Part(footId).transform.position)
-                       - pelvis.InverseTransformPoint(_ragdoll.Part(thighId).transform.position);
-            float length = Mathf.Sqrt(real.x * real.x + real.z * real.z + reach * reach);
-            if (length < ankle.magnitude) ankle = ankle.normalized * length;
-
-            SolveLeg(ankle, _thigh, _shin, MaxLegStretch, out var thighRot, out float knee);
-            _ragdoll.SetTargetPose(thighId, thighRot);
-            _ragdoll.SetTargetPose(shinId, Quaternion.Euler(knee, 0f, 0f));
-            // Sole flat and toes where the pelvis points, whatever angle the shin really has (as far as
-            // the ankle joint goes). Worked out from the shin as it is, not as it was asked to be: a foot
-            // that is a few degrees off level stands on its edge and rattles against the ankle drive.
-            var level = Quaternion.Inverse(_ragdoll.Part(shinId).Body.rotation) * heading;
-            _ragdoll.SetTargetPose(footId, Quaternion.RotateTowards(Quaternion.identity, level, 40f));
         }
 
         /// <summary>
@@ -229,46 +214,6 @@ namespace Phazeless.Character
             var thighDir = toAnkle * Mathf.Cos(a) + kneeDir * Mathf.Sin(a);
             var hinge = Vector3.Cross(kneeDir, toAnkle);            // the thigh's local X
             thighRot = Quaternion.LookRotation(Vector3.Cross(hinge, -thighDir), -thighDir);
-        }
-
-        void MeasureLegs()
-        {
-            var pelvis = _ragdoll.Part(BodyPartId.Pelvis).transform;
-            var thigh = _ragdoll.Part(BodyPartId.ThighL).transform;
-            var shin = _ragdoll.Part(BodyPartId.ShinL).transform;
-            var foot = _ragdoll.Part(BodyPartId.FootL).transform;
-            // Distances between joint pivots do not depend on the pose the body is in right now.
-            _hipDrop = -pelvis.InverseTransformPoint(thigh.position).y;
-            _thigh = Vector3.Distance(thigh.position, shin.position);
-            _shin = Vector3.Distance(shin.position, foot.position);
-
-            // Lowest point of the foot's colliders in the foot's own frame.
-            float lowest = 0f;
-            foreach (var c in foot.GetComponentsInChildren<Collider>())
-            {
-                if (c is BoxCollider box)
-                {
-                    for (int i = 0; i < 8; i++)
-                    {
-                        var corner = box.center + Vector3.Scale(box.size * 0.5f,
-                            new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
-                        lowest = Mathf.Min(lowest, foot.InverseTransformPoint(box.transform.TransformPoint(corner)).y);
-                    }
-                }
-                else
-                {
-                    // Good enough while the foot is level, which it is when the body is built.
-                    lowest = Mathf.Min(lowest, c.bounds.min.y - foot.position.y);
-                }
-            }
-            _ankleHeight = -lowest;
-            _measured = true;
-        }
-
-        static Vector3 Flat(Vector3 v)
-        {
-            v.y = 0f;
-            return v.sqrMagnitude > 1e-4f ? v.normalized : Vector3.forward;
         }
     }
 }

@@ -103,7 +103,8 @@ namespace Phazeless.Combat
 
         [Header("Input")]
         [Tooltip("Seconds without a Submit after which Attack and Block count as released (0 = never). " +
-                 "Covers a disabled controller or a dropped input stream.")]
+                 "Covers a disabled controller or a dropped input stream. A single long frame never " +
+                 "releases them: a frame must also have passed without a Submit.")]
         public float InputTimeout = 0.25f;
 
         public SwordArmState State { get; private set; } = SwordArmState.Disabled;
@@ -143,6 +144,7 @@ namespace Phazeless.Combat
 
         bool _attack, _block;
         float _sinceSubmit = float.PositiveInfinity; // simulated seconds since the last Submit
+        int _submitFrame = -2; // Time.frameCount at the last Submit from outside the fixed step (-2: none)
         Vector2 _pendingAimDelta;
         Vector2 _aimTarget;
         bool _aimTargetSet; // AimTarget written from outside since the last FixedUpdate
@@ -165,7 +167,8 @@ namespace Phazeless.Combat
         /// Latch the held buttons and add the aim delta. Call from Update or FixedUpdate, any number
         /// of times per physics step: buttons take the latest value, deltas add up until the next
         /// FixedUpdate consumes them. Deltas only count while Attack is held. Without a Submit for
-        /// <see cref="InputTimeout"/> seconds both buttons count as released.
+        /// <see cref="InputTimeout"/> seconds of simulation, and for at least one whole frame, both
+        /// buttons count as released.
         /// </summary>
         public void Submit(in SwordArmInput input)
         {
@@ -173,6 +176,9 @@ namespace Phazeless.Combat
             _block = input.Block;
             if (input.Attack) _pendingAimDelta += input.AimDelta;
             _sinceSubmit = 0f;
+            // Only a Submit from Update needs the frame guard below; one from the fixed step is
+            // repeated by every catch-up step of a long frame anyway.
+            _submitFrame = Time.inFixedTimeStep ? -2 : Time.frameCount;
         }
 
         /// <summary>
@@ -242,9 +248,13 @@ namespace Phazeless.Combat
             if (_gait == null) _gait = GetComponent<ProceduralGait>(); // may have been added later
 
             // Input that stopped arriving (controller disabled, control handed over, stream dropped)
-            // must not hold the buttons forever.
+            // must not hold the buttons forever. Simulated time alone is not enough: a long frame (a
+            // hitch, up to Time.maximumDeltaTime) runs many catch-up steps before the Update that
+            // submits again, and must not release a held attack or block. So the timeout also needs
+            // a whole frame to have gone by without a Submit (a Submit in frame N's Update is
+            // followed by frame N+1's steps; only from frame N+2 on has the controller missed one).
             _sinceSubmit += dt;
-            if (InputTimeout > 0f && _sinceSubmit > InputTimeout)
+            if (InputTimeout > 0f && _sinceSubmit > InputTimeout && Time.frameCount > _submitFrame + 1)
             {
                 _attack = _block = false;
                 _pendingAimDelta = Vector2.zero;
@@ -336,7 +346,8 @@ namespace Phazeless.Combat
 
             // --- aim frame -> joint targets ---
             var frame = AimFrame(dt);
-            var shoulder = _upper.transform.position;
+            // Rigidbody pose, not Transform: the bones interpolate, so their Transforms lag a step.
+            var shoulder = _upper.Body.position;
 
             SolveArm(_hand, ElbowPole, _upperLength, _foreLength, out var upperRot, out var foreRot);
             var swordRot = BladeRotation(_blade, _edge);
@@ -477,7 +488,7 @@ namespace Phazeless.Combat
         {
             var facing = _ragdoll.FacingDirection;
             facing.y = 0f;
-            var body = _ragdoll.Pelvis.transform.forward;
+            var body = _ragdoll.Pelvis.rotation * Vector3.forward; // Rigidbody, not the interpolated Transform
             body.y = 0f;
             if (facing.sqrMagnitude < 1e-4f) facing = body;
             if (body.sqrMagnitude < 1e-4f) body = facing;

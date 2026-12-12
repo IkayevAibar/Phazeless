@@ -51,8 +51,9 @@ namespace Phazeless.Combat
         /// <summary>
         /// Set every step by SwordArmController: false while the wielder is limp or dead, and outside
         /// a deliberate attack, so a flopping or repositioning sword does not hurt anyone.
+        /// False until something turns it on (a sword without a running controller is harmless).
         /// </summary>
-        public bool CanDamage { get; set; } = true;
+        public bool CanDamage { get; set; }
 
         /// <summary>Raised after Health accepted a hit: (hit, target, final damage after multipliers).</summary>
         public event System.Action<HitInfo, Health, float> Hit;

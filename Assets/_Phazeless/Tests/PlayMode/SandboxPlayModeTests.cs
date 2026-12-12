@@ -213,17 +213,18 @@ namespace Phazeless.Tests
 
     /// <summary>
     /// Loose crates like the sandbox's (cube 0.4 - 0.9 m, Rigidbody of 15 s^3 + 2 kg) against the
-    /// active ragdoll. ActiveRagdoll.ProbeGround accepts a crate as ground, so a crate under the
-    /// pelvis could make the support force lift the body onto it; these tests look for that,
-    /// for bones or crates being flung, and for characters that do not recover.
+    /// active ragdoll. A crate that ends up under the pelvis of a body whose feet are on the floor
+    /// must not be taken for ground (the support force used to lift the body onto it); these tests
+    /// look for that, for bones or crates being flung, and for characters that do not recover.
+    /// Standing on a crate is in SupportPlayModeTests.
     /// </summary>
     public partial class ActiveRagdollPlayModeTests
     {
         const float MaxBoneSpeedLimit = 15f;    // m/s, any bone or the sword
-        // m/s upwards. Ballistic, 4.5 m/s would carry the pelvis 1 m up: a launch. (Getting up from lying
-        // flat already rises at 3.7 - 3.8 m/s, overshooting StandHeight by at most 6 cm; see
-        // Crates_GoingLimpAgainstACrate_ThenGettingUp_NoLaunch.)
-        const float MaxPelvisRiseSpeed = 4.5f;
+        // m/s upwards. The support force lifts at ActiveRagdoll.MaxRiseSpeed (2 m/s) at most; measured
+        // 1.3 - 1.9 getting up from the floor, 1.0 - 1.8 stumbling over a crate. Was 4.5 while getting up from
+        // lying flat still rose at 3.7 - 3.8 m/s.
+        const float MaxPelvisRiseSpeed = 3f;
         const float MaxCrateSpeedLimit = 5f;    // m/s once something other than gravity acts on it
         const float MaxCrateUpSpeed = 2f;       // m/s upwards
         // A step the gait legitimately climbs is the sandbox's 0.2 m step (WalksUpARamp_AndOverAStep_Upright).
@@ -386,10 +387,16 @@ namespace Phazeless.Tests
             // crate's near face starts 1 m in front of the pelvis; walk into it at walk speed for
             // 3.5 s (contact after about 0.4 s, so about 3 s of pushing), then stop for 2 s.
             //
-            // Fails as of writing: the crate ends up under the pelvis, ProbeGround takes its top for ground and
-            // the support spring lifts the body onto it (pelvis up to 2.0 m with the 0.5 m crate, 2.3 m with the
-            // 0.9 m one, support up to 20x body weight, rising at up to 5 m/s), then drops it again when the
-            // crate slides away. The kicked 0.5 m crate also leaves at about 5.1 m/s.
+            // Before the support rework the crate ended up under the pelvis, ProbeGround took its top for
+            // ground and the support spring lifted the body onto it (pelvis up to 2.0 m with the 0.5 m crate,
+            // 2.3 m with the 0.9 m one, support up to 20x body weight, rising at up to 5 m/s), then dropped it
+            // again when the crate slid away; the kicked 0.5 m crate left at about 5.1 m/s.
+            // Measured now (the armed lanes differ from run to run): the 0.9 m crate is pushed along
+            // (4.4 - 5.5 m in the 3.5 s, at up to 2.9 m/s) with the pelvis within [0.84, 1.07] m; the 0.5 m
+            // crate is knee high, so the body stumbles over and past it (pelvis within [0.70, 1.14] m, rising
+            // at 1.8 m/s at most, crate knocked 1.6 - 2.8 m on at up to 2.9 m/s) and stands again. The floor
+            // stays the ground throughout; the support force reaches its bound (4x the weight) for a moment
+            // when the body comes down from the stumble.
             var lanes = new List<CrateLane>();
             float x = -7.5f;
             foreach (float size in new[] { 0.5f, 0.9f })
@@ -432,13 +439,13 @@ namespace Phazeless.Tests
             // pelvis, clear of the feet), then SetLimp(true, 1.5): the body falls onto or against it
             // and gets up again. The no-crate lanes are the reference: the same knockdown on a bare floor.
             //
-            // Measured: with the crate in front the body ends lying flat (pelvis 0.10 m, not grounded
-            // while down: the probe sphere starts inside the floor); with it behind, or with no crate, it
-            // ends half sitting (pelvis 0.19 - 0.45 m, grounded). Getting up from lying flat rises at
-            // 3.7 - 3.8 m/s (support 5.2 - 5.6x body weight), against 1.7 - 2.3 m/s (1.8x) otherwise,
-            // but overshoots StandHeight by at most 6 cm and never takes the crate for ground. (A forward
-            // push of 1.5 or 3 m/s on a bare floor does not reproduce the flat fall, so there is no
-            // matching control for that.)
+            // Measured: with the crate in front the body ends lying flat (pelvis 0.10 m); with it behind,
+            // or with no crate, it ends half sitting (pelvis 0.19 - 0.45 m). Either way it is supported
+            // while down and gets up at 1.3 - 1.9 m/s with 1.5 - 1.6x its weight, overshooting StandHeight
+            // by at most 6 cm, and never takes the crate for ground. (Before the support rework a body
+            // lying flat was not grounded, the probe sphere started inside the floor, and got up at
+            // 3.7 - 3.8 m/s with 5.2 - 5.6x its weight.) Getting up from flat on the back and on the front
+            // without a crate is in SupportPlayModeTests.
             var lanes = new List<CrateLane>();
             float x = -12.5f;
             const float size = 0.5f;

@@ -39,12 +39,12 @@ namespace Phazeless.Combat
         public float KnockdownMaxSeconds = 2.5f;
 
         /// <summary>
-        /// Hit points left. Follows MaxHealth until the first hit (or Revive), so MaxHealth can be
-        /// set right after AddComponent.
+        /// Hit points left, never above MaxHealth. At full health (before the first hit and after
+        /// Revive) it follows MaxHealth, so MaxHealth can be set right after AddComponent.
         /// </summary>
         public float Current
         {
-            get => _currentSet ? _current : MaxHealth;
+            get => _currentSet ? Mathf.Min(_current, MaxHealth) : MaxHealth;
             private set { _current = value; _currentSet = true; }
         }
         public bool IsDead { get; private set; }
@@ -62,6 +62,23 @@ namespace Phazeless.Combat
         void Awake()
         {
             _ragdoll = GetComponent<ActiveRagdoll>();
+        }
+
+        // Incapacitated is held only while this component is around to clear it again: a disabled
+        // or destroyed Health would otherwise leave the body limp forever. Enabling it again while
+        // still dead takes the body back.
+        void OnEnable()
+        {
+            if (IsDead && _ragdoll != null) _ragdoll.Incapacitated = true;
+        }
+
+        void OnDisable() => ReleaseBody();
+
+        void OnDestroy() => ReleaseBody();
+
+        void ReleaseBody()
+        {
+            if (IsDead && _ragdoll != null) _ragdoll.Incapacitated = false;
         }
 
         void Update()
@@ -88,7 +105,7 @@ namespace Phazeless.Combat
 
             if (Current <= 0f)
             {
-                Die();
+                Die(); // no-op if a Damaged handler already killed with a re-entrant ApplyHit
                 return final;
             }
 
@@ -100,7 +117,7 @@ namespace Phazeless.Combat
         public void Revive()
         {
             _reviveTimer = -1f;
-            Current = MaxHealth;
+            _currentSet = false; // full health: follows MaxHealth again until the next hit
             IsDead = false;
             if (_ragdoll != null)
             {
@@ -132,11 +149,13 @@ namespace Phazeless.Combat
 
         void Die()
         {
+            if (IsDead) return;
             IsDead = true;
             // Held limp until Revive, whatever else calls SetLimp in the meantime.
             if (_ragdoll != null) _ragdoll.Incapacitated = true;
-            Died?.Invoke();
+            // Before the event, so a Died handler that calls Revive (which clears it) wins.
             if (RespawnDelay > 0f) _reviveTimer = RespawnDelay;
+            Died?.Invoke();
         }
 
         void React(float final)

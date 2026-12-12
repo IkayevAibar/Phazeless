@@ -98,7 +98,7 @@ namespace Phazeless.Character
             bool attacking = armed && input.AttackHeld && !input.BlockHeld;
 
             // Face the mouse cursor.
-            float groundY = _ragdoll.IsGrounded ? _ragdoll.GroundPoint.y : _ragdoll.Pelvis.position.y - _ragdoll.StandHeight;
+            float groundY = _ragdoll.HasGround ? _ragdoll.GroundPoint.y : _ragdoll.Pelvis.position.y - _ragdoll.StandHeight;
             var plane = new Plane(Vector3.up, new Vector3(0f, groundY, 0f));
             var ray = _cam.ScreenPointToRay(input.MouseScreen);
             if (plane.Raycast(ray, out float enter))
