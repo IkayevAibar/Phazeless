@@ -40,7 +40,10 @@ namespace Phazeless.Net
     ///               byte          number of ToggleLimp presses so far, wrapping
     ///               byte          number of Shove presses so far, wrapping
     ///             The host takes differences of the cumulative values, so a lost packet loses
-    ///             nothing: the next one carries it.
+    ///             nothing: the next one carries it. The swing total only grows in frames with
+    ///             Attack held, so growth that arrives in a packet whose Attack flag is already
+    ///             clear (Attack was let go within the frames the packet covers) is still applied
+    ///             under Attack: the host lets go one physics step later.
     ///
     /// Everything else (who exists, what kind and colour, health, hits) goes through Netcode's
     /// reliable channel: spawn messages, NetworkVariables and an RPC on <see cref="NetCharacter"/>.

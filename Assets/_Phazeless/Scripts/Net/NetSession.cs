@@ -107,6 +107,8 @@ namespace Phazeless.Net
         public int PoseMessagesReceived { get; private set; }
         public int WorldMessagesReceived { get; private set; }
         public int MalformedMessages { get; private set; }
+        /// <summary>Client: the loose bodies are on screen (they are hidden from connecting until their first snapshot).</summary>
+        public bool LooseBodiesShown { get; private set; } = true;
         // Host statistics.
         public int SnapshotsSent { get; private set; }
         public int LastPoseBytes { get; private set; }
@@ -138,6 +140,7 @@ namespace Phazeless.Net
         PoseTimeline _worldTimeline;
         Vector3[] _worldPositions;
         Quaternion[] _worldRotations;
+        readonly List<Renderer> _hiddenLooseRenderers = new List<Renderer>();
 
         bool _stopRequested;
         bool _finished;
@@ -355,6 +358,7 @@ namespace Phazeless.Net
                     if (bodies[i] != null) RigidbodyPuppet.Exit(bodies[i], _loosePuppets[i]);
                 _loosePuppets = null;
             }
+            ShowLooseBodies(); // in case the session ended before their first snapshot
             _clientOnline = false;
 
             // Netcode destroys spawned objects when it shuts down; whatever is left goes now, and
@@ -564,6 +568,7 @@ namespace Phazeless.Net
             _worldTimeline = new PoseTimeline(n, 32, carryForward: true);
             _worldPositions = new Vector3[n];
             _worldRotations = new Quaternion[n];
+            HideLooseBodies();
 
             Log($"connected to {Address}:{Port} as client {Manager.LocalClientId} world=[{World.Description}]");
             Started?.Invoke(this);
@@ -628,6 +633,19 @@ namespace Phazeless.Net
             if (LostForTests()) return;
             try
             {
+                // The low four bits of a packed id say how many bytes it has (1 to 9). Netcode's
+                // reader looks at that byte before checking that there is one, and takes any
+                // other count for the id 0 without reading anything; what follows would then be
+                // read as a time stamp and fed to the clock.
+                int idAt = reader.Position;
+                reader.ReadByteSafe(out byte first);
+                int idBytes = first & 0b1111;
+                if (idBytes < 1 || idBytes > 9)
+                {
+                    MalformedMessages++;
+                    return;
+                }
+                reader.Seek(idAt);
                 ByteUnpacker.ReadValuePacked(reader, out ulong networkId);
                 reader.ReadValueSafe(out uint stamp);
                 double hostTime = _stamps.Unwrap(stamp);
@@ -637,7 +655,7 @@ namespace Phazeless.Net
                 if (_byNetworkId.TryGetValue(networkId, out var character) && character != null)
                     character.ReadPose(reader, hostTime);
             }
-            catch (OverflowException)
+            catch (Exception e) when (IsReadFailure(e))
             {
                 MalformedMessages++;
             }
@@ -674,7 +692,7 @@ namespace Phazeless.Net
                     rotations[start + i] = NetProtocol.UnpackRotation(rotation);
                 }
             }
-            catch (OverflowException)
+            catch (Exception e) when (IsReadFailure(e))
             {
                 MalformedMessages++;
             }
@@ -706,8 +724,38 @@ namespace Phazeless.Net
                     var bodies = World.LooseBodies;
                     for (int i = 0; i < _worldPositions.Length && i < bodies.Count; i++)
                         if (bodies[i] != null) RigidbodyPuppet.Pose(bodies[i], _worldPositions[i], _worldRotations[i]);
+                    ShowLooseBodies(); // they are where the host has them now
                 }
             }
+        }
+
+        /// <summary>
+        /// Client, on connecting: the loose bodies are still where this peer's own arena had
+        /// them, which is not where the host's are. Not shown until the first snapshot of them.
+        /// </summary>
+        void HideLooseBodies()
+        {
+            _hiddenLooseRenderers.Clear();
+            foreach (var body in World.LooseBodies)
+            {
+                if (body == null) continue;
+                foreach (var renderer in body.GetComponentsInChildren<Renderer>())
+                {
+                    if (!renderer.enabled) continue;
+                    renderer.enabled = false;
+                    _hiddenLooseRenderers.Add(renderer);
+                }
+            }
+            LooseBodiesShown = _hiddenLooseRenderers.Count == 0;
+        }
+
+        void ShowLooseBodies()
+        {
+            if (LooseBodiesShown) return;
+            LooseBodiesShown = true;
+            foreach (var renderer in _hiddenLooseRenderers)
+                if (renderer != null) renderer.enabled = true;
+            _hiddenLooseRenderers.Clear();
         }
 
         void ForgetStaleApprovals()
@@ -742,8 +790,17 @@ namespace Phazeless.Net
                 return;
             }
             try { character.ReceiveIntent(reader); }
-            catch (OverflowException) { MalformedMessages++; }
+            catch (Exception e) when (IsReadFailure(e)) { MalformedMessages++; }
         }
+
+        /// <summary>
+        /// What Netcode's readers throw when a message is shorter than it should be or is not
+        /// what it claims to be (FastBufferReader: OverflowException, InvalidCastException;
+        /// ByteUnpacker's bit-packed integers: also InvalidOperationException). Such a message is
+        /// counted and dropped; it must not surface as an exception in Netcode's message loop.
+        /// </summary>
+        static bool IsReadFailure(Exception e) =>
+            e is OverflowException || e is InvalidOperationException || e is InvalidCastException;
 
         bool LostForTests()
         {

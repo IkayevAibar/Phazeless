@@ -17,6 +17,9 @@ namespace Phazeless.Net
     ///                                    this peer's player walks in world direction (dx, dz)
     ///                                    for that many seconds, one second after it appears,
     ///                                    instead of following the keyboard and mouse
+    ///   -phazelessBot hunt,x,z[,run]     or: it walks up to world point (x, z) and cuts at it
+    ///                                    with its sword until the process ends (the training
+    ///                                    dummy stands at 0, 3.5)
     ///   -phazelessQuitAfter seconds      leave the session and quit after this long
     ///   -phazelessTrace                  log the state once a second and positions at fixed
     ///                                    host times (see below)
@@ -26,6 +29,9 @@ namespace Phazeless.Net
     ///
     /// Everything it reports is one line starting with "[PhazelessNet]" and made of key=value
     /// facts. With -phazelessTrace:
+    /// Always: "damaged", "died" and "revived" for every character as this peer sees it, and on
+    /// the host "sword net=attacker hit=victim part=bone dmg=damage" for every blow of a blade.
+    /// With -phazelessTrace:
     ///   tick   once a second: role, state and, per character, where it is and its health;
     ///          a client adds how far behind the host's clock it shows the world and how many
     ///          frames had no fresh snapshot.
@@ -105,7 +111,7 @@ namespace Phazeless.Net
                     case EventsOption: _events = true; break;
                     case BotOption:
                         if (next != null && BotScript.TryParse(next, out var script)) _network.Bot = script;
-                        else Log($"failed: {BotOption} wants dx,dz,seconds[,swing][,run], got '{next}'");
+                        else Log($"failed: {BotOption} wants dx,dz,seconds[,swing][,run] or hunt,x,z[,run], got '{next}'");
                         break;
                     case QuitOption:
                         if (next != null && float.TryParse(next, NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds))
@@ -286,6 +292,16 @@ namespace Phazeless.Net
             health.Damaged += onDamaged;
             health.Died += () => Log($"died net={id}");
             health.Revived += () => Log($"revived net={id}");
+            // Host: whose blade it was (a client's copies of the blades do no damage and report nothing).
+            var sword = character.SwordArm != null ? character.SwordArm.Sword : null;
+            if (sword != null)
+            {
+                sword.Hit += (hit, target, damage) =>
+                {
+                    var victim = target != null ? target.GetComponentInParent<NetCharacter>() : null;
+                    Log($"sword net={id} hit={(victim != null ? victim.NetworkObjectId.ToString() : "?")} part={hit.Part} dmg={F(damage)}");
+                };
+            }
         }
 
         void OnCharacterDespawned(NetCharacter character)

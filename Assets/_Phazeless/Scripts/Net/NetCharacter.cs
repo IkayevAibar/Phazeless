@@ -153,6 +153,8 @@ namespace Phazeless.Net
         CharacterIntent _held;
         Vector2 _pendingSwing;
         bool _pendingToggleLimp, _pendingShove;
+        bool _carryingSwing; // Attack is held on for swing that came with its release (see ApplyRemoteIntent)
+        double _carryFixedTime;
 
         void Awake()
         {
@@ -206,10 +208,16 @@ namespace Phazeless.Net
             _health.OnValueChanged -= OnHealthChanged;
             if (Health != null) Health.Damaged -= OnHostDamaged;
             if (Session != null) Session.OnCharacterDespawned(this);
+            // Netcode destroys the object next, but Destroy only acts at the end of the frame, and
+            // the session no longer lists this character. The body leaves the physics world now:
+            // the place it stands on may be wanted in this very frame (the offline player that
+            // comes back when the session ends, the players of a session started right after).
+            if (Body != null) Body.SetActive(false);
         }
 
         void BuildBody(NetCharacterInfo info)
         {
+            var world = Session.World;
             // Inactive while the ragdoll is added, so that its colour is set before its Awake builds the bones.
             Body = new GameObject("Body");
             Body.SetActive(false);
@@ -231,7 +239,11 @@ namespace Phazeless.Net
                     SwordArm = Body.AddComponent<SwordArmController>();
                     SwordArm.EnsureInitialized(); // builds the sword now
                 }
-                if (info.Kind == NetCharacterKind.Player) Driver = Body.AddComponent<CharacterIntentDriver>();
+                if (info.Kind == NetCharacterKind.Player)
+                {
+                    Driver = Body.AddComponent<CharacterIntentDriver>();
+                    Health.RespawnDelay = Mathf.Max(0f, world.PlayerRespawnDelay);
+                }
                 Health.Damaged += OnHostDamaged;
                 PushHealth();
             }
@@ -262,12 +274,18 @@ namespace Phazeless.Net
                 _timeline = new PoseTimeline(_bodies.Length);
                 _posePositions = new Vector3[_bodies.Length];
                 _poseRotations = new Quaternion[_bodies.Length];
-                // Not shown in the build pose at the spawn point: hidden until the first snapshot.
+                // Not shown in the build pose at the spawn point: hidden until the first snapshot,
+                // and until then nothing treats it as being there. A disabled Health gets no bar
+                // from the debug HUD (it still follows the host's values), and this peer's own
+                // character gets its controls and the camera only when it can be seen (ApplyPose).
                 _renderers = Body.GetComponentsInChildren<Renderer>();
                 SetVisible(false);
+                Health.enabled = false;
             }
-
-            if (localPlayer) AttachLocalControl();
+            else if (localPlayer)
+            {
+                AttachLocalControl();
+            }
         }
 
         /// <summary>Input for the character this peer owns: the devices, or the session's bot script.</summary>
@@ -327,8 +345,12 @@ namespace Phazeless.Net
             DamagedRpc((byte)hit.Part, hit.Point, finalDamage);
         }
 
-        /// <summary>Host -> clients: a hit landed (for floating damage numbers; the health itself is a NetworkVariable).</summary>
-        [Rpc(SendTo.NotServer)]
+        /// <summary>
+        /// Host -> clients: a hit landed (for floating damage numbers; the health itself is a NetworkVariable).
+        /// Only the host may send it: without the permission any client could have the host relay
+        /// made-up hits to everybody else (the default is RpcInvokePermission.Everyone).
+        /// </summary>
+        [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
         void DamagedRpc(byte part, Vector3 point, float finalDamage)
         {
             if (Health == null) return;
@@ -444,6 +466,8 @@ namespace Phazeless.Net
             {
                 HasPose = true;
                 SetVisible(true);
+                if (Health != null) Health.enabled = true;
+                if (IsLocalCharacter && Controller == null && Bot == null) AttachLocalControl();
             }
         }
 
@@ -592,6 +616,35 @@ namespace Phazeless.Net
                 intent.SwingDelta = _pendingSwing;
                 intent.ToggleLimp = _pendingToggleLimp;
                 intent.Shove = _pendingShove;
+
+                // The owner only counts swing in frames with Attack held, so swing that arrives
+                // was made under Attack, whatever the packet that brought it says Attack is now:
+                // one packet covers several of the owner's frames (and those of lost packets
+                // before it), and Attack may have been let go in the last of them. The sword arm
+                // throws away movement submitted without Attack, so the body keeps attacking
+                // until a physics step has taken the swing, and lets go after that. (A packet
+                // made up to look like this gains nothing: its sender may as well set Attack.)
+                if (intent.Attack)
+                {
+                    _carryingSwing = false;
+                }
+                else
+                {
+                    if (_pendingSwing != Vector2.zero)
+                    {
+                        _carryingSwing = true;
+                        _carryFixedTime = Time.fixedTimeAsDouble;
+                    }
+                    else if (_carryingSwing && Time.fixedTimeAsDouble > _carryFixedTime)
+                    {
+                        _carryingSwing = false; // a physics step has run since the swing was handed over
+                    }
+                    if (_carryingSwing) intent.Attack = true;
+                }
+            }
+            else
+            {
+                _carryingSwing = false;
             }
             _pendingSwing = Vector2.zero;
             _pendingToggleLimp = false;

@@ -1,5 +1,6 @@
 using Phazeless.CameraRig;
 using Phazeless.Character;
+using Phazeless.Core;
 using Phazeless.Sandbox;
 using UnityEngine;
 
@@ -21,6 +22,15 @@ namespace Phazeless.Net
     [DisallowMultipleComponent]
     public sealed class SandboxNetwork : MonoBehaviour
     {
+        /// <summary>Seconds after which the networked training dummy gets up again (as the offline one).</summary>
+        public const float DummyRespawnDelay = 3f;
+        /// <summary>
+        /// Seconds after which a player killed in a session gets up again, where it fell.
+        /// Swords hurt other players, and without this a player killed by a friend would lie
+        /// there until the session ends.
+        /// </summary>
+        public const float PlayerRespawnDelay = 5f;
+
         [Tooltip("The arena. Empty: the SandboxBootstrap on this object, else any in the scene.")]
         public SandboxBootstrap Bootstrap;
         [Tooltip("Draw the Host / Join panel (IMGUI, debug).")]
@@ -110,6 +120,7 @@ namespace Phazeless.Net
                 Signature = NetWorld.ComputeSignature(b.RandomSeed, b.Crates.Count, b.ArenaSize),
                 Description = $"seed {b.RandomSeed}, {b.Crates.Count} crates, arena {b.ArenaSize.ToString("0.##", culture)} m",
                 Camera = FollowCamera,
+                PlayerRespawnDelay = PlayerRespawnDelay,
             };
         }
 
@@ -151,7 +162,7 @@ namespace Phazeless.Net
             {
                 Dummy = session.SpawnCharacter(new NetCharacterInfo { Kind = NetCharacterKind.Dummy },
                     SandboxBootstrap.DummyPosition, SandboxBootstrap.DummyRotation);
-                if (Dummy != null && Dummy.Health != null) Dummy.Health.RespawnDelay = 3f; // as the offline dummy
+                if (Dummy != null && Dummy.Health != null) Dummy.Health.RespawnDelay = DummyRespawnDelay;
             }
             return true;
         }
@@ -226,21 +237,61 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ debug panel
 
+        const string AddressControl = "Phazeless.Net.Address";
+        const string PortControl = "Phazeless.Net.Port";
+        /// <summary>Where the panel is on screen (IMGUI coordinates: pixels from the top left).</summary>
+        public static readonly Rect PanelRect = new Rect(10f, 10f, 250f, 170f);
+
+        /// <summary>
+        /// What the panel takes from the game (see <see cref="PlayerInputReader"/>): the keyboard
+        /// while one of its text fields has the focus, or typing an address would walk the
+        /// character, and the mouse buttons while the cursor is over it, or a click on Host
+        /// would be a sword blow. Called on every OnGUI event; the claims run out by themselves
+        /// a frame after the last call.
+        /// </summary>
+        internal static void ClaimInput(bool textFieldHasFocus, bool cursorOverPanel)
+        {
+            if (textFieldHasFocus) PlayerInputReader.ClaimKeyboard();
+            if (cursorOverPanel) PlayerInputReader.ClaimPointer();
+        }
+
+        static bool TextFieldHasFocus()
+        {
+            string focused = GUI.GetNameOfFocusedControl();
+            return focused == AddressControl || focused == PortControl;
+        }
+
         void OnGUI()
         {
             if (!ShowPanel) return;
             if (_statusStyle == null) _statusStyle = new GUIStyle(GUI.skin.label) { wordWrap = true };
 
-            GUILayout.BeginArea(new Rect(10f, 10f, 250f, 170f), GUI.skin.box);
+            // The keyboard goes back to the game with a click anywhere else, Enter or Escape.
+            var e = Event.current;
+            bool cursorOverPanel = PanelRect.Contains(e.mousePosition);
+            if (TextFieldHasFocus())
+            {
+                bool leave = (e.type == EventType.MouseDown && !cursorOverPanel) ||
+                             (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.keyCode == KeyCode.Escape));
+                if (leave)
+                {
+                    GUI.FocusControl(null);
+                    if (e.type == EventType.KeyDown) e.Use();
+                }
+            }
+
+            GUILayout.BeginArea(PanelRect, GUI.skin.box);
             GUILayout.Label("Co-op (debug)");
             if (Session == null)
             {
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Address", GUILayout.Width(55f));
+                GUI.SetNextControlName(AddressControl);
                 _addressField = GUILayout.TextField(_addressField, 64);
                 GUILayout.EndHorizontal();
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Port", GUILayout.Width(55f));
+                GUI.SetNextControlName(PortControl);
                 _portField = GUILayout.TextField(_portField, 5);
                 GUILayout.EndHorizontal();
                 GUILayout.BeginHorizontal();
@@ -262,6 +313,8 @@ namespace Phazeless.Net
             }
             GUILayout.Label(StatusText, _statusStyle);
             GUILayout.EndArea();
+
+            ClaimInput(TextFieldHasFocus(), cursorOverPanel);
         }
     }
 }

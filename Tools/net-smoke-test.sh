@@ -14,8 +14,10 @@
 #   client A  joins at once; its bot walks 3 s towards -x. Stays until the host has gone,
 #             is then offline again, and quits a few seconds later.
 #   client B  joins late (after the hit), its bot walks 2 s towards +x, and leaves after 12 s.
-# Then a second round on the next port: a host, client C, and the host is killed. C must
-# notice (the transport gives up on a silent peer after 8 s) and go back offline.
+# Then a second round on the next port: a host and client C, whose bot walks up to the dummy
+# and cuts at it with its sword (intents only: the blade that does the damage is the host's).
+# The first blow must be the same on both sides. Then the host is killed. C must notice (the
+# transport gives up on a silent peer after 8 s) and go back offline.
 #
 # Every process logs "[PhazelessNet] trace ht=<host time> net=<id>|crate=0 pos=x,y,z" about twice a
 # second: the host what it simulated at that host time, a client what it shows for that host
@@ -251,9 +253,24 @@ rm -f "$HOST2" "$C"
 launch host2 -phazelessHost "$((PORT + 1))" -phazelessTrace -phazelessQuitAfter 120
 HOST2_PID=$LAST_PID
 if wait_for "$HOST2" "\[PhazelessNet\] hosting port=$((PORT + 1))" 90 "the second host to listen"; then
-  launch clientC -phazelessJoin "127.0.0.1:$((PORT + 1))" -phazelessTrace -phazelessQuitAfter 35
+  launch clientC -phazelessJoin "127.0.0.1:$((PORT + 1))" -phazelessBot hunt,0,3.5 -phazelessTrace -phazelessQuitAfter 50
   C_PID=$LAST_PID
   if wait_for "$C" "\[PhazelessNet\] sees Player .* mine=1" 60 "client C to be in the session"; then
+    C_NET=$(facts "$C" "sees Player .* mine=1" | head -1 | value x net)
+    DUMMY2_NET=$(facts "$C" "sees Dummy " | head -1 | value x net)
+    # --- a sword blow across two processes: C's intents swing the blade the host simulates
+    if wait_for "$HOST2" "\[PhazelessNet\] sword net=$C_NET hit=$DUMMY2_NET " 30 "client C's sword to hit the dummy on the host"; then
+      blow=$(facts "$HOST2" "\[PhazelessNet\] sword net=$C_NET hit=$DUMMY2_NET " | head -1)
+      part=$(echo "$blow" | value x part); dmg=$(echo "$blow" | value x dmg)
+      pass "host: client C's sword (net=$C_NET) hit the dummy (net=$DUMMY2_NET) on $part for $dmg"
+      check "host: the dummy took that damage ($dmg)" has "$HOST2" "\[PhazelessNet\] damaged net=$DUMMY2_NET part=$part dmg=$dmg"
+      wait_for "$C" "\[PhazelessNet\] damaged net=$DUMMY2_NET part=$part dmg=$dmg" 5 "client C to be told of its blow ($part, $dmg)" \
+        && pass "client C: was told of the same blow ($part, $dmg)"
+      first=$(facts "$C" "\[PhazelessNet\] damaged net=$DUMMY2_NET " | head -1 | sed "s/.*damaged //")
+      if [ "$first" = "net=$DUMMY2_NET part=$part dmg=$dmg" ]; then pass "client C: that was the first damage it saw on the dummy"; else fail "client C: the first damage it saw on the dummy was '$first'"; fi
+      check "host: no blade but client C's hit anything" test "$(count "$HOST2" "\[PhazelessNet\] sword ")" -eq "$(count "$HOST2" "\[PhazelessNet\] sword net=$C_NET ")"
+      check "client C: its own copy of the blade reported no hit" test "$(count "$C" "\[PhazelessNet\] sword ")" -eq 0
+    fi
     sleep 3
     kill "$HOST2_PID" 2>/dev/null
     wait "$HOST2_PID" 2>/dev/null

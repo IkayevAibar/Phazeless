@@ -31,7 +31,7 @@ namespace Phazeless.Tests
     /// them on connect). The test of going back to offline play turns the arrangement round:
     /// there the client is the one in the default world.
     /// </summary>
-    public class NetCoopPlayModeTests
+    public partial class NetCoopPlayModeTests
     {
         const float Dt = 1f / 60f;
         int _nextPort = 47811;
@@ -560,7 +560,11 @@ namespace Phazeless.Tests
             Assert.IsTrue(dummy.Ragdoll.IsLimp);
             Assert.IsTrue(shownDummy.Ragdoll.IsLimp, "the dead dummy is not limp on the client");
             Assert.That(dummy.Ragdoll.Pelvis.position.y, Is.LessThan(0.6f), "the dead dummy did not fall on the host");
-            Assert.That(Vector3.Distance(dummy.Ragdoll.Pelvis.position, shownDummy.Ragdoll.Pelvis.transform.position), Is.LessThan(0.03f), "the fallen dummy");
+            // The host's present against a view shown about 0.1 s late: a body that still rolls is
+            // that much further on. (The like-for-like comparison, same host time on both sides, is
+            // view.MaxPelvis below.)
+            float stillMoving = dummy.Ragdoll.Pelvis.linearVelocity.magnitude * 0.2f;
+            Assert.That(Vector3.Distance(dummy.Ragdoll.Pelvis.position, shownDummy.Ragdoll.Pelvis.transform.position), Is.LessThan(0.03f + stillMoving), "the fallen dummy");
 
             yield return WaitUntil(() => !dummy.Health.IsDead, 20f, "the dummy to revive on the host");
             yield return WaitUntil(() => !shownDummy.Health.IsDead && shownDummy.Health.Current == 100f, 5f, "the revival to reach the client");
@@ -621,7 +625,10 @@ namespace Phazeless.Tests
                 Assert.AreEqual(c.OwnerClientId, shown.OwnerClientId);
                 Assert.AreEqual(c.Ragdoll.ClothesColor, shown.Ragdoll.ClothesColor);
                 Assert.IsTrue(colours.Add(c.Ragdoll.ClothesColor), $"{c.name} wears the same as somebody else");
-                Assert.That(Vector3.Distance(c.Ragdoll.Pelvis.position, shown.Ragdoll.Pelvis.transform.position), Is.LessThan(0.03f), $"{c.name} is somewhere else for the late joiner");
+                // The host's present against a view shown about 0.1 s late: a body that still moves
+                // (the dead dummy settling) is that much further on.
+                float stillMoving = c.Ragdoll.Pelvis.linearVelocity.magnitude * 0.2f;
+                Assert.That(Vector3.Distance(c.Ragdoll.Pelvis.position, shown.Ragdoll.Pelvis.transform.position), Is.LessThan(0.03f + stillMoving), $"{c.name} is somewhere else for the late joiner");
                 Assert.AreEqual(c.Health.Current, shown.Health.Current, $"{c.name}: health for the late joiner");
                 Assert.AreEqual(c.Health.IsDead, shown.Health.IsDead, $"{c.name}: dead for the late joiner");
                 Assert.AreEqual(c.Ragdoll.IsLimp, shown.Ragdoll.IsLimp, $"{c.name}: limp for the late joiner");

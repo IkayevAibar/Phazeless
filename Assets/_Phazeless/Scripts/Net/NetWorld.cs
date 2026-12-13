@@ -38,6 +38,11 @@ namespace Phazeless.Net
             new Vector3(0f, 0f, -1.8f),
         };
         public Quaternion PlayerRotation = Quaternion.identity;
+        /// <summary>
+        /// Host: seconds after its death a player gets up again, where it fell. 0: stays down
+        /// for the rest of the session (as an offline player does).
+        /// </summary>
+        public float PlayerRespawnDelay;
 
         /// <summary>Follows the local player's character once it exists. May be null (headless tests).</summary>
         public FollowCamera Camera;
