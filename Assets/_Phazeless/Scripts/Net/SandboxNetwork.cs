@@ -266,19 +266,11 @@ namespace Phazeless.Net
             if (!ShowPanel) return;
             if (_statusStyle == null) _statusStyle = new GUIStyle(GUI.skin.label) { wordWrap = true };
 
-            // The keyboard goes back to the game with a click anywhere else, Enter or Escape.
             var e = Event.current;
             bool cursorOverPanel = PanelRect.Contains(e.mousePosition);
-            if (TextFieldHasFocus())
-            {
-                bool leave = (e.type == EventType.MouseDown && !cursorOverPanel) ||
-                             (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.keyCode == KeyCode.Escape));
-                if (leave)
-                {
-                    GUI.FocusControl(null);
-                    if (e.type == EventType.KeyDown) e.Use();
-                }
-            }
+            // Read before the controls below can use the event up.
+            bool leaveKey = e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.keyCode == KeyCode.Escape);
+            bool leaveClick = e.type == EventType.MouseDown && !cursorOverPanel;
 
             GUILayout.BeginArea(PanelRect, GUI.skin.box);
             GUILayout.Label("Co-op (debug)");
@@ -294,6 +286,14 @@ namespace Phazeless.Net
                 GUI.SetNextControlName(PortControl);
                 _portField = GUILayout.TextField(_portField, 5);
                 GUILayout.EndHorizontal();
+                // The keyboard goes back to the game with a click anywhere else, Enter or Escape.
+                // Asked here, after the fields were named in this pass of OnGUI: the name of the
+                // focused control is only sure to be known once its control has been drawn.
+                if ((leaveKey || leaveClick) && TextFieldHasFocus())
+                {
+                    GUI.FocusControl(null);
+                    if (leaveKey && e.type == EventType.KeyDown) e.Use();
+                }
                 GUILayout.BeginHorizontal();
                 bool host = GUILayout.Button("Host");
                 bool join = GUILayout.Button("Join");

@@ -353,7 +353,8 @@ namespace Phazeless.Net
         [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
         void DamagedRpc(byte part, Vector3 point, float finalDamage)
         {
-            if (Health == null) return;
+            // No damage number in the air over a character this peer does not show yet (no first pose).
+            if (Health == null || !HasPose) return;
             var hit = new HitInfo { Part = (BodyPartId)part, Point = point, Damage = finalDamage };
             Health.NotifyReplicaDamaged(in hit, finalDamage);
         }
