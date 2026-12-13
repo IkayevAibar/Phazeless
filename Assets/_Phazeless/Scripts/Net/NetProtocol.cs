@@ -47,11 +47,14 @@ namespace Phazeless.Net
     ///
     /// Everything else (who exists, what kind and colour, health, hits) goes through Netcode's
     /// reliable channel: spawn messages, NetworkVariables and an RPC on <see cref="NetCharacter"/>.
+    ///
+    /// Versions: 1 - players and the training dummy. 2 - a third kind of character, the
+    /// skeleton (NetCharacterKind.Skeleton); a version 1 peer would not know how to build it.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 1;
+        public const ushort Version = 2;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;

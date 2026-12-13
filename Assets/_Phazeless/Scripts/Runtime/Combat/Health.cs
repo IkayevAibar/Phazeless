@@ -15,6 +15,8 @@ namespace Phazeless.Combat
     public class Health : MonoBehaviour
     {
         public float MaxHealth = 100f;
+        [Tooltip("The side this character is on: whose blades hurt it and whom AI goes for (see Faction).")]
+        public Faction Faction = Faction.Neutral;
         [Tooltip("> 0: revive this many seconds after death. 0: stay dead until Revive() is called.")]
         public float RespawnDelay = 0f;
 
@@ -61,6 +63,9 @@ namespace Phazeless.Combat
         public event System.Action Died;
         public event System.Action Revived;
 
+        /// <summary>The body this is the health of (on the same object).</summary>
+        public ActiveRagdoll Ragdoll => _ragdoll != null ? _ragdoll : (_ragdoll = GetComponent<ActiveRagdoll>());
+
         ActiveRagdoll _ragdoll;
         float _reviveTimer = -1f;
         float _current;
@@ -77,9 +82,14 @@ namespace Phazeless.Combat
         void OnEnable()
         {
             if (IsDead && _ragdoll != null) _ragdoll.Incapacitated = true;
+            CharacterRegistry.Add(this);
         }
 
-        void OnDisable() => ReleaseBody();
+        void OnDisable()
+        {
+            CharacterRegistry.Remove(this);
+            ReleaseBody();
+        }
 
         void OnDestroy() => ReleaseBody();
 

@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Globalization;
+using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
+using Phazeless.Sandbox;
 using UnityEngine;
 
 namespace Phazeless.Net
@@ -20,6 +22,15 @@ namespace Phazeless.Net
     ///   -phazelessBot hunt,x,z[,run]     or: it walks up to world point (x, z) and cuts at it
     ///                                    with its sword until the process ends (the training
     ///                                    dummy stands at 0, 3.5)
+    ///                                    Without -phazelessHost / -phazelessJoin the script
+    ///                                    drives the offline player.
+    ///   -phazelessSkeletons count        this many skeletons in the arena (0 to 8) instead of
+    ///                                    the number the scene asks for (the Sandbox scene: 1).
+    ///                                    Offline they are there at once; in a session it is the
+    ///                                    host's number that counts, a client's does not matter.
+    ///                                    The first one stands at (4, 8) and goes for any player
+    ///                                    that comes within 6 m. 0 gives the arena without enemies
+    ///                                    that the smoke test's older rounds were written for
     ///   -phazelessQuitAfter seconds      leave the session and quit after this long
     ///   -phazelessScreenshot path [seconds]
     ///                                    write a PNG of the screen to path this many seconds
@@ -33,13 +44,17 @@ namespace Phazeless.Net
     ///                                    and hit the dummy for 25
     ///
     /// Everything it reports is one line starting with "[PhazelessNet]" and made of key=value
-    /// facts. With -phazelessTrace:
+    /// facts.
     /// Always: "damaged", "died" and "revived" for every character as this peer sees it, and on
     /// the host "sword net=attacker hit=victim part=bone dmg=damage" for every blow of a blade.
+    /// Offline the same facts start with "offline" and name the character instead of a net id:
+    /// "offline damaged who=Player part=bone dmg=damage hp=left", "offline died who=...",
+    /// "offline revived who=...", "offline sword who=Skeleton hit=Player part=bone dmg=damage".
     /// With -phazelessTrace:
     ///   tick   once a second: role, state and, per character, where it is and its health;
     ///          a client adds how far behind the host's clock it shows the world and how many
-    ///          frames had no fresh snapshot.
+    ///          frames had no fresh snapshot. A skeleton's line on the host (and offline) adds
+    ///          what its brain is doing: phase, target, attacks begun.
     ///   trace  where a body was at certain host times, about twice a second: the host logs
     ///          what it simulated, a client what its snapshots give for that time. The same ht
     ///          and net on two peers must give nearly the same pos.
@@ -54,6 +69,7 @@ namespace Phazeless.Net
         const string TraceOption = "-phazelessTrace";
         const string EventsOption = "-phazelessTestEvents";
         const string ScreenshotOption = "-phazelessScreenshot";
+        const string SkeletonsOption = "-phazelessSkeletons";
         const float DefaultScreenshotSeconds = 3f;
 
         // About half a second. Odd, so that every other trace time falls between two snapshots and
@@ -79,10 +95,14 @@ namespace Phazeless.Net
         long _nextTraceStep = long.MinValue;
         readonly Dictionary<NetCharacter, System.Action<HitInfo, float>> _damageHandlers = new Dictionary<NetCharacter, System.Action<HitInfo, float>>();
 
+        // Offline: the script drives the arena's own player; and what happens to the offline characters is logged.
+        bool _offlineBot;
+        readonly HashSet<Health> _offlineHooked = new HashSet<Health>();
+
         public static bool HasOptions(string[] args)
         {
             foreach (var a in args)
-                if (a == HostOption || a == JoinOption || a == BotOption || a == QuitOption || a == TraceOption || a == EventsOption || a == ScreenshotOption)
+                if (a == HostOption || a == JoinOption || a == BotOption || a == QuitOption || a == TraceOption || a == EventsOption || a == ScreenshotOption || a == SkeletonsOption)
                     return true;
             return false;
         }
@@ -125,6 +145,16 @@ namespace Phazeless.Net
                     case BotOption:
                         if (next != null && BotScript.TryParse(next, out var script)) _network.Bot = script;
                         else Log($"failed: {BotOption} wants dx,dz,seconds[,swing][,run] or hunt,x,z[,run], got '{next}'");
+                        break;
+                    case SkeletonsOption:
+                        if (next != null && int.TryParse(next, NumberStyles.Integer, CultureInfo.InvariantCulture, out int skeletons) &&
+                            skeletons >= 0 && skeletons <= SandboxBootstrap.MaxSkeletons && _network.Bootstrap != null)
+                        {
+                            // Before Host() below: the host spawns as many as its arena has.
+                            _network.Bootstrap.SetSkeletonCount(skeletons);
+                            Log($"skeletons count={skeletons}");
+                        }
+                        else Log($"failed: {SkeletonsOption} wants a number from 0 to {SandboxBootstrap.MaxSkeletons}, got '{next}'");
                         break;
                     case QuitOption:
                         if (next != null && float.TryParse(next, NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds))
@@ -189,12 +219,62 @@ namespace Phazeless.Net
                     if (!_network.Join(address, port)) Log("failed: " + _network.LastError);
                 }
             }
+            else if (_network.Bot.HasValue)
+            {
+                _offlineBot = true;
+            }
+        }
+
+        /// <summary>
+        /// Offline: the script instead of the keyboard and mouse for the arena's own player, and
+        /// a log line for whatever happens to the offline characters.
+        /// </summary>
+        void WatchOfflineCharacters()
+        {
+            var bootstrap = _network.Bootstrap;
+            if (bootstrap == null) return;
+            var player = bootstrap.Player;
+            if (player != null && player.activeInHierarchy)
+            {
+                if (_offlineBot && player.GetComponent<ScriptedIntentBot>() == null)
+                {
+                    // The devices are still read, but only the script moves the body: one intent per frame.
+                    var controller = player.GetComponent<PlayerController>();
+                    if (controller != null) controller.ApplyLocally = false;
+                    var bot = player.AddComponent<ScriptedIntentBot>();
+                    bot.Script = _network.Bot.Value;
+                    bot.ApplyLocally = true;
+                    Log("offline bot who=" + player.name);
+                }
+                HookOffline(player);
+            }
+            if (bootstrap.Dummy != null) HookOffline(bootstrap.Dummy);
+            foreach (var skeleton in bootstrap.Skeletons) HookOffline(skeleton);
+        }
+
+        void HookOffline(GameObject character)
+        {
+            var health = character != null ? character.GetComponent<Health>() : null;
+            if (health == null || !_offlineHooked.Add(health)) return;
+            _offlineHooked.RemoveWhere(h => h == null); // the ones that went with an earlier session
+            string who = character.name;
+            health.Damaged += (hit, damage) => Log($"offline damaged who={who} part={hit.Part} dmg={F(damage)} hp={F(health.Current)}");
+            health.Died += () => Log($"offline died who={who}");
+            health.Revived += () => Log($"offline revived who={who}");
+            var arm = character.GetComponent<SwordArmController>();
+            var sword = arm != null ? arm.Sword : null;
+            if (sword != null)
+            {
+                sword.Hit += (hit, target, damage) =>
+                    Log($"offline sword who={who} hit={(target != null ? target.name : "?")} part={hit.Part} dmg={F(damage)}");
+            }
         }
 
         void Update()
         {
             var session = _network.Session;
             if (session != _hooked) Hook(session);
+            if (session == null) WatchOfflineCharacters();
 
             if (_events && session != null && session.IsHost) RunTestEvents(session);
             if (_trace)
@@ -282,6 +362,17 @@ namespace Phazeless.Net
                 var ragdoll = player != null ? player.GetComponent<ActiveRagdoll>() : null;
                 if (ragdoll != null)
                     Log($"offlinePlayer pos={NetSession.Format(ragdoll.Pelvis.position)} grounded={(ragdoll.IsGrounded ? 1 : 0)} limp={(ragdoll.IsLimp ? 1 : 0)}");
+                if (_network.Bootstrap != null)
+                {
+                    foreach (var skeleton in _network.Bootstrap.Skeletons)
+                    {
+                        var body = skeleton != null ? skeleton.GetComponent<ActiveRagdoll>() : null;
+                        if (body == null) continue;
+                        var hp = skeleton.GetComponent<Health>();
+                        Log($"offlineSkeleton who={skeleton.name} pos={NetSession.Format(body.Pelvis.position)} hp={(hp != null ? F(hp.Current) : "?")}" +
+                            $" dead={(hp != null && hp.IsDead ? 1 : 0)} limp={(body.IsLimp ? 1 : 0)}{BrainFacts(skeleton.GetComponent<SkeletonBrain>())}");
+                    }
+                }
                 return;
             }
 
@@ -293,7 +384,7 @@ namespace Phazeless.Net
                     $" pos={NetSession.Format(c.Ragdoll.Pelvis.position)} hp={(health != null ? F(health.Current) : "?")}" +
                     $" dead={(health != null && health.IsDead ? 1 : 0)} limp={(c.Ragdoll.IsLimp ? 1 : 0)}" +
                     (session.IsHost
-                        ? $" intents={c.IntentsReceived} intentLive={(c.IntentLive ? 1 : 0)}"
+                        ? $" intents={c.IntentsReceived} intentLive={(c.IntentLive ? 1 : 0)}{BrainFacts(c.Brain)}"
                         : $" poses={c.PosesReceived} dropped={c.PosesDropped} starved={c.StarvedFrames} sent={c.IntentsSent}"));
             }
             if (session.IsHost)
@@ -306,6 +397,13 @@ namespace Phazeless.Net
                 Log($"playout behind={F((float)(clock.NewestHostTime - session.RenderTime))} offset={F((float)clock.Offset)} resyncs={clock.Resyncs}" +
                     $" poseMsgs={session.PoseMessagesReceived} worldMsgs={session.WorldMessagesReceived} malformed={session.MalformedMessages}");
             }
+        }
+
+        static string BrainFacts(SkeletonBrain brain)
+        {
+            if (brain == null) return "";
+            var target = brain.Target;
+            return $" phase={brain.Phase} target={(target != null ? target.transform.root.name.Replace(' ', '_') : "none")} attacks={brain.AttacksStarted}";
         }
 
         // ------------------------------------------------------------------ what happens to the characters

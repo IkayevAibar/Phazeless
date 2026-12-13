@@ -38,7 +38,7 @@ namespace Phazeless.EditorTools
             System.IO.Directory.CreateDirectory("Assets/_Phazeless/Scenes");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var go = new GameObject("Sandbox");
-            go.AddComponent<SandboxBootstrap>();
+            go.AddComponent<SandboxBootstrap>().SkeletonCount = 1; // the scene has an enemy; an arena made from code has none
             go.AddComponent<SandboxNetwork>(); // Host / Join; does nothing until used
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.Refresh();

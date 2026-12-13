@@ -1,4 +1,5 @@
 using System;
+using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
 using Phazeless.Core;
@@ -14,13 +15,15 @@ namespace Phazeless.Net
         Player = 0,
         /// <summary>The sandbox training dummy: stands there, owned by the host.</summary>
         Dummy = 1,
+        /// <summary>An enemy with a sword, owned by the host and driven there by <see cref="SkeletonBrain"/>.</summary>
+        Skeleton = 2,
     }
 
     /// <summary>What every peer needs to build a character's body. Set once by the host, before the spawn.</summary>
     public struct NetCharacterInfo : INetworkSerializable, IEquatable<NetCharacterInfo>
     {
         public NetCharacterKind Kind;
-        /// <summary>Player slot 0..3 (decides the clothes colour); 0 for other kinds.</summary>
+        /// <summary>Player slot 0..3 (decides the clothes colour); a skeleton's number; 0 for the dummy.</summary>
         public byte Slot;
         /// <summary>Has a sword in the right hand.</summary>
         public bool Armed;
@@ -57,7 +60,7 @@ namespace Phazeless.Net
     }
 
     /// <summary>
-    /// One networked character: a player, the training dummy, later an enemy. The prefab
+    /// One networked character: a player, the training dummy, a skeleton. The prefab
     /// (Resources/Net/NetCharacter, made by the editor's NetPrefabGenerator) is only this
     /// component and a NetworkObject; the body is built from code when the object spawns, as
     /// a child, in the scene of the session's world.
@@ -65,7 +68,9 @@ namespace Phazeless.Net
     ///  - On the host the body is the real thing: ActiveRagdoll, gait, Health, sword, exactly
     ///    the components an offline character has. The host's own player is driven by
     ///    PlayerController as offline; another player's body is driven here, once per frame,
-    ///    from the intent packets its owner sends (<see cref="ReceiveIntent"/>).
+    ///    from the intent packets its owner sends (<see cref="ReceiveIntent"/>). A skeleton
+    ///    has its <see cref="SkeletonBrain"/>, as offline, and only here: nothing about what it
+    ///    decides goes over the wire, clients see what its body does.
     ///  - On a client the body is a puppet (ActiveRagdoll.SetPuppet): nothing simulates, hits
     ///    nothing, damages nothing. It is posed every frame from the host's snapshots
     ///    (<see cref="ReadPose"/>, <see cref="ApplyPose"/>) and its Health is a replica of the
@@ -107,6 +112,19 @@ namespace Phazeless.Net
         public CharacterIntentDriver Driver { get; private set; }
         public PlayerController Controller { get; private set; }
         public ScriptedIntentBot Bot { get; private set; }
+        /// <summary>Host: what drives a skeleton; null for other kinds and on clients.</summary>
+        public SkeletonBrain Brain { get; private set; }
+
+        /// <summary>The side a character of this kind is on. Every peer knows it from the kind: it does not travel separately.</summary>
+        public static Faction FactionOf(NetCharacterKind kind)
+        {
+            switch (kind)
+            {
+                case NetCharacterKind.Player: return Faction.Players;
+                case NetCharacterKind.Skeleton: return Faction.Undead;
+                default: return Faction.Neutral;
+            }
+        }
 
         /// <summary>True on the peer whose player this is.</summary>
         public bool IsLocalCharacter => IsSpawned && IsOwner && Info.Kind == NetCharacterKind.Player;
@@ -223,7 +241,8 @@ namespace Phazeless.Net
             Body.SetActive(false);
             Body.transform.SetParent(transform, false);
             Ragdoll = Body.AddComponent<ActiveRagdoll>();
-            Ragdoll.ClothesColor = info.Kind == NetCharacterKind.Player
+            if (info.Kind == NetCharacterKind.Skeleton) SkeletonBuilder.ApplyLook(Ragdoll);
+            else Ragdoll.ClothesColor = info.Kind == NetCharacterKind.Player
                 ? PlayerColors[Mathf.Clamp(info.Slot, 0, PlayerColors.Length - 1)]
                 : DummyColor;
             Body.SetActive(true);
@@ -234,6 +253,7 @@ namespace Phazeless.Net
                 // The real thing, with the components an offline character has, in the same order.
                 Body.AddComponent<ProceduralGait>();
                 Health = Body.AddComponent<Health>();
+                Health.Faction = FactionOf(info.Kind);
                 if (info.Armed)
                 {
                     SwordArm = Body.AddComponent<SwordArmController>();
@@ -244,12 +264,22 @@ namespace Phazeless.Net
                     Driver = Body.AddComponent<CharacterIntentDriver>();
                     Health.RespawnDelay = Mathf.Max(0f, world.PlayerRespawnDelay);
                 }
+                else if (info.Kind == NetCharacterKind.Skeleton)
+                {
+                    // As SkeletonBuilder.Build makes an offline one. Whoever spawned it sets its
+                    // health, respawn delay and seed (SandboxNetwork).
+                    Health.MaxHealth = SkeletonBuilder.DefaultMaxHealth;
+                    Driver = Body.AddComponent<CharacterIntentDriver>();
+                    Brain = Body.AddComponent<SkeletonBrain>();
+                    Brain.Seed = info.Slot + 1;
+                }
                 Health.Damaged += OnHostDamaged;
                 PushHealth();
             }
             else
             {
                 Health = Body.AddComponent<Health>();
+                Health.Faction = FactionOf(info.Kind);
                 if (info.Armed)
                 {
                     // Only for the sword it builds; a puppet's arm is not driven.

@@ -11,7 +11,8 @@ namespace Phazeless.Combat
     /// Local axes: the grip is at the origin, the blade runs along +Z, the edges face +Y and -Y,
     /// the flats face +X and -X.
     ///
-    /// Hits: when the blade collider touches a bone of another character, the blade's velocity
+    /// Hits: when the blade collider touches a bone of another character (one its wielder's side
+    /// may hurt, see <see cref="Factions.CanDamage"/>), the blade's velocity
     /// relative to that bone at the contact point decides the damage. Both velocities are taken
     /// from before the physics step, because by the time Unity calls OnCollision* the solver has
     /// already slowed the blade and pushed the bone. The push itself is the collision; nothing
@@ -64,6 +65,7 @@ namespace Phazeless.Combat
         readonly Dictionary<Health, float> _lastHitTime = new Dictionary<Health, float>();
         readonly List<Health> _expired = new List<Health>();
         Quaternion _startLocalRotation = Quaternion.identity;
+        Health _wielderHealth;
         Vector3 _stepVelocity, _stepAngularVelocity, _stepCenterOfMass;
 
         /// <summary>Called once by the builder after the joint exists.</summary>
@@ -117,6 +119,17 @@ namespace Phazeless.Combat
             _stepCenterOfMass = Body.worldCenterOfMass;
         }
 
+        /// <summary>The side of whoever holds the sword; a wielder without Health is on none.</summary>
+        Faction WielderFaction
+        {
+            get
+            {
+                // Looked up when first needed: the Health may be added after the sword is built.
+                if (_wielderHealth == null && Wielder != null) _wielderHealth = Wielder.GetComponent<Health>();
+                return _wielderHealth != null ? _wielderHealth.Faction : Faction.Neutral;
+            }
+        }
+
         void OnCollisionEnter(Collision collision) => HandleCollision(collision);
 
         // Stay as well as Enter: with speculative contacts Enter can fire a step before the blade
@@ -146,6 +159,8 @@ namespace Phazeless.Combat
                 if (mine != Blade) continue;
                 if (!Health.TryFind(theirs, out var health, out var part)) continue;
                 if (Wielder != null && health.gameObject == Wielder.gameObject) continue;
+                // Not its own side either, where the side says so (skeletons do not cut each other down).
+                if (!Factions.CanDamage(WielderFaction, health.Faction)) continue;
 
                 var v = PointVelocityBeforeStep(contact.point) - part.PointVelocityBeforeStep(contact.point);
                 float s = v.magnitude;

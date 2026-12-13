@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Phazeless.CameraRig;
 using Phazeless.Character;
 using Phazeless.Core;
@@ -12,12 +13,18 @@ namespace Phazeless.Net
     /// <see cref="SandboxNetworkCli"/>). Until one of them is used it does nothing and the
     /// sandbox is the offline one.
     ///
-    /// Going online, the offline player and dummy are replaced by networked ones; on the host
-    /// the crates stay the simulated bodies they are, on a client they become puppets of the
-    /// host's. Both sides build the arena from the same seed, which the host checks when a
-    /// client connects. When the session ends (Disconnect, the host leaving, a failed Join)
-    /// the offline player and dummy come back and the arena is a local simulation again, with
-    /// the crates where they were last seen.
+    /// Going online, the offline player, dummy and skeletons are replaced by networked ones; on
+    /// the host the crates stay the simulated bodies they are, on a client they become puppets
+    /// of the host's. Both sides build the arena from the same seed, which the host checks when
+    /// a client connects. When the session ends (Disconnect, the host leaving, a failed Join)
+    /// the offline player, dummy and skeletons come back and the arena is a local simulation
+    /// again, with the crates where they were last seen.
+    ///
+    /// How many skeletons a session has is the host's business alone (its arena's
+    /// SandboxBootstrap.SkeletonCount): the host spawns them, simulates them and thinks for
+    /// them, and a client is told about each like about any other character. So the number is
+    /// not part of the arena signature, and a client whose own arena has a different number
+    /// (or none) joins all the same.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class SandboxNetwork : MonoBehaviour
@@ -27,9 +34,9 @@ namespace Phazeless.Net
         /// <summary>
         /// Seconds after which a player killed in a session gets up again, where it fell.
         /// Swords hurt other players, and without this a player killed by a friend would lie
-        /// there until the session ends.
+        /// there until the session ends. The same as offline, where a skeleton does the killing.
         /// </summary>
-        public const float PlayerRespawnDelay = 5f;
+        public const float PlayerRespawnDelay = SandboxBootstrap.PlayerRespawnDelay;
 
         [Tooltip("The arena. Empty: the SandboxBootstrap on this object, else any in the scene.")]
         public SandboxBootstrap Bootstrap;
@@ -52,9 +59,12 @@ namespace Phazeless.Net
         public string LastError { get; private set; } = "";
         /// <summary>Host: the networked training dummy.</summary>
         public NetCharacter Dummy { get; private set; }
+        /// <summary>Host: the networked skeletons, in spawn order.</summary>
+        public IReadOnlyList<NetCharacter> Skeletons => _skeletons;
         /// <summary>How many times the arena went back to offline play.</summary>
         public int ReturnsToOffline { get; private set; }
 
+        readonly List<NetCharacter> _skeletons = new List<NetCharacter>();
         bool _online; // the offline characters are out and the session's are in
         string _addressField = "127.0.0.1";
         string _portField = NetProtocol.DefaultPort.ToString();
@@ -164,7 +174,39 @@ namespace Phazeless.Net
                     SandboxBootstrap.DummyPosition, SandboxBootstrap.DummyRotation);
                 if (Dummy != null && Dummy.Health != null) Dummy.Health.RespawnDelay = DummyRespawnDelay;
             }
+            SpawnSkeletons(session);
             return true;
+        }
+
+        /// <summary>
+        /// Host: the session's skeletons, as many as the arena has offline, at the same spawn
+        /// points and by the same rule (SandboxBootstrap.TryFindSkeletonSpot: one that has no
+        /// place to stand is left out). The offline ones are out by now, and the host's own
+        /// player is in.
+        /// </summary>
+        void SpawnSkeletons(NetSession session)
+        {
+            var b = Bootstrap;
+            int count = Mathf.Clamp(b.SkeletonCount, 0, SandboxBootstrap.MaxSkeletons);
+            for (int i = 0; i < count; i++)
+            {
+                Physics.SyncTransforms(); // the bodies made so far in this frame have to be found in the way
+                if (!b.TryFindSkeletonSpot(SandboxBootstrap.SkeletonSpawns[i % SandboxBootstrap.SkeletonSpawns.Length], out var feet))
+                {
+                    Debug.Log(b.SkeletonLeftOutMessage(i));
+                    continue;
+                }
+                var skeleton = session.SpawnCharacter(new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)i, Armed = true },
+                    feet, SandboxBootstrap.FacingOrigin(feet));
+                if (skeleton == null) continue;
+                if (skeleton.Health != null)
+                {
+                    skeleton.Health.MaxHealth = b.SkeletonHealth;
+                    skeleton.Health.RespawnDelay = Mathf.Max(0f, b.SkeletonRespawnDelay);
+                }
+                if (skeleton.Brain != null) skeleton.Brain.Seed = b.SkeletonSeed(i);
+                _skeletons.Add(skeleton);
+            }
         }
 
         /// <summary>
@@ -200,6 +242,7 @@ namespace Phazeless.Net
             _online = true;
             RemoveNow(Bootstrap.Player);
             RemoveNow(Bootstrap.Dummy);
+            Bootstrap.TakeSkeletonsOut(); // and none is made in their place while the session lasts
             var cam = FollowCamera;
             if (cam != null) cam.Target = null;
         }
@@ -212,6 +255,7 @@ namespace Phazeless.Net
             _online = false;
             if (Session == session) Session = null;
             Dummy = null;
+            _skeletons.Clear();
             LastError = reason;
             if (!wasOnline || this == null || !gameObject.scene.isLoaded) return;
 
@@ -221,11 +265,12 @@ namespace Phazeless.Net
             var spawn = session.World.FindFreeSpot(Vector3.zero);
             var player = Bootstrap.CreatePlayer(spawn);
             if (Bootstrap.SpawnDummy) Bootstrap.CreateDummy();
+            Bootstrap.PutSkeletonsBack(); // at their spawn points, as many as the arena asks for now
             Physics.SyncTransforms(); // as SandboxBootstrap does after building bodies
             var cam = FollowCamera;
             if (cam != null) cam.Target = player.GetComponent<ActiveRagdoll>().Pelvis.transform;
             ReturnsToOffline++;
-            Debug.Log($"[PhazelessNet] {(string.IsNullOrEmpty(Label) ? "" : Label + ": ")}offline again player={NetSession.Format(spawn)} dummy={(Bootstrap.SpawnDummy ? 1 : 0)}");
+            Debug.Log($"[PhazelessNet] {(string.IsNullOrEmpty(Label) ? "" : Label + ": ")}offline again player={NetSession.Format(spawn)} dummy={(Bootstrap.SpawnDummy ? 1 : 0)} skeletons={Bootstrap.Skeletons.Count}");
         }
 
         static void RemoveNow(GameObject go)
