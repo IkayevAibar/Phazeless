@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Phazeless.CameraRig;
 using Phazeless.Character;
 using Phazeless.Combat;
+using Phazeless.Core;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -134,8 +135,12 @@ namespace Phazeless.Sandbox
             var dummy = new GameObject("Training Dummy");
             MoveToOwnScene(dummy);
             dummy.transform.SetPositionAndRotation(DummyPosition, DummyRotation);
+            // Inactive while the ragdoll is added: its Awake builds the bones in ClothesColor, so the
+            // colour has to be there first (set afterwards, the dummy came out in the player's brown).
+            dummy.SetActive(false);
             var rd = dummy.AddComponent<ActiveRagdoll>();
             rd.ClothesColor = new Color(0.55f, 0.18f, 0.16f);
+            dummy.SetActive(true);
             dummy.AddComponent<ProceduralGait>();
             dummy.AddComponent<Health>().RespawnDelay = 3f;
             Dummy = dummy;
@@ -162,16 +167,10 @@ namespace Phazeless.Sandbox
             return go;
         }
 
-        static Material MakeMat(Color c)
-        {
-            var temp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            var mat = new Material(temp.GetComponent<Renderer>().sharedMaterial) { color = c };
-            // Destroy is deferred to the end of the frame: take the 1 m cube (and its collider, at
-            // the origin where the player spawns) out of the world now: when the scene is loaded, a
-            // physics step runs in this frame and a live cube there launched the player.
-            temp.SetActive(false);
-            Destroy(temp);
-            return mat;
-        }
+        // A copy of the project's lit material asset, so it is in a player build. This used to make
+        // a temporary 1 m cube just to borrow its material; alive until the end of the frame, its
+        // collider at the origin where the player spawns launched the player (when the scene is
+        // loaded, a physics step runs in this frame). No cube any more.
+        static Material MakeMat(Color c) => RuntimeMaterials.Create(c);
     }
 }

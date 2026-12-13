@@ -21,6 +21,11 @@ namespace Phazeless.Net
     ///                                    with its sword until the process ends (the training
     ///                                    dummy stands at 0, 3.5)
     ///   -phazelessQuitAfter seconds      leave the session and quit after this long
+    ///   -phazelessScreenshot path [seconds]
+    ///                                    write a PNG of the screen to path this many seconds
+    ///                                    after start (default 3), online or offline; logs
+    ///                                    "screenshot path=...". Needs a window: with -batchmode
+    ///                                    -nographics nothing is rendered, so it logs a failure
     ///   -phazelessTrace                  log the state once a second and positions at fixed
     ///                                    host times (see below)
     ///   -phazelessTestEvents             host: 3, 5 and 11 seconds after the first client joined,
@@ -48,6 +53,8 @@ namespace Phazeless.Net
         const string QuitOption = "-phazelessQuitAfter";
         const string TraceOption = "-phazelessTrace";
         const string EventsOption = "-phazelessTestEvents";
+        const string ScreenshotOption = "-phazelessScreenshot";
+        const float DefaultScreenshotSeconds = 3f;
 
         // About half a second. Odd, so that every other trace time falls between two snapshots and
         // a client has to interpolate to answer.
@@ -59,6 +66,8 @@ namespace Phazeless.Net
         float _quitAt = -1f;
         bool _quitting;
         float _quitDeadline;
+        string _screenshotPath;
+        float _screenshotAt = -1f;
         float _nextTick;
         string _role = "offline";
 
@@ -73,7 +82,7 @@ namespace Phazeless.Net
         public static bool HasOptions(string[] args)
         {
             foreach (var a in args)
-                if (a == HostOption || a == JoinOption || a == BotOption || a == QuitOption || a == TraceOption || a == EventsOption)
+                if (a == HostOption || a == JoinOption || a == BotOption || a == QuitOption || a == TraceOption || a == EventsOption || a == ScreenshotOption)
                     return true;
             return false;
         }
@@ -82,7 +91,8 @@ namespace Phazeless.Net
         static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-' && char.IsLetter(arg[1]);
 
         static string F(float v) => v.ToString("F3", CultureInfo.InvariantCulture);
-        static void Log(string message) => Debug.Log("[PhazelessNet] " + message);
+        // One line each, also in a windowed development player (which appends stack traces otherwise).
+        static void Log(string message) => Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[PhazelessNet] " + message);
 
         void Start()
         {
@@ -97,6 +107,9 @@ namespace Phazeless.Net
                 // One line per fact: a development build appends a stack trace to every log line otherwise.
                 Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
             }
+            // Run from a script, a windowed player is usually not the focused window; it must not
+            // pause then (the project setting is off), or timers like the screenshot never fire.
+            Application.runInBackground = true;
 
             string host = null, join = null;
             bool wantHost = false;
@@ -117,6 +130,27 @@ namespace Phazeless.Net
                         if (next != null && float.TryParse(next, NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds))
                             _quitAt = Time.realtimeSinceStartup + Mathf.Max(0f, seconds);
                         else Log($"failed: {QuitOption} wants a number of seconds, got '{next}'");
+                        break;
+                    case ScreenshotOption:
+                        if (next == null)
+                        {
+                            Log($"failed: {ScreenshotOption} wants path [seconds], got nothing");
+                            break;
+                        }
+                        float delay = DefaultScreenshotSeconds;
+                        string after = i + 2 < args.Length && !IsOption(args[i + 2]) ? args[i + 2] : null;
+                        if (after != null && !float.TryParse(after, NumberStyles.Float, CultureInfo.InvariantCulture, out delay))
+                        {
+                            Log($"failed: {ScreenshotOption} wants path [seconds], got '{next} {after}'");
+                            break;
+                        }
+                        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                        {
+                            Log($"failed: {ScreenshotOption} needs a window, and this player renders nothing (-nographics)");
+                            break;
+                        }
+                        _screenshotPath = System.IO.Path.GetFullPath(next);
+                        _screenshotAt = Time.realtimeSinceStartup + Mathf.Max(0f, delay); // counted from here, like -phazelessQuitAfter
                         break;
                 }
             }
@@ -171,6 +205,16 @@ namespace Phazeless.Net
                     _nextTick = Time.unscaledTime + 1f;
                     Tick(session);
                 }
+            }
+
+            if (_screenshotPath != null && Time.realtimeSinceStartup >= _screenshotAt)
+            {
+                // Written at the end of this frame, once it has been rendered.
+                string dir = System.IO.Path.GetDirectoryName(_screenshotPath);
+                if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+                ScreenCapture.CaptureScreenshot(_screenshotPath);
+                Log($"screenshot path={_screenshotPath} t={F(Time.realtimeSinceStartup)} role={_role} state={(session != null ? session.State.ToString() : "Offline")}");
+                _screenshotPath = null;
             }
 
             if (_quitAt >= 0f && !_quitting && Time.realtimeSinceStartup >= _quitAt)

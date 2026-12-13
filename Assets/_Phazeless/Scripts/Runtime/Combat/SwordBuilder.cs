@@ -1,4 +1,5 @@
 using Phazeless.Character;
+using Phazeless.Core;
 using UnityEngine;
 
 namespace Phazeless.Combat
@@ -129,9 +130,9 @@ namespace Phazeless.Combat
             visual.transform.localPosition = position;
             visual.transform.localRotation = rotation;
             visual.transform.localScale = scale;
-            // Copy the primitive's own default material so it works in Built-in RP and URP alike.
-            var renderer = visual.GetComponent<Renderer>();
-            renderer.sharedMaterial = new Material(renderer.sharedMaterial) { color = color };
+            // A copy of the project's lit material asset (the primitive's own default material is not
+            // in a player build).
+            visual.GetComponent<Renderer>().sharedMaterial = RuntimeMaterials.Create(color);
             return visual;
         }
     }
