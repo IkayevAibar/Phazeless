@@ -16,6 +16,16 @@ namespace Phazeless.Tests
     /// Co-op with a skeleton: the host builds, simulates and thinks for it, clients see a puppet.
     /// The blows are real ones, of the host's skeleton's blade on the body the host simulates
     /// for a client's player.
+    ///
+    /// Why the later tests here are called Coop_WithSkeletons_...: the runner takes the tests
+    /// of this class in the order of their names. One of the older co-op tests,
+    /// Coop_AClientsSwordBlow_HurtsAnotherPlayer_..., lands its blow with one of several cuts,
+    /// 1.7 to 7.5 s into the 15 s it has, differently from run to run; it once landed none,
+    /// in a run in which a new test of this file sorted right before it. Eight runs in that
+    /// order were too few to tell whether the neighbour had anything to do with it, so the
+    /// order was put back: a name that begins with Coop_WithSkeletons_ sorts after every older
+    /// co-op test, and they run in the order they always did. Keep new tests here under that
+    /// prefix.
     /// </summary>
     public partial class NetCoopPlayModeTests
     {
@@ -664,10 +674,15 @@ namespace Phazeless.Tests
             var brain = skeleton.Brain;
 
             var blows = new List<string>();
+            brain.ShoveSpeed = 0f;
             int knockdowns = 0, deaths = 0, limpFramesOnTheClient = 0, attacks = 0, attacksOnTheDowned = 0;
-            bool wasLimp = false;
-            double offTheGroundAt = -1;
+            bool wasLimp = false, attackedSinceItGotUp = false;
+            double offTheGroundAt = -1, onItsFeetAt = -1;
+            float longestFrame = 0f;
             var afterGettingUp = new List<double>();
+            // From the moment the body is on its feet as the brain counts it (not limp, and
+            // its strength back) to the beginning of the skeleton's next attack.
+            var attackAfterOnItsFeet = new List<double>();
             mineOnHost.Health.Died += () => deaths++;
             skeleton.SwordArm.Sword.Hit += (hit, target, final) =>
             {
@@ -682,11 +697,23 @@ namespace Phazeless.Tests
                 if (limp && !wasLimp) knockdowns++;
                 if (!limp && wasLimp) offTheGroundAt = Time.timeAsDouble;
                 wasLimp = limp;
+                longestFrame = Mathf.Max(longestFrame, Time.deltaTime);
+                if (limp || mineOnHost.Health.IsDead)
+                {
+                    onItsFeetAt = -1;
+                    attackedSinceItGotUp = false;
+                }
+                else if (onItsFeetAt < 0 && knockdowns > 0 && mineOnHost.Ragdoll.Strength >= 0.7f) onItsFeetAt = Time.timeAsDouble;
                 if (mine.Ragdoll.IsLimp) limpFramesOnTheClient++;
                 if (brain.AttacksStarted > attacks)
                 {
                     attacks = brain.AttacksStarted;
                     if (limp) attacksOnTheDowned++;
+                    else if (onItsFeetAt >= 0 && !attackedSinceItGotUp)
+                    {
+                        attackAfterOnItsFeet.Add(Time.timeAsDouble - onItsFeetAt);
+                        attackedSinceItGotUp = true; // the first attack after each time it got up
+                    }
                 }
             }
 
@@ -698,11 +725,18 @@ namespace Phazeless.Tests
             yield return WaitUntil(() => mine.Health.Current == mineOnHost.Health.Current && mine.Health.IsDead == mineOnHost.Health.IsDead, 5f, "the client's own health to be the host's");
             Debug.Log($"[TEST] coop knockdown: the client's player was on the ground {knockdowns} time(s) ({deaths} of them dead), limp on the client for {limpFramesOnTheClient} frame(s); " +
                       $"from the moment it began to get up to the next blow: {string.Join(", ", afterGettingUp.ConvertAll(g => N(g, "F2")))} s (GetUpGrace {N(brain.GetUpGrace, "F2")} + wind-up {N(brain.WindUp, "F2")}); " +
+                      $"from the moment it was on its feet to the beginning of the next attack: {string.Join(", ", attackAfterOnItsFeet.ConvertAll(g => N(g, "F3")))} s (GetUpGrace alone; longest frame {N(longestFrame, "F3")} s); " +
                       $"{attacksOnTheDowned} attack(s) begun on it while it lay there; blows: {string.Join(", ", blows)}");
             Assert.That(afterGettingUp.Count, Is.GreaterThanOrEqualTo(3), "the client's player was not put on the ground and hit again three times in 90 s: this test no longer tests what it is for");
             Assert.That(knockdowns - deaths, Is.GreaterThanOrEqualTo(1), "no blow knocked the client's player down without killing it: this test no longer tests what it is for");
             foreach (double gap in afterGettingUp)
                 Assert.That(gap, Is.GreaterThan(brain.GetUpGrace + brain.WindUp), "a player who had just got up was hit before the time the skeleton is to leave it");
+            // The whole of the grace, to two frames (the brain's clock and this one are read a
+            // frame apart at either end), from the moment the body was on its feet.
+            Assert.That(attackAfterOnItsFeet.Count, Is.GreaterThanOrEqualTo(3), "the skeleton did not begin three attacks on a player who had got up: this test no longer tests what it is for");
+            Assert.That(longestFrame, Is.LessThan(0.125f), "a frame so long that this run shows nothing");
+            foreach (double gap in attackAfterOnItsFeet)
+                Assert.That(gap, Is.GreaterThan(brain.GetUpGrace - 2f * longestFrame), "the skeleton began an attack on a player who had not had its time on its feet");
             Assert.AreEqual(0, attacksOnTheDowned, "the skeleton began an attack on a player who lay on the ground");
             Assert.That(limpFramesOnTheClient, Is.GreaterThan(0), "the client never saw its own player on the ground");
             LogErrorsSeen("coop knockdown");
@@ -730,7 +764,9 @@ namespace Phazeless.Tests
             brain.ShoveRange = 3.5f; // further than TooClose: it gives ground up to that
             brain.CrowdedPatience = 0.2f;
             brain.ShovePatience = 0.3f;
-            brain.ShoveSpeed = brain.HardShoveSpeed;
+            // (A skeleton has no shove unless it is given one: both speeds are set here.)
+            brain.ShoveSpeed = 7f;
+            brain.HardShoveSpeed = 7f;
 
             int damagedOnTheHost = 0, damagedOnTheClient = 0, blows = 0, limpOnTheHost = 0, limpOnTheClient = 0;
             float lowestStrength = 1f, furthest = 0f;

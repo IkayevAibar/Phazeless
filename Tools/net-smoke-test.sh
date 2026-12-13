@@ -73,6 +73,8 @@ has() { grep -q -E "$2" "$1"; }                 # has <file> <regex>
 count() { grep -c -E "$2" "$1"; }               # count <file> <regex>
 facts() { grep -E "$2" "$1" | tr -d '\r'; }     # the matching lines
 value() { sed -n -E "s/.*[ ]$2=([^ ]*).*/\1/p" | tr -d '\r'; }   # value <unused> <key>: reads lines from stdin
+count_before() { STOP="$2" WHAT="$3" awk '$0 ~ ENVIRON["STOP"] { exit } $0 ~ ENVIRON["WHAT"] { n++ } END { print n + 0 }' "$1"; }   # count_before <file> <regex to stop at> <regex>: the lines matching <regex> before the first that matches the other
+facts_after() { START="$2" WHAT="$3" awk 'seen && $0 ~ ENVIRON["WHAT"] { print } $0 ~ ENVIRON["START"] { seen = 1 }' "$1" | tr -d '\r'; }   # facts_after <file> <regex to start after> <regex>: the lines matching <regex> after the first that matches the other
 
 wait_for() { # wait_for <file> <regex> <seconds> <what>
   local deadline=$(( $(date +%s) + $3 ))
@@ -315,21 +317,27 @@ launch host3 -phazelessHost "$((PORT + 2))" -phazelessSkeletons 1 -phazelessTrac
 HOST3_PID=$LAST_PID
 if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third host to listen"; then
   check "host: was told to have one skeleton" has "$HOST3" "\[PhazelessNet\] skeletons count=1"
-  check "host: spawned the skeleton at its spawn point (4, 8)" has "$HOST3" "\[PhazelessNet\] spawned Skeleton net=[0-9]+ pos=4\.000,[-0-9.]+,8\.000"
+  # (The host writes this line a moment after the one that was waited for: it is waited for too.)
+  wait_for "$HOST3" "\[PhazelessNet\] spawned Skeleton net=[0-9]+ pos=4\.000,[-0-9.]+,8\.000" 20 "the host to spawn the skeleton at its spawn point (4, 8)" \
+    && pass "host: spawned the skeleton at its spawn point (4, 8)"
   SKEL_NET=$(facts "$HOST3" "spawned Skeleton " | head -1 | value x net)
   DUMMY3_NET=$(facts "$HOST3" "spawned Dummy " | head -1 | value x net)
   D_NET=""
   # No -phazelessSkeletons here: this arena has the one skeleton the Sandbox scene asks for, offline.
-  # Its player (the second in the session: it appears at -1.6, -0.8) walks 4 s straight towards +z,
-  # 1.6 m west of the dummy at (0, 3.5), into the skeleton's range, and stands, looking north:
-  # the skeleton comes at it from the east.
-  launch clientD -phazelessJoin "127.0.0.1:$((PORT + 2))" -phazelessBot 0,1,4 -phazelessTrace -phazelessQuitAfter 100
+  # Its player (the second in the session: it appears at -1.6, -0.8) walks 4 s north and a
+  # little east, past the dummy at (0, 3.5) on its west side, into the skeleton's range, and
+  # stands, looking north: the skeleton comes at it from the east. One straight walk from there
+  # cannot both keep 1.5 m from the dummy and end 1 m inside the skeleton's 6 m (every 0.01 of
+  # drift east is 4 cm nearer the dummy and 9 cm further inside): with 0.07 it passes the dummy
+  # at 1.3 m and stops 1.0 m inside the range. (0 gives 1.6 m and 0.4 m, 0.1 gives 1.16 m and 1.3 m.)
+  launch clientD -phazelessJoin "127.0.0.1:$((PORT + 2))" -phazelessBot 0.07,1,4 -phazelessTrace -phazelessQuitAfter 100
   D_PID=$LAST_PID
   if wait_for "$D" "\[PhazelessNet\] sees Player .* mine=1" 60 "client D to be in the session"; then
     D_NET=$(facts "$D" "sees Player .* mine=1" | head -1 | value x net)
     echo "      the skeleton is net=$SKEL_NET, client D's character is net=$D_NET"
     check "client D: sees the host's skeleton (net=$SKEL_NET)" has "$D" "sees Skeleton net=$SKEL_NET "
-    check "client D: sees four characters (two players, the dummy, the skeleton)" has "$D" "sees .* chars=4"
+    wait_for "$D" "sees .* chars=4" 10 "client D to see four characters (two players, the dummy, the skeleton)" \
+      && pass "client D: sees four characters (two players, the dummy, the skeleton)"
     if wait_for "$HOST3" "\[PhazelessNet\] sword net=$SKEL_NET hit=$D_NET " 40 "the skeleton's sword to hit client D's player on the host"; then
       blow=$(facts "$HOST3" "\[PhazelessNet\] sword net=$SKEL_NET hit=$D_NET " | head -1)
       part=$(echo "$blow" | value x part); dmg=$(echo "$blow" | value x dmg)
@@ -341,14 +349,10 @@ if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third
     fi
     # An idle player has 100 health. From the side the skeleton's cut lands on the chest, for
     # about 40, and knocks the player down; it waits until the player is up before the next.
+    D_DIED=""
     if wait_for "$HOST3" "\[PhazelessNet\] died net=$D_NET" 45 "the skeleton to kill client D's idle player"; then
-      blows=$(count "$HOST3" "\[PhazelessNet\] sword net=$SKEL_NET hit=$D_NET ")
-      pass "host: the skeleton killed client D's player with $blows blow(s) of its sword"
+      D_DIED=1   # (how many blows it took is counted below, when the logs are complete)
       wait_for "$D" "\[PhazelessNet\] died net=$D_NET" 5 "client D to see its player die" && pass "client D: saw its player die"
-      # Every blow, in order, with the same bone and the same number on both sides.
-      on_host=$(facts "$HOST3" "\[PhazelessNet\] damaged net=$D_NET " | sed "s/.*damaged //" | head -"$blows")
-      on_client=$(facts "$D" "\[PhazelessNet\] damaged net=$D_NET " | sed "s/.*damaged //" | head -"$blows")
-      if [ -n "$on_host" ] && [ "$on_host" = "$on_client" ]; then pass "client D: saw the same $blows blow(s) as the host, bone and damage"; else fail "client D: its blows differ from the host's: host '$on_host' client '$on_client'"; fi
       if wait_for "$HOST3" "\[PhazelessNet\] revived net=$D_NET" 12 "client D's player to get up again on the host"; then
         pass "host: client D's player got up again"
         wait_for "$D" "\[PhazelessNet\] revived net=$D_NET" 5 "client D to see its player get up" && pass "client D: saw its player get up again"
@@ -367,6 +371,16 @@ if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third
   if [ -z "$SKEL_NET" ] || [ -z "$D_NET" ]; then
     fail "the skeleton's net id ('$SKEL_NET') or client D's ('$D_NET') is not known: who hit whom in this round was not checked"
   else
+    if [ -n "$D_DIED" ]; then
+      # The blows that killed: the losses of health before the death. (The sword's own line
+      # for a blow is written after the blow's "damaged" and, for the last one, after "died".)
+      blows=$(count_before "$HOST3" "\[PhazelessNet\] died net=$D_NET" "\[PhazelessNet\] damaged net=$D_NET ")
+      if [ "$blows" -ge 1 ]; then pass "host: the skeleton killed client D's player with $blows blow(s) of its sword"; else fail "host: client D's player died without a blow"; fi
+      # Every one of them, in order, with the same bone and the same number on both sides.
+      on_host=$(facts "$HOST3" "\[PhazelessNet\] damaged net=$D_NET " | sed "s/.*damaged //" | head -"$blows")
+      on_client=$(facts "$D" "\[PhazelessNet\] damaged net=$D_NET " | sed "s/.*damaged //" | head -"$blows")
+      if [ -n "$on_host" ] && [ "$on_host" = "$on_client" ]; then pass "client D: saw the same $blows blow(s) as the host, bone and damage"; else fail "client D: its blows differ from the host's: host '$on_host' client '$on_client'"; fi
+    fi
     check "host: the skeleton's sword did hit client D's player" test "$(count "$HOST3" "\[PhazelessNet\] sword net=$SKEL_NET hit=$D_NET ")" -ge 1
     check "host: every loss of health of client D's player was a blow of the skeleton's sword" test "$(count "$HOST3" "\[PhazelessNet\] damaged net=$D_NET ")" -eq "$(count "$HOST3" "\[PhazelessNet\] sword net=$SKEL_NET hit=$D_NET ")"
     check "host: nobody's sword but the skeleton's hit anything" test "$(count "$HOST3" "\[PhazelessNet\] sword ")" -eq "$(count "$HOST3" "\[PhazelessNet\] sword net=$SKEL_NET ")"
@@ -386,9 +400,10 @@ if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third
   moved=$(travel "$HOST3" "net=$SKEL_NET"); shown=$(travel "$D" "net=$SKEL_NET")
   if less_than 1 "$moved" && less_than 1 "$shown"; then pass "the skeleton went $moved m on the host and $shown m on client D"; else fail "the skeleton went $moved m on the host and $shown m on client D"; fi
   check "client D: is offline again with a player, a dummy and its own skeleton" has "$D" "\[PhazelessNet\] offline again player=.* dummy=1 skeletons=1"
-  last=$(facts "$D" "\[PhazelessNet\] offlineSkeleton " | tail -1)
+  # (Only a line written after it went offline again: there are such lines from before the session too.)
+  last=$(facts_after "$D" "\[PhazelessNet\] offline again " "\[PhazelessNet\] offlineSkeleton " | tail -1)
   height=$(echo "$last" | sed -n -E 's/.*pos=[^,]*,([^,]*),.*/\1/p')
-  if echo "$last" | grep -q "dead=0 limp=0 phase=Idle target=none" && between "${height:-0}" 0.90 1.05; then
+  if [ -n "$last" ] && echo "$last" | grep -q "dead=0 limp=0 phase=Idle target=none" && between "${height:-0}" 0.90 1.05; then
     pass "client D: its offline skeleton stands idle after the session (pelvis height $height)"
   else
     fail "client D: offline skeleton after the session: '$last'"
@@ -406,18 +421,27 @@ OFF="$OUT/offline.log"
 launch offline -phazelessBot 0.45,0.9,2.2 -phazelessTrace -phazelessQuitAfter 45
 OFF_PID=$LAST_PID
 if wait_for "$OFF" "\[PhazelessNet\] offline bot who=Player" 90 "the offline player to be taken over by the script"; then
-  check "offline: the scene has one skeleton, standing at (4, 8)" has "$OFF" "\[PhazelessNet\] offlineSkeleton who=Skeleton pos=(3\.9|4\.0)[0-9]*,[-0-9.]+,(7\.9|8\.0)[0-9]* "
+  wait_for "$OFF" "\[PhazelessNet\] offlineSkeleton who=Skeleton pos=(3\.9|4\.0)[0-9]*,[-0-9.]+,(7\.9|8\.0)[0-9]* " 10 "the offline scene to report its skeleton, standing at (4, 8)" \
+    && pass "offline: the scene has one skeleton, standing at (4, 8)"
   if wait_for "$OFF" "\[PhazelessNet\] offline sword who=Skeleton hit=Player " 30 "the skeleton's sword to hit the offline player"; then
     blow=$(facts "$OFF" "\[PhazelessNet\] offline sword who=Skeleton hit=Player " | head -1)
     pass "offline: the skeleton's sword hit the player on $(echo "$blow" | value x part) for $(echo "$blow" | value x dmg)"
   fi
+  OFF_DIED=""
   if wait_for "$OFF" "\[PhazelessNet\] offline died who=Player" 40 "the skeleton to kill the idle offline player"; then
-    pass "offline: the skeleton killed the player with $(count "$OFF" "\[PhazelessNet\] offline sword who=Skeleton hit=Player ") blow(s) of its sword"
-    check "offline: every loss of health of the player was a blow of the skeleton's sword" test "$(count "$OFF" "\[PhazelessNet\] offline damaged who=Player ")" -eq "$(count "$OFF" "\[PhazelessNet\] offline sword who=Skeleton hit=Player ")"
+    OFF_DIED=1
     wait_for "$OFF" "\[PhazelessNet\] offline revived who=Player" 12 "the offline player to get up again" && pass "offline: the player got up again"
   fi
 fi
 wait_exit "$OFF_PID" 80 "the offline player process"
+# Counted now that the process has stopped writing: the sword's line for a blow comes after the
+# blow's "damaged" line (and after "died", for the one that kills), and the skeleton goes on
+# fighting the player that got up.
+if [ -n "$OFF_DIED" ]; then
+  blows=$(count_before "$OFF" "\[PhazelessNet\] offline died who=Player" "\[PhazelessNet\] offline damaged who=Player ")
+  if [ "$blows" -ge 1 ]; then pass "offline: the skeleton killed the player with $blows blow(s) of its sword"; else fail "offline: the player died without a blow"; fi
+  check "offline: every loss of health of the player was a blow of the skeleton's sword" test "$(count "$OFF" "\[PhazelessNet\] offline damaged who=Player ")" -eq "$(count "$OFF" "\[PhazelessNet\] offline sword who=Skeleton hit=Player ")"
+fi
 check "offline: the skeleton was never hurt" test "$(count "$OFF" "\[PhazelessNet\] offline damaged who=Skeleton ")" -eq 0
 check "offline: the dummy was never hurt" test "$(count "$OFF" "\[PhazelessNet\] offline damaged who=Training Dummy ")" -eq 0
 n=$(count "$OFF" "Exception: |\[PhazelessNet\] failed|Crash!!!")

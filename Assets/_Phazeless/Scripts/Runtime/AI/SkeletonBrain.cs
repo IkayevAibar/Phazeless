@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Phazeless.Character;
 using Phazeless.Combat;
 using UnityEngine;
@@ -39,23 +40,34 @@ namespace Phazeless.AI
     ///  - A target that stays on top of it all the same (walks after it as it steps back, or
     ///    has it with its back to a wall) is not safe there. Body to body no cut of this arm
     ///    lands (the blade passes behind the target), so after <see cref="CrowdedPatience"/>
-    ///    seconds of it the skeleton breaks away at a run, whichever way is open (BreakAway),
-    ///    and attacks without waiting to have its full distance or to stand still: the sword
-    ///    goes up as it backs off, and the cut meets the target coming after it. It outruns a
-    ///    target that walks. One that holds it against a wall, or runs as fast as it does, it
-    ///    cannot get away from: a target still on top of it (nearer than
-    ///    <see cref="ShoveRange"/>) after <see cref="ShovePatience"/> more seconds is shoved
-    ///    off, and thrown down by the next shove if it is back at once. The shove is the one
-    ///    thing here that is not an intent: a kick to the target's chest
-    ///    (<see cref="ActiveRagdoll.ApplyImpact"/>), which staggers it and does no damage.
+    ///    seconds of it the skeleton breaks away at a run, whichever way is open and has ground
+    ///    under it (BreakAway: it does not back off over an edge), and attacks without waiting
+    ///    to have its full distance or to stand still: the sword goes up as it backs off, and
+    ///    the cut meets the target coming after it. That is all it does about it, and all of
+    ///    it is intent. It outruns a target that walks, on open floor; a target that walks into
+    ///    it there is hit every few seconds. What it does not solve: with a wall at its back or
+    ///    in a corner it gets out along the wall, but that can take ten seconds and more,
+    ///    during which it goes on attacking from where it stands and its cuts land little or
+    ///    nothing; a target that runs as fast as it does stays on top of it; in a dead end
+    ///    there is no way out at all. A new target starts with a clean slate.
+    ///  - The shove, off by default (<see cref="ShoveSpeed"/> 0): a skeleton that is given one
+    ///    shoves a target that is still on top of it (nearer than <see cref="ShoveRange"/>)
+    ///    <see cref="ShovePatience"/> seconds into breaking away, and throws it down with the
+    ///    next shove if it is back at once; never during an attack of its own. It is the one
+    ///    thing here that is not an intent: a kick to the target's chest, on the target's body
+    ///    (<see cref="ActiveRagdoll.ApplyImpact"/>), which staggers it and does no damage, and
+    ///    which nothing shows (no movement of the skeleton goes with it).
     ///  - Attacks in a fixed rhythm, one attack every <see cref="AttackPeriod"/>: plants its feet,
     ///    raises the sword to its right (<see cref="WindUp"/> seconds, the blade is harmless
     ///    until the arm is in the attack pose), cuts across to the lower left
     ///    (<see cref="CutSeconds"/>), goes back to guard and waits out the rest of the period.
     ///    An attack once begun is finished where it stands (unless it is breaking away from a
     ///    target that crowds it): step back in the wind-up and it cuts the air. It does not
-    ///    start an attack on a target that is on the ground or getting up, nor in the first <see cref="GetUpGrace"/> seconds after that: a blow that knocks a
-    ///    player down is not followed by another before the player can do anything about it.
+    ///    start an attack on a target that is on the ground or getting up, nor in the first
+    ///    <see cref="GetUpGrace"/> seconds after that (counted for every body, whichever it is
+    ///    after at the moment): a blow that knocks a player down is not followed by another
+    ///    before the player can do anything about it. A target that goes limp while the sword
+    ///    is still going up is not cut at; a cut already on its way is not held back.
     ///  - While dead, limp, knocked down, staggered or getting up it asks for nothing: no
     ///    movement, no attack (the sword arm makes the blade harmless without Attack). A blow
     ///    that staggers it during an attack breaks the attack off.
@@ -117,16 +129,19 @@ namespace Phazeless.AI
         [Tooltip("Body strength (0..1) below which it counts as staggered or getting up and does nothing.")]
         public float MinStrength = 0.8f;
 
-        [Header("Pinned")]
-        [Tooltip("Metres. A target that crowds it and is still nearer than this is on top of it: no cut lands there.")]
-        public float ShoveRange = 0.6f;
-        [Tooltip("Seconds a target that crowds it may stay on top of it before it is shoved off.")]
-        public float ShovePatience = 0.8f;
-        [Tooltip("m/s. The kick to the chest of the target it shoves off (0: it does not shove). The body is knocked down by a kick of 6 or more.")]
-        public float ShoveSpeed = 4.5f;
-        [Tooltip("m/s. The kick of the next shove, for a target the first did not get off it.")]
+        [Header("Shove (off by default)")]
+        [Tooltip("m/s. 0, the default: the skeleton does not shove, and the other values here do nothing. " +
+                 "Above 0: a target that crowds it and is still on top of it (nearer than ShoveRange) after ShovePatience seconds gets a kick of this speed to the chest, " +
+                 "straight on its body and not through an intent, with no movement of the skeleton's to show it; it staggers the target and does no damage " +
+                 "(4.5 was tried). With a shove the skeleton also stops beginning cuts with the target nearer than ShoveRange.")]
+        public float ShoveSpeed = 0f;
+        [Tooltip("m/s. Only with ShoveSpeed above 0: the kick of the next shove, for a target the first did not get off it. A kick of 6 or more throws the body down (7 was tried). Not above ShoveSpeed: every shove is the same.")]
         public float HardShoveSpeed = 7f;
-        [Tooltip("Seconds between two shoves.")]
+        [Tooltip("Metres. Only with ShoveSpeed above 0: a target that crowds it and is nearer than this is on top of it (no cut lands there).")]
+        public float ShoveRange = 0.6f;
+        [Tooltip("Seconds. Only with ShoveSpeed above 0: how long a target that crowds it may stay on top of it before it is shoved off.")]
+        public float ShovePatience = 0.8f;
+        [Tooltip("Seconds. Only with ShoveSpeed above 0: between two shoves.")]
         public float ShovePeriod = 2f;
 
         [Header("Steering")]
@@ -155,7 +170,7 @@ namespace Phazeless.AI
         /// <summary>Attacks begun (wind-ups) and cuts made so far.</summary>
         public int AttacksStarted { get; private set; }
         public int CutsMade { get; private set; }
-        /// <summary>Times it shoved a target off that it could not get away from.</summary>
+        /// <summary>Times it shoved a target off that it could not get away from (never, unless <see cref="ShoveSpeed"/> is set).</summary>
         public int Shoves { get; private set; }
         /// <summary>How many of those were the hard shove, which throws the target down.</summary>
         public int HardShoves { get; private set; }
@@ -197,6 +212,12 @@ namespace Phazeless.AI
         const float WayOutProbe = 0.8f;
         static readonly float[] WayOutAngles = { 45f, 90f, 135f };
         const float CrowdedMemory = 1f;
+        // Metres past PreferredDistance that an attack begun while breaking away goes on backing off for.
+        const float BackingOffMargin = 0.1f;
+        // Metres ahead that the slow step back from a target looks for ground, and metres to
+        // either side of the point it looks at (any way it backs off by) that must have ground too.
+        const float StepBackProbe = 0.5f;
+        const float GroundProbeHalfWidth = 0.35f;
         // Degrees. Jammed against a wall by its target it cannot always turn to face it squarely.
         const float CrowdedFacingAngle = 75f;
 
@@ -217,14 +238,16 @@ namespace Phazeless.AI
         int _avoidSide;         // -1 left, +1 right, 0 none: the way round whatever is in the way
         int _circleSide;        // -1 left, +1 right, 0 none: the way round the target while something is in the way of the cut
         float _circleTime;      // seconds spent looking for room for the cut since the last attack
-        float _targetUp;        // seconds _watched has been on its feet since it last lay on the ground
-        Health _watched;        // whom _targetUp is about: the target, or the last one while there is none
+        // Seconds each hostile body has been on its feet since it last lay on the ground (GetUpGrace).
+        readonly Dictionary<Health, float> _onItsFeet = new Dictionary<Health, float>();
+        readonly List<Health> _gone = new List<Health>();
         int _room;              // what NoRoomForTheCut said in this physics step, for this target
         float _roomAt = -1f;
         Health _roomFor;
         float _crowded;         // seconds the target has been nearer than TooClose (less the seconds it has not), up to CrowdedPatience + CrowdedMemory
         bool _breaking;         // breaking away from a target that crowds it, until it has its distance
         bool _breakingCut;      // this attack was begun while breaking away: the wind-up goes on backing off
+        bool _backingOff;       // ... and is backing off now (see StillBackingOff)
         int _wayOutSide;        // -1 left, +1 right, 0 none: the side it found a way out on
         float _pinned;          // seconds its target has been on top of it though it is breaking away
         float _shoveCooldown;
@@ -258,7 +281,7 @@ namespace Phazeless.AI
         {
             var intent = new CharacterIntent();
             _cooldown = Mathf.Max(0f, _cooldown - dt);
-            WatchTheTargetsFeet(dt); // whatever it is doing itself, lying on the ground included
+            WatchWhoIsOnItsFeet(dt); // whatever it is doing itself, lying on the ground included
 
             if (!CanAct())
             {
@@ -294,21 +317,14 @@ namespace Phazeless.AI
             if (distance < TooClose) _crowded = Mathf.Min(_crowded + dt, CrowdedPatience + CrowdedMemory);
             else _crowded = Mathf.Max(0f, _crowded - dt);
 
-            // On top of it all the same (it is held against a wall, or the target runs as fast
-            // as it does): shoved off; and thrown down, if it is back at once.
-            _shoveCooldown = Mathf.Max(0f, _shoveCooldown - dt);
-            if (distance >= TooClose) _shovedInVain = false;
-            if (Crowded && distance < ShoveRange && !IsDown(Target.Ragdoll)) _pinned += dt;
-            else _pinned = 0f;
-            if (ShoveSpeed > 0f && _pinned >= ShovePatience && _shoveCooldown <= 0f && !Target.Ragdoll.IsPuppet)
+            // The shove, for a skeleton that has one (ShoveSpeed; by default it has none, and
+            // nothing of this is counted or kept).
+            if (ShoveSpeed > 0f) ShoveOffATargetOnTopOfIt(dir, distance, attacking, dt);
+            else
             {
-                bool hard = _shovedInVain && HardShoveSpeed > ShoveSpeed;
-                Target.Ragdoll.ApplyImpact(BodyPartId.Chest, (dir + Vector3.up * 0.1f) * (hard ? HardShoveSpeed : ShoveSpeed));
-                Shoves++;
-                if (hard) HardShoves++;
-                _shovedInVain = true;
                 _pinned = 0f;
-                _shoveCooldown = ShovePeriod;
+                _shoveCooldown = 0f;
+                _shovedInVain = false;
             }
 
             if (attacking)
@@ -322,18 +338,45 @@ namespace Phazeless.AI
 
             // Normally it attacks from its distance and standing still (a body still walking in
             // pushes the blade of its guard into the target before the cut). Crowded, it has
-            // neither, and waits for neither: it attacks as it breaks away, though not with
-            // the target on top of it, where no cut lands (that is what the shove is for).
+            // neither, and waits for neither: it attacks as it breaks away, however near the
+            // target is. (A skeleton that shoves does not begin a cut with the target on top
+            // of it, where none lands: it shoves first.)
             bool crowded = Crowded;
             if (_cooldown <= 0f && _holding && _sidestepTime <= 0f && distance <= AttackRange &&
                 ArmReady() && Vector3.Angle(Forward(), dir) <= (crowded ? CrowdedFacingAngle : AttackFacingAngle) &&
-                (crowded ? distance >= ShoveRange || ShoveSpeed <= 0f
+                (crowded ? ShoveSpeed <= 0f || distance >= ShoveRange
                          : distance >= TooClose * 0.8f && _ragdoll.HorizontalVelocity.magnitude <= SettledSpeed) &&
-                (AttackDownedTargets || (!IsDown(Target.Ragdoll) && _targetUp >= GetUpGrace)))
+                (AttackDownedTargets || (!IsDown(Target.Ragdoll) && OnItsFeetFor(Target) >= GetUpGrace)))
             {
                 BeginAttack(ref intent, crowded);
             }
             return intent;
+        }
+
+        /// <summary>
+        /// Only with <see cref="ShoveSpeed"/> above 0. A target that crowds it and is on top of
+        /// it all the same (it is held against a wall, or the target runs as fast as it does)
+        /// is shoved off; and thrown down, if it is back at once. Not an intent: a kick to the
+        /// target's chest, on the target's own body. Never during an attack of its own.
+        /// </summary>
+        void ShoveOffATargetOnTopOfIt(Vector3 dir, float distance, bool attacking, float dt)
+        {
+            _shoveCooldown = Mathf.Max(0f, _shoveCooldown - dt);
+            if (distance >= TooClose) _shovedInVain = false;
+            if (Crowded && distance < ShoveRange && !IsDown(Target.Ragdoll)) _pinned += dt;
+            else _pinned = 0f;
+            // Not in the middle of an attack of its own: the cut would come down on a target
+            // the shove has just staggered or thrown down. It waits until the sword is back.
+            if (attacking) return;
+            if (_pinned < ShovePatience || _shoveCooldown > 0f || Target.Ragdoll.IsPuppet) return;
+
+            bool hard = _shovedInVain && HardShoveSpeed > ShoveSpeed;
+            Target.Ragdoll.ApplyImpact(BodyPartId.Chest, (dir + Vector3.up * 0.1f) * (hard ? HardShoveSpeed : ShoveSpeed));
+            Shoves++;
+            if (hard) HardShoves++;
+            _shovedInVain = true;
+            _pinned = 0f;
+            _shoveCooldown = ShovePeriod;
         }
 
         /// <summary>
@@ -360,6 +403,7 @@ namespace Phazeless.AI
             _aim = WindUpAim;
             _circleTime = 0f;
             _breakingCut = breakingAway;
+            _backingOff = false; // until the target is inside its distance: see StillBackingOff
             if (!breakingAway) intent.Move = Vector2.zero; // else: goes on as Move said, away from the target
             intent.Attack = true;
             intent.SwingIsWorld = false; // in the character's own aim axes
@@ -370,6 +414,16 @@ namespace Phazeless.AI
             _phaseTime += dt;
             // The arm fell out of the attack (it was too weak for a moment): the swing is lost.
             if (_phaseTime > 0.3f && (_arm == null || _arm.State != SwordArmState.Attack))
+            {
+                EndAttack(RegainSeconds);
+                Phase = SkeletonPhase.Recover;
+                return;
+            }
+
+            // The target was put on the ground while the sword was still going up (by somebody
+            // else's blow, or by walking into the rising blade): the cut is not made. (Once the
+            // cut is on its way it is finished: see the class comment.)
+            if (Phase == SkeletonPhase.WindUp && !AttackDownedTargets && Target.Ragdoll.IsLimp)
             {
                 EndAttack(RegainSeconds);
                 Phase = SkeletonPhase.Recover;
@@ -396,7 +450,7 @@ namespace Phazeless.AI
                     EndAttack(RegainSeconds);
                     Phase = SkeletonPhase.Recover;
                 }
-                else if (_breakingCut && distance < PreferredDistance)
+                else if (_breakingCut && StillBackingOff(distance))
                 {
                     // Begun with the target on top of it: the sword goes up while it gets the
                     // distance the cut needs.
@@ -411,11 +465,24 @@ namespace Phazeless.AI
                 EndAttack(pause * (1f + PauseJitter * (2f * Random01() - 1f)));
                 Phase = SkeletonPhase.Recover;
             }
-            else if (_breakingCut && distance < PreferredDistance)
+            else if (_breakingCut && StillBackingOff(distance))
             {
                 // Still on top of it (it runs after the skeleton): the cut is made on the move.
                 BreakAway(ref intent, dir, dt);
             }
+        }
+
+        /// <summary>
+        /// During an attack begun while breaking away: does it go on backing off? Until it has
+        /// its distance and a little more, and again only once the target is inside that
+        /// distance: a target that follows at just that distance does not make it start and
+        /// stop from one frame to the next.
+        /// </summary>
+        bool StillBackingOff(float distance)
+        {
+            if (distance >= PreferredDistance + BackingOffMargin) _backingOff = false;
+            else if (distance < PreferredDistance) _backingOff = true;
+            return _backingOff;
         }
 
         void EndAttack(float cooldown)
@@ -483,33 +550,47 @@ namespace Phazeless.AI
             }
             if (nearest != null && best < current - SwitchMargin)
             {
+                // Somebody else: nothing of what the last one did to it (crowding it, being
+                // shoved, being broken away from) is this one's doing.
                 Target = nearest;
-                _holding = false;
-                if (nearest != _watched)
-                {
-                    // Somebody new. Found on its feet: no waiting. (The one it has been watching
-                    // all along, a target that died and came back, keeps its count.)
-                    _watched = nearest;
-                    _targetUp = IsDown(nearest.Ragdoll) ? 0f : GetUpGrace;
-                }
+                ResetMovement();
             }
         }
 
         /// <summary>
-        /// How long the one it is after has been on its feet (for <see cref="GetUpGrace"/>).
-        /// Counted every frame, also while the skeleton itself is down or dead and while the
-        /// target is dead and so not a target: a player who was knocked down, or killed, while
-        /// the skeleton lay on the ground gets the same time as any other.
+        /// How long every body it could fight has been on its feet (for <see cref="GetUpGrace"/>):
+        /// kept for each of them, not for the target of the moment, so that one it turns back to
+        /// has the count it had. Counted every frame, also while the skeleton itself is down or
+        /// dead and while the other is dead and so not a target: a player who was knocked down,
+        /// or killed, while the skeleton lay on the ground gets the same time as any other. A
+        /// body first seen on its feet is not made to wait.
         /// </summary>
-        void WatchTheTargetsFeet(float dt)
+        void WatchWhoIsOnItsFeet(float dt)
         {
-            if (Target != null) _watched = Target;
-            if (_watched == null) return; // nobody yet, or destroyed
-            var body = _watched.Ragdoll;
-            if (body == null) return;
-            if (_watched.IsDead || body.IsLimp) _targetUp = 0f;
-            else if (!IsDown(body)) _targetUp += dt;
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var other = all[i];
+                if (other == null || other == _health || _health == null) continue;
+                if (other.gameObject.scene != gameObject.scene || !Factions.AreHostile(_health.Faction, other.Faction)) continue;
+                var body = other.Ragdoll;
+                if (body == null) continue;
+                bool onTheGround = other.IsDead || body.IsLimp;
+                if (!_onItsFeet.TryGetValue(other, out float up)) up = onTheGround || IsDown(body) ? 0f : GetUpGrace;
+                else if (onTheGround) up = 0f;
+                else if (!IsDown(body)) up = Mathf.Min(up + dt, 3600f);
+                _onItsFeet[other] = up;
+            }
+            // Those that are no more (destroyed): forgotten, now and then.
+            if (_onItsFeet.Count <= all.Count + 4) return;
+            _gone.Clear();
+            foreach (var pair in _onItsFeet)
+                if (pair.Key == null) _gone.Add(pair.Key);
+            for (int i = 0; i < _gone.Count; i++) _onItsFeet.Remove(_gone[i]);
+            _gone.Clear();
         }
+
+        float OnItsFeetFor(Health who) => _onItsFeet.TryGetValue(who, out float up) ? up : 0f;
 
         // ------------------------------------------------------------------ getting there
 
@@ -525,8 +606,10 @@ namespace Phazeless.AI
             _holding = false;
             _crowded = 0f;
             _pinned = 0f;
+            _shoveCooldown = 0f;
             _shovedInVain = false;
             _breaking = false;
+            _backingOff = false;
             _wayOutSide = 0;
             _wayOutTime = 0f;
             _avoidSide = 0;
@@ -563,10 +646,11 @@ namespace Phazeless.AI
 
             if (distance < TooClose)
             {
-                // Too close for a cut: give ground, slowly, still facing the target.
+                // Too close for a cut: give ground, slowly, still facing the target (if there
+                // is ground to give: not backwards off an edge).
                 _holding = true;
                 _stuckTime = 0f;
-                intent.Move = new Vector2(-dir.x, -dir.z) * 0.7f;
+                if (GroundThatWay(-dir, StepBackProbe)) intent.Move = new Vector2(-dir.x, -dir.z) * 0.7f;
                 return;
             }
 
@@ -634,7 +718,7 @@ namespace Phazeless.AI
         Vector3 WayOut(Vector3 dir)
         {
             var back = -dir;
-            if (!Blocked(back, WayOutProbe, out _))
+            if (OpenWay(back))
             {
                 _wayOutSide = 0;
                 return back;
@@ -646,12 +730,48 @@ namespace Phazeless.AI
                     // The side it is on already; else the left first (the sword is on its right).
                     int side = (_wayOutSide != 0 ? _wayOutSide : -1) * (pass == 0 ? 1 : -1);
                     var turned = Quaternion.Euler(0f, angle * side, 0f) * back;
-                    if (Blocked(turned, WayOutProbe, out _)) continue;
+                    if (!OpenWay(turned)) continue;
                     _wayOutSide = side;
                     return turned;
                 }
             }
-            return back; // boxed in: it cuts from where it stands
+            return Vector3.zero; // boxed in, or on the brink all round: it stays where it stands
+        }
+
+        /// <summary>A way it can run: nothing in it, and ground under it.</summary>
+        bool OpenWay(Vector3 direction) => !Blocked(direction, WayOutProbe, out _) && GroundThatWay(direction, WayOutProbe);
+
+        /// <summary>
+        /// Is there ground to stand on <paramref name="reach"/> metres that way: something
+        /// walkable within a step (the body's <see cref="ActiveRagdoll.MaxStepHeight"/>, and a
+        /// little for a slope) of the ground it stands on now, there and half a body's width
+        /// to either side of there? The edge of a platform or of a ramp is not a way to back
+        /// off by, nor is a run along the very brink of one. Other bodies are not ground.
+        /// </summary>
+        bool GroundThatWay(Vector3 direction, float reach)
+        {
+            if (!_ragdoll.HasGround) return true; // in the air: nothing to compare with
+            var pelvis = _ragdoll.Pelvis.position;
+            float step = _ragdoll.MaxStepHeight + 0.1f;
+            var there = new Vector3(pelvis.x, _ragdoll.GroundPoint.y + step, pelvis.z) + direction * reach;
+            var side = Vector3.Cross(Vector3.up, direction) * GroundProbeHalfWidth;
+            return GroundUnder(there, 2f * step) && GroundUnder(there + side, 2f * step) && GroundUnder(there - side, 2f * step);
+        }
+
+        bool GroundUnder(Vector3 origin, float depth)
+        {
+            int n = gameObject.scene.GetPhysicsScene().Raycast(origin, Vector3.down, _hits, depth,
+                Physics.AllLayers, QueryTriggerInteraction.Ignore);
+            bool ground = false;
+            for (int i = 0; i < n; i++)
+            {
+                var hit = _hits[i];
+                _hits[i] = default;
+                if (hit.collider == null || hit.normal.y < WalkableNormalY) continue;
+                if (hit.collider.GetComponentInParent<ActiveRagdoll>() != null) continue;
+                ground = true;
+            }
+            return ground;
         }
 
         /// <summary>
