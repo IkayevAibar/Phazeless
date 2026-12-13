@@ -40,7 +40,7 @@ namespace Phazeless.Net
         public Quaternion PlayerRotation = Quaternion.identity;
         /// <summary>
         /// Host: seconds after its death a player gets up again, where it fell. 0: stays down
-        /// for the rest of the session (as an offline player does).
+        /// for the rest of the session.
         /// </summary>
         public float PlayerRespawnDelay;
 

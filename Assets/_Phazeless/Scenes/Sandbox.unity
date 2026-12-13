@@ -153,6 +153,7 @@ MonoBehaviour:
   CrateCount: 14
   SpawnDummy: 1
   RandomSeed: 1
+  SkeletonCount: 1
 --- !u!4 &1326743296
 Transform:
   m_ObjectHideFlags: 0
