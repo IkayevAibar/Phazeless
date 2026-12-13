@@ -1,0 +1,179 @@
+using UnityEngine;
+
+namespace Phazeless.Net
+{
+    /// <summary>
+    /// Constants and bit-packing shared by every peer. Changing anything that alters what goes
+    /// over the wire needs a new <see cref="Version"/>: peers with different versions refuse
+    /// each other at connect.
+    ///
+    /// Messages (Netcode custom named messages, all unreliable, little-endian):
+    ///
+    ///  phz.pose   host -> clients, one per character, every <see cref="SnapshotEveryFixedSteps"/>
+    ///             physics steps (30 Hz). 157 bytes with a sword, 147 without:
+    ///               packed ulong  NetworkObjectId (1 - 2 bytes in practice)
+    ///               uint          host time of the pose, in <see cref="StampUnit"/> seconds
+    ///               byte          flags (<see cref="PoseLimp"/> ...)
+    ///               byte          ActiveRagdoll.Strength * 255
+    ///               float         ground height under the pelvis (valid with PoseHasGround)
+    ///               Vector3       pelvis position
+    ///               uint          pelvis rotation (smallest three, 10 bits each)
+    ///               then per other body (12 bones, then the sword if there is one):
+    ///               3 x short     position relative to the pelvis, <see cref="OffsetUnit"/> metres
+    ///               uint          rotation
+    ///
+    ///  phz.world  host -> clients, the loose bodies of the arena (crates) by index, same rate,
+    ///             231 bytes for 14 crates:
+    ///               uint          host time
+    ///               ushort        index of the first body in this message
+    ///               byte          number of bodies (at most <see cref="MaxWorldBodiesPerMessage"/>)
+    ///               per body:     Vector3 position, uint rotation
+    ///
+    ///  phz.intent client -> host, the sender's own character, every <see cref="IntentSendInterval"/>
+    ///             seconds (60 Hz; once per frame below 60 fps), 29 bytes:
+    ///               ushort        sequence number (older or repeated ones are dropped)
+    ///               byte          flags (<see cref="IntentRun"/> ...)
+    ///               2 x short     Move x, z * 32767
+    ///               Vector3       aim point (valid with IntentHasAim)
+    ///               2 x int       swing movement since the character spawned, cumulative,
+    ///                             <see cref="SwingUnitsPerAim"/> per aim unit, wrapping
+    ///               byte          number of ToggleLimp presses so far, wrapping
+    ///               byte          number of Shove presses so far, wrapping
+    ///             The host takes differences of the cumulative values, so a lost packet loses
+    ///             nothing: the next one carries it. The swing total only grows in frames with
+    ///             Attack held, so growth that arrives in a packet whose Attack flag is already
+    ///             clear (Attack was let go within the frames the packet covers) is still applied
+    ///             under Attack: the host lets go one physics step later.
+    ///
+    /// Everything else (who exists, what kind and colour, health, hits) goes through Netcode's
+    /// reliable channel: spawn messages, NetworkVariables and an RPC on <see cref="NetCharacter"/>.
+    /// </summary>
+    public static class NetProtocol
+    {
+        public const uint Magic = 0x315A4850; // "PHZ1"
+        public const ushort Version = 1;
+        public const ushort DefaultPort = 7777;
+        /// <summary>Players in one session, the host included.</summary>
+        public const int MaxPlayers = 4;
+
+        public const string PoseMessage = "phz.pose";
+        public const string WorldMessage = "phz.world";
+        public const string IntentMessage = "phz.intent";
+
+        /// <summary>A snapshot is sent every this many physics steps: 30 Hz at 60 Hz physics.</summary>
+        public const int SnapshotEveryFixedSteps = 2;
+        /// <summary>Seconds a client shows the world behind the host's clock (three snapshots).</summary>
+        public const float InterpolationDelay = 0.1f;
+        /// <summary>Seconds between intent packets of a client.</summary>
+        public const float IntentSendInterval = 1f / 60f;
+        /// <summary>Seconds without an intent packet after which the host lets go of a client's controls.</summary>
+        public const float IntentTimeout = 0.3f;
+
+        /// <summary>Seconds per unit of a host time stamp (wraps after 119 hours, which the clients unwrap).</summary>
+        public const double StampUnit = 1e-4;
+        /// <summary>Metres per unit of a bone's position relative to the pelvis (range +-16 m).</summary>
+        public const float OffsetUnit = 0.0005f;
+        public const int SwingUnitsPerAim = 8192;
+        /// <summary>Aim units of swing the host accepts from one packet (the aim square is 2 wide).</summary>
+        public const float MaxSwingPerPacket = 4f;
+        public const int MaxWorldBodiesPerMessage = 64;
+        /// <summary>Largest coordinate the host accepts for an aim point.</summary>
+        public const float MaxAimCoordinate = 10000f;
+
+        // phz.pose flags
+        public const byte PoseLimp = 1;
+        public const byte PoseGrounded = 2;
+        public const byte PoseHasGround = 4;
+        public const byte PoseHasSword = 8;
+
+        // phz.intent flags
+        public const byte IntentRun = 1;
+        public const byte IntentHasAim = 2;
+        public const byte IntentAttack = 4;
+        public const byte IntentBlock = 8;
+        public const byte IntentSwingIsWorld = 16;
+
+        const float Sqrt2 = 1.41421356f;
+        const uint IdentityRotation = 3u << 30 | 512u << 20 | 512u << 10 | 512u; // largest = w, the others about 0
+
+        /// <summary>
+        /// A unit quaternion in 32 bits: which component is the largest (2 bits) and the other
+        /// three (10 bits each; they lie within +-1/sqrt 2). Worst error about 0.25 degrees.
+        /// </summary>
+        public static uint PackRotation(Quaternion q)
+        {
+            float ax = Mathf.Abs(q.x), ay = Mathf.Abs(q.y), az = Mathf.Abs(q.z), aw = Mathf.Abs(q.w);
+            int largest = 0;
+            float max = ax, value = q.x;
+            if (ay > max) { largest = 1; max = ay; value = q.y; }
+            if (az > max) { largest = 2; max = az; value = q.z; }
+            if (aw > max) { largest = 3; value = q.w; }
+            float norm = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+            if (!(norm > 1e-6f) || float.IsInfinity(norm)) return IdentityRotation; // also NaN
+            float scale = (value < 0f ? -1f : 1f) / norm; // q and -q are the same rotation
+
+            float a, b, c;
+            switch (largest)
+            {
+                case 0: a = q.y; b = q.z; c = q.w; break;
+                case 1: a = q.x; b = q.z; c = q.w; break;
+                case 2: a = q.x; b = q.y; c = q.w; break;
+                default: a = q.x; b = q.y; c = q.z; break;
+            }
+            return (uint)largest << 30 | Pack10(a * scale) << 20 | Pack10(b * scale) << 10 | Pack10(c * scale);
+        }
+
+        public static Quaternion UnpackRotation(uint packed)
+        {
+            float a = Unpack10(packed >> 20), b = Unpack10(packed >> 10), c = Unpack10(packed);
+            float d = Mathf.Sqrt(Mathf.Max(0f, 1f - a * a - b * b - c * c));
+            Quaternion q;
+            switch (packed >> 30)
+            {
+                case 0: q = new Quaternion(d, a, b, c); break;
+                case 1: q = new Quaternion(a, d, b, c); break;
+                case 2: q = new Quaternion(a, b, d, c); break;
+                default: q = new Quaternion(a, b, c, d); break;
+            }
+            return q.normalized;
+        }
+
+        static uint Pack10(float v) => (uint)Mathf.Clamp(Mathf.RoundToInt((v / Sqrt2 + 0.5f) * 1023f), 0, 1023);
+        static float Unpack10(uint bits) => ((bits & 1023u) / 1023f - 0.5f) * Sqrt2;
+
+        public static short PackOffset(float metres)
+        {
+            if (float.IsNaN(metres)) return 0;
+            return (short)Mathf.Clamp(Mathf.RoundToInt(metres / OffsetUnit), short.MinValue, short.MaxValue);
+        }
+
+        public static float UnpackOffset(short units) => units * OffsetUnit;
+
+        public static uint PackStamp(double seconds) => unchecked((uint)(long)System.Math.Round(seconds / StampUnit));
+
+        public static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
+        public static bool IsFinite(Vector3 v) => IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z);
+    }
+
+    /// <summary>Turns the wrapping 32-bit host time stamps of one stream back into seconds.</summary>
+    public struct StampUnwrapper
+    {
+        long _last;
+        bool _any;
+
+        public double Unwrap(uint stamp)
+        {
+            if (!_any)
+            {
+                _any = true;
+                _last = stamp;
+            }
+            else
+            {
+                // The value nearest to the previous one that has these low 32 bits (may be earlier).
+                _last += unchecked((int)(stamp - (uint)_last));
+            }
+            return _last * NetProtocol.StampUnit;
+        }
+    }
+}

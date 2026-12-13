@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using Phazeless.CameraRig;
 using Phazeless.Character;
 using Phazeless.Combat;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Phazeless.Sandbox
 {
@@ -17,6 +19,21 @@ namespace Phazeless.Sandbox
         public int CrateCount = 14;
         public bool SpawnDummy = true;
         public int RandomSeed = 1;
+
+        /// <summary>Where the dummy stands, facing the player's spawn point at the origin.</summary>
+        public static readonly Vector3 DummyPosition = new Vector3(0, 0, 3.5f);
+        public static readonly Quaternion DummyRotation = Quaternion.Euler(0, 180f, 0);
+
+        /// <summary>The loose crates, in the order they were created (the same for the same seed and count).</summary>
+        public IReadOnlyList<Rigidbody> Crates => _crates;
+        /// <summary>The offline player made by <see cref="CreatePlayer"/>; null before Awake and once it is destroyed.</summary>
+        public GameObject Player { get; private set; }
+        /// <summary>The offline training dummy made by <see cref="CreateDummy"/>, if any.</summary>
+        public GameObject Dummy { get; private set; }
+        /// <summary>The follow camera this arena uses (the main camera's).</summary>
+        public FollowCamera FollowCamera { get; private set; }
+
+        readonly List<Rigidbody> _crates = new List<Rigidbody>();
 
         void Awake()
         {
@@ -56,6 +73,7 @@ namespace Phazeless.Sandbox
                 var crate = Box(env, "Crate", pos, Vector3.one * s, crateMat);
                 var rb = crate.AddComponent<Rigidbody>();
                 rb.mass = 15f * s * s * s + 2f;
+                _crates.Add(rb);
             }
 
             if (FindAnyObjectByType<Light>() == null)
@@ -76,25 +94,11 @@ namespace Phazeless.Sandbox
             }
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.08f, 0.08f, 0.09f);
-            if (cam.GetComponent<FollowCamera>() == null) cam.gameObject.AddComponent<FollowCamera>();
+            FollowCamera = cam.GetComponent<FollowCamera>();
+            if (FollowCamera == null) FollowCamera = cam.gameObject.AddComponent<FollowCamera>();
 
-            var player = new GameObject("Player");
-            player.transform.position = Vector3.zero;
-            player.AddComponent<ActiveRagdoll>();
-            player.AddComponent<ProceduralGait>();
-            player.AddComponent<Health>();
-            player.AddComponent<SwordArmController>(); // builds the sword in the right hand
-            player.AddComponent<PlayerController>();
-
-            if (SpawnDummy)
-            {
-                var dummy = new GameObject("Training Dummy");
-                dummy.transform.SetPositionAndRotation(new Vector3(0, 0, 3.5f), Quaternion.Euler(0, 180f, 0));
-                var rd = dummy.AddComponent<ActiveRagdoll>();
-                rd.ClothesColor = new Color(0.55f, 0.18f, 0.16f);
-                dummy.AddComponent<ProceduralGait>();
-                dummy.AddComponent<Health>().RespawnDelay = 3f;
-            }
+            CreatePlayer();
+            if (SpawnDummy) CreateDummy();
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
 
@@ -103,6 +107,48 @@ namespace Phazeless.Sandbox
             // before the next simulation step syncs them, sees the floor as a 1 m cube at the origin
             // and the hover spring launches the characters.
             Physics.SyncTransforms();
+        }
+
+        /// <summary>
+        /// The offline player: a ragdoll with a sword, driven by the local input devices. Called by
+        /// Awake (at the origin); public so that whoever took the offline characters out (going
+        /// online) can put them back.
+        /// </summary>
+        public GameObject CreatePlayer(Vector3 position = default)
+        {
+            var player = new GameObject("Player");
+            MoveToOwnScene(player);
+            player.transform.position = position;
+            player.AddComponent<ActiveRagdoll>();
+            player.AddComponent<ProceduralGait>();
+            player.AddComponent<Health>();
+            player.AddComponent<SwordArmController>(); // builds the sword in the right hand
+            player.AddComponent<PlayerController>();
+            Player = player;
+            return player;
+        }
+
+        /// <summary>The offline training dummy: stands at <see cref="DummyPosition"/> and gets back up 3 seconds after it dies.</summary>
+        public GameObject CreateDummy()
+        {
+            var dummy = new GameObject("Training Dummy");
+            MoveToOwnScene(dummy);
+            dummy.transform.SetPositionAndRotation(DummyPosition, DummyRotation);
+            var rd = dummy.AddComponent<ActiveRagdoll>();
+            rd.ClothesColor = new Color(0.55f, 0.18f, 0.16f);
+            dummy.AddComponent<ProceduralGait>();
+            dummy.AddComponent<Health>().RespawnDelay = 3f;
+            Dummy = dummy;
+            return dummy;
+        }
+
+        /// <summary>
+        /// New GameObjects land in the active scene. During Awake that is this arena's scene (nothing
+        /// to do); later it may not be, and a character belongs with its arena.
+        /// </summary>
+        void MoveToOwnScene(GameObject go)
+        {
+            if (go.scene != gameObject.scene) SceneManager.MoveGameObjectToScene(go, gameObject.scene);
         }
 
         static GameObject Box(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)

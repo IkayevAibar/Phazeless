@@ -129,6 +129,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1326743296}
   - component: {fileID: 1326743295}
+  - component: {fileID: 1326743297}
   m_Layer: 0
   m_Name: Sandbox
   m_TagString: Untagged
@@ -167,6 +168,23 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1326743297
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1326743294}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 87586edd66f072d4db7840dd8d231ef2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Phazeless.Net::Phazeless.Net.SandboxNetwork
+  Bootstrap: {fileID: 0}
+  ShowPanel: 1
+  ReadCommandLine: 1
+  CameraOverride: {fileID: 0}
+  Label: 
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Phazeless.Core;
 using UnityEngine;
 
 namespace Phazeless.Character
@@ -156,6 +157,12 @@ namespace Phazeless.Character
         public float SupportShare { get; private set; }
         public BodyPart[] Parts { get; private set; }
 
+        /// <summary>
+        /// True while the body is only shown, not simulated (see <see cref="SetPuppet"/>): every bone
+        /// and attachment is kinematic with collisions off and this component applies nothing.
+        /// </summary>
+        public bool IsPuppet { get; private set; }
+
         public Rigidbody Pelvis => Parts[(int)BodyPartId.Pelvis].Body;
         public BodyPart Part(BodyPartId id) => Parts[(int)id];
 
@@ -209,6 +216,9 @@ namespace Phazeless.Character
         readonly List<Rigidbody> _attachments = new List<Rigidbody>();
         // Mass each attachment had when registered: a destroyed Rigidbody can no longer be asked.
         readonly List<float> _attachmentMasses = new List<float>();
+        // What each bone and attachment was like before SetPuppet(true), to put it back.
+        RigidbodyPuppetState[] _partPuppets;
+        readonly List<RigidbodyPuppetState> _attachmentPuppets = new List<RigidbodyPuppetState>();
         bool _limp;
         float _limpTimer;
         int _bodyLayer = -1;      // -1: the project has no BodyLayerName layer
@@ -289,6 +299,7 @@ namespace Phazeless.Character
             if (body == null || _attachments.Contains(body)) return;
             _attachments.Add(body);
             _attachmentMasses.Add(body.mass);
+            _attachmentPuppets.Add(IsPuppet ? RigidbodyPuppet.Enter(body) : default);
             TotalMass += body.mass;
             if (_bodyLayer >= 0) SetLayer(body.transform, _bodyLayer);
             IgnoreBoneCollisions(body, true);
@@ -306,8 +317,10 @@ namespace Phazeless.Character
                 if (ReferenceEquals(_attachments[k], body)) { i = k; break; }
             if (i < 0) return;
             TotalMass -= _attachmentMasses[i];
+            if (body != null) RigidbodyPuppet.Exit(body, _attachmentPuppets[i]); // nothing to undo unless it was made a puppet
             _attachments.RemoveAt(i);
             _attachmentMasses.RemoveAt(i);
+            _attachmentPuppets.RemoveAt(i);
             if (body != null) IgnoreBoneCollisions(body, false); // a destroyed body has no colliders left
         }
 
@@ -331,6 +344,61 @@ namespace Phazeless.Character
         {
             _limp = limp;
             _limpTimer = limp && seconds > 0f ? seconds : 0f;
+        }
+
+        /// <summary>
+        /// Puppet on: stop simulating this body. Every bone and attachment (held weapon) becomes
+        /// kinematic with collision detection off, so it touches nothing and nothing touches it,
+        /// and FixedUpdate applies no joint targets, support, balance or locomotion. Whoever made it
+        /// a puppet places the bodies (<see cref="RigidbodyPuppet.Pose"/>) and reports what the real
+        /// body is doing (<see cref="SetPuppetState"/>). Pose providers (ProceduralGait,
+        /// SwordArmController) should be absent or disabled. Network clients do this to every
+        /// character: the host simulates, they show. A cutscene could do the same.
+        /// Puppet off: the bodies are simulated again from where they are, at rest.
+        /// </summary>
+        public void SetPuppet(bool puppet)
+        {
+            if (IsPuppet == puppet) return;
+            IsPuppet = puppet;
+            if (puppet)
+            {
+                if (_partPuppets == null) _partPuppets = new RigidbodyPuppetState[Parts.Length];
+                for (int i = 0; i < Parts.Length; i++) _partPuppets[i] = RigidbodyPuppet.Enter(Parts[i].Body);
+                for (int i = 0; i < _attachments.Count; i++)
+                    if (_attachments[i] != null) _attachmentPuppets[i] = RigidbodyPuppet.Enter(_attachments[i]);
+                DesiredVelocity = Vector3.zero;
+                SupportShare = 0f;
+            }
+            else
+            {
+                for (int i = 0; i < Parts.Length; i++) RigidbodyPuppet.Exit(Parts[i].Body, _partPuppets[i]);
+                for (int i = 0; i < _attachments.Count; i++)
+                {
+                    if (_attachments[i] != null) RigidbodyPuppet.Exit(_attachments[i], _attachmentPuppets[i]);
+                    _attachmentPuppets[i] = default;
+                }
+                // As in OnEnable: a body that appears is taken to stand on something.
+                _touchedDown = true;
+            }
+        }
+
+        /// <summary>
+        /// What the real body this puppet shows is doing, for whoever reads Strength, IsLimp,
+        /// IsGrounded, HasGround, GroundPoint or HeightAboveGround on it. Ignored unless
+        /// <see cref="IsPuppet"/>.
+        /// </summary>
+        public void SetPuppetState(float strength, bool limp, bool grounded, bool hasGround, float groundHeight)
+        {
+            if (!IsPuppet) return;
+            Strength = Mathf.Clamp01(strength);
+            _limp = limp;
+            _limpTimer = 0f;
+            IsGrounded = grounded;
+            HasGround = hasGround;
+            GroundBody = null;
+            var pelvis = Pelvis.position;
+            GroundPoint = new Vector3(pelvis.x, hasGround ? groundHeight : pelvis.y, pelvis.z);
+            HeightAboveGround = hasGround ? pelvis.y - groundHeight : float.PositiveInfinity;
         }
 
         /// <summary>
@@ -368,6 +436,8 @@ namespace Phazeless.Character
 
         void FixedUpdate()
         {
+            if (IsPuppet) return; // shown, not simulated
+
             float dt = Time.fixedDeltaTime;
 
             if (_limp && _limpTimer > 0f)

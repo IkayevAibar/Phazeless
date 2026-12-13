@@ -1,4 +1,5 @@
 using System.Linq;
+using Phazeless.Net;
 using Phazeless.Sandbox;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -7,8 +8,8 @@ using UnityEngine;
 namespace Phazeless.EditorTools
 {
     /// <summary>
-    /// Creates Assets/_Phazeless/Scenes/Sandbox.unity (one GameObject with SandboxBootstrap)
-    /// and adds it to Build Settings. Runs once automatically the first time the project is
+    /// Creates Assets/_Phazeless/Scenes/Sandbox.unity (one GameObject with SandboxBootstrap
+    /// and SandboxNetwork) and adds it to Build Settings. Runs once automatically the first time the project is
     /// opened; can be re-run from the menu Phazeless > Create Sandbox Scene.
     /// </summary>
     [InitializeOnLoad]
@@ -38,6 +39,7 @@ namespace Phazeless.EditorTools
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var go = new GameObject("Sandbox");
             go.AddComponent<SandboxBootstrap>();
+            go.AddComponent<SandboxNetwork>(); // Host / Join; does nothing until used
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.Refresh();
 
@@ -49,6 +51,32 @@ namespace Phazeless.EditorTools
             }
 
             Debug.Log("[Phazeless] Sandbox scene created at " + ScenePath + ". Press Play.");
+        }
+
+        /// <summary>
+        /// Adds SandboxNetwork (co-op: Host / Join) to an existing Sandbox scene that does not have
+        /// it yet and saves the scene. Batch: -executeMethod Phazeless.EditorTools.SandboxSceneCreator.AddNetwork
+        /// </summary>
+        [MenuItem("Phazeless/Add Co-op To Sandbox Scene", priority = 2)]
+        public static void AddNetwork()
+        {
+            if (!System.IO.File.Exists(ScenePath)) { CreateAndOpen(); return; }
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var bootstrap = Object.FindAnyObjectByType<SandboxBootstrap>();
+            if (bootstrap == null)
+            {
+                Debug.LogError("[Phazeless] " + ScenePath + " has no SandboxBootstrap.");
+                return;
+            }
+            if (bootstrap.GetComponent<SandboxNetwork>() != null)
+            {
+                Debug.Log("[Phazeless] " + ScenePath + " already has SandboxNetwork.");
+                return;
+            }
+            bootstrap.gameObject.AddComponent<SandboxNetwork>();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log("[Phazeless] SandboxNetwork added to " + ScenePath + ".");
         }
 
         [MenuItem("Phazeless/Open Sandbox Scene", priority = 1)]

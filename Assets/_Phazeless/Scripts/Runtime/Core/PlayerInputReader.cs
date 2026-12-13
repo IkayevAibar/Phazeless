@@ -26,10 +26,95 @@ namespace Phazeless.Core
     /// <summary>
     /// Reads keyboard and mouse through the new Input System when the package is installed
     /// and enabled, otherwise through the legacy Input Manager. Either way the project compiles.
+    ///
+    /// A UI that takes text or clicks says so with <see cref="ClaimKeyboard"/> and
+    /// <see cref="ClaimPointer"/>, every frame it wants them (IMGUI: from OnGUI, while one of its
+    /// text fields has the keyboard focus / while the cursor is over it). A claim made in one
+    /// frame also holds for the next and then runs out by itself, so a UI that disappears takes
+    /// nothing with it. While the keyboard is claimed <see cref="Read"/> returns no movement, no
+    /// orbit, no run and no debug keys. While the pointer is claimed the wheel does not zoom and
+    /// a mouse button that goes down belongs to the UI until it is let go, wherever the cursor
+    /// goes meanwhile; a button that went down over the game stays the game's in the same way,
+    /// so an attack is not cut short when the cursor crosses a panel. The cursor position and
+    /// its movement are always the real ones: the aim does not jump when a claim begins or ends.
+    /// Without claims Read returns exactly what the devices say.
     /// </summary>
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup] // the statics are reset in ResetStatics
     public static class PlayerInputReader
     {
-        public static PlayerInputFrame Read()
+        /// <summary>One mouse button: whose press the current one is.</summary>
+        struct ButtonOwner
+        {
+            bool _held, _uiOwns;
+            int _frame;
+
+            /// <summary>True if the button is down and the press is the game's.</summary>
+            public bool Filter(bool held, bool pointerClaimed, int frame)
+            {
+                // Seen down in this frame or the one before: the same press goes on.
+                bool samePress = held && _held && frame >= _frame && frame - _frame <= 1;
+                if (!held) _uiOwns = false;
+                else if (!samePress) _uiOwns = pointerClaimed; // a press belongs to whoever has the pointer when it begins
+                _held = held;
+                _frame = frame;
+                return held && !_uiOwns;
+            }
+        }
+
+        const int NoClaim = int.MinValue;
+        static int s_keyboardClaimFrame = NoClaim, s_pointerClaimFrame = NoClaim;
+        static ButtonOwner s_attack, s_block;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => ReleaseClaims();
+
+        /// <summary>A UI wants the keyboard for this frame and the next (see the class comment).</summary>
+        public static void ClaimKeyboard() => s_keyboardClaimFrame = Time.frameCount;
+
+        /// <summary>A UI wants mouse presses and the wheel for this frame and the next (see the class comment).</summary>
+        public static void ClaimPointer() => s_pointerClaimFrame = Time.frameCount;
+
+        public static bool KeyboardClaimed => ClaimHolds(s_keyboardClaimFrame, Time.frameCount);
+        public static bool PointerClaimed => ClaimHolds(s_pointerClaimFrame, Time.frameCount);
+
+        /// <summary>Drop every claim at once, and forget whose the mouse buttons were.</summary>
+        public static void ReleaseClaims()
+        {
+            s_keyboardClaimFrame = s_pointerClaimFrame = NoClaim;
+            s_attack = s_block = default;
+        }
+
+        // The frame of the claim and the one after it; never a frame count from before the claim.
+        static bool ClaimHolds(int claimFrame, int frame) =>
+            claimFrame != NoClaim && frame >= claimFrame && frame - claimFrame <= 1;
+
+        /// <summary>This frame's input, less what a UI has claimed.</summary>
+        public static PlayerInputFrame Read() => ApplyClaims(ReadDevices());
+
+        /// <summary>
+        /// <paramref name="devices"/> as <see cref="Read"/> would return it under the claims in
+        /// force now. Like Read it may be called any number of times per frame.
+        /// </summary>
+        public static PlayerInputFrame ApplyClaims(PlayerInputFrame devices)
+        {
+            var f = devices;
+            int frame = Time.frameCount;
+            if (ClaimHolds(s_keyboardClaimFrame, frame))
+            {
+                f.Move = Vector2.zero;
+                f.Orbit = 0f;
+                f.Run = false;
+                f.ToggleLimpPressed = false;
+                f.ShoveDebugPressed = false;
+            }
+            bool pointer = ClaimHolds(s_pointerClaimFrame, frame);
+            if (pointer) f.Zoom = 0f;
+            f.AttackHeld = s_attack.Filter(devices.AttackHeld, pointer, frame);
+            f.BlockHeld = s_block.Filter(devices.BlockHeld, pointer, frame);
+            return f;
+        }
+
+        static PlayerInputFrame ReadDevices()
         {
             var f = new PlayerInputFrame();
 #if PHAZELESS_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM

@@ -1,5 +1,4 @@
 using Phazeless.CameraRig;
-using Phazeless.Combat;
 using Phazeless.Core;
 using UnityEngine;
 
@@ -18,38 +17,50 @@ namespace Phazeless.Character
     ///    AttackTurnRate, so the hips follow a cut without the mouse doing two jobs at once.
     ///  - RMB held: block (wins over LMB); the body faces the cursor.
     ///
-    /// In step 3 (co-op) this becomes the place where input is captured and sent to the host;
-    /// ActiveRagdoll itself stays the same.
+    /// This component is the "capture" half: it reads input and uses the local camera to build a
+    /// <see cref="CharacterIntent"/> (<see cref="Intent"/>). With <see cref="ApplyLocally"/> on
+    /// (the default, offline play) it hands the intent to <see cref="CharacterIntentDriver"/> in
+    /// the same Update. With it off it only captures: a network client reads the intent
+    /// (<see cref="ConsumeIntent"/>) and sends it to the host, which applies it.
     /// </summary>
     [RequireComponent(typeof(ActiveRagdoll))]
+    [RequireComponent(typeof(CharacterIntentDriver))]
     public class PlayerController : MonoBehaviour
     {
-        public float WalkSpeed = 2.2f;
-        public float RunSpeed = 4.5f;
-        [Tooltip("Cursor closer than this to the body does not change facing (prevents spinning).")]
-        public float AimDeadZone = 0.4f;
+        [Tooltip("On: apply the captured intent to this body every frame (offline / host's own player). " +
+                 "Off: only capture it; someone else reads Intent / ConsumeIntent.")]
+        public bool ApplyLocally = true;
 
         [Header("Sword")]
         [Tooltip("Aim units per screen height of mouse travel while LMB is held. The aim square is 2 units wide.")]
         public float MouseSwingSensitivity = 3f;
-        [Tooltip("Degrees per second the body may still turn towards the cursor while attacking. 0 = facing frozen.")]
-        public float AttackTurnRate = 90f;
         [Tooltip("On: mouse right is screen right whichever way the character faces. Off: mouse right is always the character's right.")]
         public bool SwingRelativeToCamera = true;
 
         public PlayerInputFrame LastInput { get; private set; }
-        /// <summary>World point under the mouse cursor on the ground plane.</summary>
+        /// <summary>World point under the mouse cursor on the ground plane (last one that hit).</summary>
         public Vector3 AimPoint { get; private set; }
 
-        ActiveRagdoll _ragdoll;
-        SwordArmController _swordArm;
-        Camera _cam;
+        /// <summary>
+        /// The intent captured this frame (deltas and one-shots of this frame only). Not updated
+        /// in a frame without a camera.
+        /// </summary>
+        public CharacterIntent Intent { get; private set; }
 
-        void Awake() => _ragdoll = GetComponent<ActiveRagdoll>();
+        ActiveRagdoll _ragdoll;
+        CharacterIntentDriver _driver;
+        Camera _cam;
+        CharacterIntentAccumulator _pending; // frames since the last ConsumeIntent
+
+        void Awake()
+        {
+            _ragdoll = GetComponent<ActiveRagdoll>();
+            _driver = GetComponent<CharacterIntentDriver>();
+            if (_driver == null) _driver = gameObject.AddComponent<CharacterIntentDriver>();
+        }
 
         void Start()
         {
-            _swordArm = GetComponent<SwordArmController>();
             _cam = Camera.main;
             if (_cam != null)
             {
@@ -58,6 +69,17 @@ namespace Phazeless.Character
             }
         }
 
+        /// <summary>
+        /// The intent accumulated since the previous call, for a consumer that reads less often
+        /// than every frame (e.g. a network send tick). Held state (Move, Run, aim, Attack, Block,
+        /// SwingIsWorld) is the latest captured; SwingDelta is the sum of the deltas of frames with
+        /// Attack held, and
+        /// ToggleLimp / Shove are true if they were pressed in any of those frames. Clears the
+        /// deltas and one-shots; the held state is kept. See <see cref="CharacterIntentAccumulator"/>.
+        /// Frames are accumulated whether or not <see cref="ApplyLocally"/> is on.
+        /// </summary>
+        public CharacterIntent ConsumeIntent() => _pending.Consume();
+
         void Update()
         {
             var input = PlayerInputReader.Read();
@@ -65,72 +87,63 @@ namespace Phazeless.Character
             if (_cam == null) _cam = Camera.main;
             if (_cam == null) return;
 
-            // Camera-relative movement.
+            var intent = Capture(input);
+            Intent = intent;
+            _pending.Add(intent);
+
+            if (ApplyLocally)
+            {
+                if (_driver == null) _driver = GetComponent<CharacterIntentDriver>();
+                if (_driver != null) _driver.Apply(intent, Time.deltaTime);
+            }
+        }
+
+        CharacterIntent Capture(in PlayerInputFrame input)
+        {
+            var intent = new CharacterIntent
+            {
+                Run = input.Run,
+                Attack = input.AttackHeld,
+                Block = input.BlockHeld,
+                ToggleLimp = input.ToggleLimpPressed,
+                Shove = input.ShoveDebugPressed,
+            };
+
+            // Camera-relative movement, resolved to world.
             var camFwd = _cam.transform.forward; camFwd.y = 0f; camFwd.Normalize();
             var camRight = _cam.transform.right; camRight.y = 0f; camRight.Normalize();
             var move = camRight * input.Move.x + camFwd * input.Move.y;
-            float speed = input.Run ? RunSpeed : WalkSpeed;
-            _ragdoll.DesiredVelocity = move * speed;
+            intent.Move = new Vector2(move.x, move.z);
 
-            if (_swordArm == null) _swordArm = GetComponent<SwordArmController>(); // may be added after Start
-            bool armed = _swordArm != null && _swordArm.isActiveAndEnabled;
-            if (armed)
+            // Mouse travel as a fraction of the screen, so the feel does not depend on resolution.
+            var aimDelta = input.MouseDelta / Mathf.Max(1, Screen.height) * MouseSwingSensitivity;
+            if (SwingRelativeToCamera)
             {
-                // Mouse travel as a fraction of the screen, so the feel does not depend on resolution.
-                var aimDelta = input.MouseDelta / Mathf.Max(1, Screen.height) * MouseSwingSensitivity;
-                if (SwingRelativeToCamera)
-                {
-                    // Lay the mouse movement on the ground as the camera sees it, then read it
-                    // in the character's own right/forward.
-                    var onGround = camRight * aimDelta.x + camFwd * aimDelta.y;
-                    var forward = _ragdoll.FacingDirection; forward.y = 0f; forward.Normalize();
-                    var right = Vector3.Cross(Vector3.up, forward);
-                    aimDelta = new Vector2(Vector3.Dot(onGround, right), Vector3.Dot(onGround, forward));
-                }
-                // The controller accumulates the delta and consumes it in FixedUpdate.
-                _swordArm.Submit(new SwordArmInput
-                {
-                    Attack = input.AttackHeld,
-                    Block = input.BlockHeld,
-                    AimDelta = aimDelta,
-                });
+                // Lay the mouse movement on the ground as the camera sees it; the driver reads it
+                // in the character's own right/forward.
+                var onGround = camRight * aimDelta.x + camFwd * aimDelta.y;
+                intent.SwingDelta = new Vector2(onGround.x, onGround.z);
+                intent.SwingIsWorld = true;
             }
-            bool attacking = armed && input.AttackHeld && !input.BlockHeld;
+            else
+            {
+                intent.SwingDelta = aimDelta;
+                intent.SwingIsWorld = false;
+            }
 
-            // Face the mouse cursor.
+            // The cursor on the ground plane. (No ground under a non-simulating copy: fall back
+            // to where the feet would be.)
             float groundY = _ragdoll.HasGround ? _ragdoll.GroundPoint.y : _ragdoll.Pelvis.position.y - _ragdoll.StandHeight;
             var plane = new Plane(Vector3.up, new Vector3(0f, groundY, 0f));
             var ray = _cam.ScreenPointToRay(input.MouseScreen);
             if (plane.Raycast(ray, out float enter))
             {
                 AimPoint = ray.GetPoint(enter);
-                var toAim = AimPoint - _ragdoll.Pelvis.position;
-                toAim.y = 0f;
-                if (toAim.magnitude > AimDeadZone)
-                {
-                    var wanted = toAim.normalized;
-                    if (attacking)
-                    {
-                        // The mouse is busy swinging: only drift towards the cursor (as yaw, so the
-                        // direction stays on the ground plane even for a half turn).
-                        var current = _ragdoll.FacingDirection;
-                        if (current.x * current.x + current.z * current.z < 1e-4f) current = wanted;
-                        float yaw = Mathf.MoveTowardsAngle(
-                            Mathf.Atan2(current.x, current.z) * Mathf.Rad2Deg,
-                            Mathf.Atan2(wanted.x, wanted.z) * Mathf.Rad2Deg,
-                            AttackTurnRate * Time.deltaTime);
-                        wanted = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
-                    }
-                    _ragdoll.FacingDirection = wanted;
-                }
+                intent.HasAim = true;
+                intent.AimPoint = AimPoint;
             }
-
-            if (input.ToggleLimpPressed) _ragdoll.SetLimp(!_ragdoll.IsLimp);
-            if (input.ShoveDebugPressed)
-            {
-                var dir = Random.insideUnitCircle.normalized;
-                _ragdoll.ApplyImpact(BodyPartId.Chest, new Vector3(dir.x, 0.1f, dir.y) * 4f);
-            }
+            return intent;
         }
+
     }
 }
