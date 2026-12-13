@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/_Phazeless/Scenes/Dungeon.unity
+    guid: 4e59eb823d63a4f449a35cbc1a263d6f
+  - enabled: 1
     path: Assets/_Phazeless/Scenes/Sandbox.unity
     guid: f6d2b224631175547b785aaf53e5f962
   m_configObjects: {}

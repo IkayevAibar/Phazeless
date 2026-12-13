@@ -104,7 +104,8 @@ wait_exit() { # wait_exit <pid> <seconds> <name>
 
 launch() { # launch <log name> <args...>
   local log="$OUT/$1.log"; shift
-  "$EXE" -batchmode -nographics -logFile "$(winpath "$log")" "$@" >/dev/null 2>&1 &
+  # -phazelessSandbox: the built game starts in the Dungeon scene; every round here is the sandbox's.
+  "$EXE" -batchmode -nographics -logFile "$(winpath "$log")" -phazelessSandbox "$@" >/dev/null 2>&1 &
   PIDS+=($!)
   LAST_PID=$!
 }
