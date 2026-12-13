@@ -3,6 +3,8 @@
     "rootNamespace": "Phazeless.Tests",
     "references": [
         "Phazeless.Runtime",
+        "Phazeless.Net",
+        "Unity.Netcode.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

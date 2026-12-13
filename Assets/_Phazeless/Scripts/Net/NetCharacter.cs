@@ -1,0 +1,602 @@
+using System;
+using Phazeless.Character;
+using Phazeless.Combat;
+using Phazeless.Core;
+using Unity.Netcode;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Phazeless.Net
+{
+    public enum NetCharacterKind : byte
+    {
+        /// <summary>Driven by the client that owns it (the host's own included).</summary>
+        Player = 0,
+        /// <summary>The sandbox training dummy: stands there, owned by the host.</summary>
+        Dummy = 1,
+    }
+
+    /// <summary>What every peer needs to build a character's body. Set once by the host, before the spawn.</summary>
+    public struct NetCharacterInfo : INetworkSerializable, IEquatable<NetCharacterInfo>
+    {
+        public NetCharacterKind Kind;
+        /// <summary>Player slot 0..3 (decides the clothes colour); 0 for other kinds.</summary>
+        public byte Slot;
+        /// <summary>Has a sword in the right hand.</summary>
+        public bool Armed;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Kind);
+            serializer.SerializeValue(ref Slot);
+            serializer.SerializeValue(ref Armed);
+        }
+
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed;
+        public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
+        public override int GetHashCode() => ((int)Kind << 16) ^ (Slot << 1) ^ (Armed ? 1 : 0);
+    }
+
+    /// <summary>Health as the host has it, for the clients' copies.</summary>
+    public struct NetHealthState : INetworkSerializable, IEquatable<NetHealthState>
+    {
+        public float Current;
+        public float Max;
+        public bool Dead;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Current);
+            serializer.SerializeValue(ref Max);
+            serializer.SerializeValue(ref Dead);
+        }
+
+        public bool Equals(NetHealthState other) => Current == other.Current && Max == other.Max && Dead == other.Dead;
+        public override bool Equals(object obj) => obj is NetHealthState other && Equals(other);
+        public override int GetHashCode() => Current.GetHashCode() ^ (Max.GetHashCode() << 1) ^ (Dead ? 1 : 0);
+    }
+
+    /// <summary>
+    /// One networked character: a player, the training dummy, later an enemy. The prefab
+    /// (Resources/Net/NetCharacter, made by the editor's NetPrefabGenerator) is only this
+    /// component and a NetworkObject; the body is built from code when the object spawns, as
+    /// a child, in the scene of the session's world.
+    ///
+    ///  - On the host the body is the real thing: ActiveRagdoll, gait, Health, sword, exactly
+    ///    the components an offline character has. The host's own player is driven by
+    ///    PlayerController as offline; another player's body is driven here, once per frame,
+    ///    from the intent packets its owner sends (<see cref="ReceiveIntent"/>).
+    ///  - On a client the body is a puppet (ActiveRagdoll.SetPuppet): nothing simulates, hits
+    ///    nothing, damages nothing. It is posed every frame from the host's snapshots
+    ///    (<see cref="ReadPose"/>, <see cref="ApplyPose"/>) and its Health is a replica of the
+    ///    host's. The client that owns it captures input for it and sends the intent.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup] // s_spawnInfo only holds a value for the length of one call
+    public class NetCharacter : NetworkBehaviour
+    {
+        /// <summary>Path of the generated prefab under a Resources folder.</summary>
+        public const string ResourcePath = "Net/NetCharacter";
+
+        /// <summary>Clothes per player slot; slot 0 (the host) keeps the offline look.</summary>
+        public static readonly Color[] PlayerColors =
+        {
+            new Color(0.35f, 0.28f, 0.22f),
+            new Color(0.20f, 0.33f, 0.58f),
+            new Color(0.22f, 0.47f, 0.26f),
+            new Color(0.72f, 0.56f, 0.16f),
+        };
+        public static readonly Color DummyColor = new Color(0.55f, 0.18f, 0.16f);
+
+        const int IntentBytes = 29;
+
+        NetworkVariable<NetCharacterInfo> _info = new NetworkVariable<NetCharacterInfo>();
+        readonly NetworkVariable<NetHealthState> _health = new NetworkVariable<NetHealthState>();
+
+        // Set by Spawn around NetworkObject.InstantiateAndSpawn, which gives no other chance to
+        // configure the instance before its spawn message is written; picked up in Awake.
+        static NetCharacterInfo? s_spawnInfo;
+
+        public NetSession Session { get; private set; }
+        public NetCharacterInfo Info => _info.Value;
+        /// <summary>Root of the body (child of this object); null until spawned.</summary>
+        public GameObject Body { get; private set; }
+        public ActiveRagdoll Ragdoll { get; private set; }
+        public Health Health { get; private set; }
+        public SwordArmController SwordArm { get; private set; }
+        public CharacterIntentDriver Driver { get; private set; }
+        public PlayerController Controller { get; private set; }
+        public ScriptedIntentBot Bot { get; private set; }
+
+        /// <summary>True on the peer whose player this is.</summary>
+        public bool IsLocalCharacter => IsSpawned && IsOwner && Info.Kind == NetCharacterKind.Player;
+        /// <summary>Client: a snapshot has been shown (the body is hidden until then).</summary>
+        public bool HasPose { get; private set; }
+
+        // Statistics, for logs and tests.
+        public int PosesReceived { get; private set; }
+        public int PosesDropped { get; private set; }
+        /// <summary>Client: frames in which no snapshot newer than the shown time had arrived.</summary>
+        public int StarvedFrames { get; private set; }
+        public int IntentsSent { get; private set; }
+        public int IntentsReceived { get; private set; }
+        public int IntentsDropped { get; private set; }
+        /// <summary>Owning client: all the swing movement sent so far, in aim units.</summary>
+        public Vector2 SwingSent => new Vector2((float)_sentSwingX, (float)_sentSwingY);
+        /// <summary>Host: all the swing movement taken from the owner's packets so far, in aim units.</summary>
+        public Vector2 SwingReceived { get; private set; }
+        /// <summary>Host: true while intent packets of the owner keep arriving.</summary>
+        public bool IntentLive => _intentAny && Time.timeAsDouble - _lastIntentTime <= NetProtocol.IntentTimeout;
+        /// <summary>Host: the held part of the last intent received from the owner.</summary>
+        public CharacterIntent LastReceivedIntent => _held;
+
+        Rigidbody[] _bodies; // bones in BodyPartId order, then the sword
+        Renderer[] _renderers;
+
+        // Client: snapshots of this character.
+        PoseTimeline _timeline;
+        Vector3[] _posePositions;
+        Quaternion[] _poseRotations;
+
+        // Owning client: what has been sent so far.
+        double _nextIntentSend;
+        ushort _sendSeq;
+        double _sentSwingX, _sentSwingY;
+        byte _sentLimpCount, _sentShoveCount;
+
+        // Host: what has been received from the owner.
+        bool _intentAny;
+        ushort _lastSeq;
+        double _lastIntentTime = double.NegativeInfinity;
+        int _lastSwingX, _lastSwingY;
+        byte _lastLimpCount, _lastShoveCount;
+        CharacterIntent _held;
+        Vector2 _pendingSwing;
+        bool _pendingToggleLimp, _pendingShove;
+
+        void Awake()
+        {
+            // A new variable that starts with the value: writing to one before the spawn is a warning in Netcode.
+            if (s_spawnInfo.HasValue) _info = new NetworkVariable<NetCharacterInfo>(s_spawnInfo.Value);
+        }
+
+        /// <summary>
+        /// Host: instantiate the prefab and spawn it for everyone. The body exists when this
+        /// returns (OnNetworkSpawn runs inside).
+        /// </summary>
+        internal static NetCharacter Spawn(NetworkManager manager, GameObject prefab, NetCharacterInfo info,
+            ulong ownerClientId, bool isPlayerObject, Vector3 position, Quaternion rotation)
+        {
+            s_spawnInfo = info;
+            try
+            {
+                var networkObject = NetworkObject.InstantiateAndSpawn(prefab, manager, ownerClientId,
+                    destroyWithScene: false, isPlayerObject: isPlayerObject, forceOverride: false, position: position, rotation: rotation);
+                return networkObject != null ? networkObject.GetComponent<NetCharacter>() : null;
+            }
+            finally
+            {
+                s_spawnInfo = null;
+            }
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            Session = NetSession.Find(NetworkManager);
+            if (Session == null)
+            {
+                Debug.LogError("[PhazelessNet] A NetCharacter spawned under a NetworkManager that has no NetSession.", this);
+                return;
+            }
+            // First: a client that sees its first character is online (the offline characters go).
+            Session.OnCharacterSpawning(this);
+
+            var world = Session.World;
+            if (world.Scene.IsValid() && gameObject.scene != world.Scene)
+                SceneManager.MoveGameObjectToScene(gameObject, world.Scene);
+
+            var info = _info.Value;
+            name = info.Kind == NetCharacterKind.Player ? $"Net Player {info.Slot} (client {OwnerClientId})" : $"Net {info.Kind}";
+            BuildBody(info);
+            Session.OnCharacterSpawned(this);
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            _health.OnValueChanged -= OnHealthChanged;
+            if (Health != null) Health.Damaged -= OnHostDamaged;
+            if (Session != null) Session.OnCharacterDespawned(this);
+        }
+
+        void BuildBody(NetCharacterInfo info)
+        {
+            // Inactive while the ragdoll is added, so that its colour is set before its Awake builds the bones.
+            Body = new GameObject("Body");
+            Body.SetActive(false);
+            Body.transform.SetParent(transform, false);
+            Ragdoll = Body.AddComponent<ActiveRagdoll>();
+            Ragdoll.ClothesColor = info.Kind == NetCharacterKind.Player
+                ? PlayerColors[Mathf.Clamp(info.Slot, 0, PlayerColors.Length - 1)]
+                : DummyColor;
+            Body.SetActive(true);
+
+            bool localPlayer = info.Kind == NetCharacterKind.Player && IsOwner;
+            if (IsServer)
+            {
+                // The real thing, with the components an offline character has, in the same order.
+                Body.AddComponent<ProceduralGait>();
+                Health = Body.AddComponent<Health>();
+                if (info.Armed)
+                {
+                    SwordArm = Body.AddComponent<SwordArmController>();
+                    SwordArm.EnsureInitialized(); // builds the sword now
+                }
+                if (info.Kind == NetCharacterKind.Player) Driver = Body.AddComponent<CharacterIntentDriver>();
+                Health.Damaged += OnHostDamaged;
+                PushHealth();
+            }
+            else
+            {
+                Health = Body.AddComponent<Health>();
+                if (info.Armed)
+                {
+                    // Only for the sword it builds; a puppet's arm is not driven.
+                    SwordArm = Body.AddComponent<SwordArmController>();
+                    SwordArm.EnsureInitialized();
+                    SwordArm.enabled = false;
+                    if (SwordArm.Sword != null) SwordArm.Sword.AppliesDamage = false;
+                }
+                Ragdoll.SetPuppet(true);
+                OnHealthChanged(default, _health.Value);
+                _health.OnValueChanged += OnHealthChanged;
+            }
+
+            var sword = SwordArm != null ? SwordArm.Sword : null;
+            int bones = Ragdoll.Parts.Length;
+            _bodies = new Rigidbody[bones + (sword != null ? 1 : 0)];
+            for (int i = 0; i < bones; i++) _bodies[i] = Ragdoll.Parts[i].Body;
+            if (sword != null) _bodies[bones] = sword.Body;
+
+            if (!IsServer)
+            {
+                _timeline = new PoseTimeline(_bodies.Length);
+                _posePositions = new Vector3[_bodies.Length];
+                _poseRotations = new Quaternion[_bodies.Length];
+                // Not shown in the build pose at the spawn point: hidden until the first snapshot.
+                _renderers = Body.GetComponentsInChildren<Renderer>();
+                SetVisible(false);
+            }
+
+            if (localPlayer) AttachLocalControl();
+        }
+
+        /// <summary>Input for the character this peer owns: the devices, or the session's bot script.</summary>
+        void AttachLocalControl()
+        {
+            // The host applies its own player's intent directly, as offline; a client only captures.
+            bool applyLocally = IsServer;
+            if (Session.LocalBot.HasValue)
+            {
+                Bot = Body.AddComponent<ScriptedIntentBot>();
+                Bot.Script = Session.LocalBot.Value;
+                Bot.ApplyLocally = applyLocally;
+            }
+            else
+            {
+                Controller = Body.AddComponent<PlayerController>(); // brings a CharacterIntentDriver if there is none
+                Controller.ApplyLocally = applyLocally;
+            }
+            if (Driver == null) Driver = Body.GetComponent<CharacterIntentDriver>();
+            if (Session.World.Camera != null) Session.World.Camera.Target = Ragdoll.Pelvis.transform;
+        }
+
+        void SetVisible(bool visible)
+        {
+            if (_renderers == null) return;
+            foreach (var r in _renderers)
+                if (r != null) r.enabled = visible;
+        }
+
+        void Update()
+        {
+            if (!IsSpawned || Session == null || Body == null) return;
+            if (IsServer)
+            {
+                PushHealth();
+                if (Info.Kind == NetCharacterKind.Player && !IsOwner) ApplyRemoteIntent();
+            }
+            else if (IsLocalCharacter)
+            {
+                SendIntentIfDue();
+            }
+        }
+
+        // ------------------------------------------------------------------ health
+
+        void PushHealth()
+        {
+            if (Health == null) return;
+            var state = new NetHealthState { Current = Health.Current, Max = Health.MaxHealth, Dead = Health.IsDead };
+            if (!state.Equals(_health.Value)) _health.Value = state;
+        }
+
+        void OnHostDamaged(HitInfo hit, float finalDamage)
+        {
+            if (!IsSpawned) return;
+            PushHealth();
+            DamagedRpc((byte)hit.Part, hit.Point, finalDamage);
+        }
+
+        /// <summary>Host -> clients: a hit landed (for floating damage numbers; the health itself is a NetworkVariable).</summary>
+        [Rpc(SendTo.NotServer)]
+        void DamagedRpc(byte part, Vector3 point, float finalDamage)
+        {
+            if (Health == null) return;
+            var hit = new HitInfo { Part = (BodyPartId)part, Point = point, Damage = finalDamage };
+            Health.NotifyReplicaDamaged(in hit, finalDamage);
+        }
+
+        void OnHealthChanged(NetHealthState previous, NetHealthState current)
+        {
+            if (Health == null || IsServer) return;
+            // Before the host's first value arrives the variable is all zero: show a full bar instead.
+            if (current.Max <= 0f) Health.SetReplicaState(Health.MaxHealth, Health.MaxHealth, false);
+            else Health.SetReplicaState(current.Current, current.Max, current.Dead);
+        }
+
+        // ------------------------------------------------------------------ pose: host -> clients
+
+        /// <summary>Host: write this character's phz.pose message. False if a body is gone.</summary>
+        internal bool WritePose(FastBufferWriter writer, uint stamp)
+        {
+            if (_bodies == null || Ragdoll == null) return false;
+            foreach (var b in _bodies)
+                if (b == null) return false;
+
+            bool hasSword = _bodies.Length > Ragdoll.Parts.Length;
+            byte flags = 0;
+            if (Ragdoll.IsLimp) flags |= NetProtocol.PoseLimp;
+            if (Ragdoll.IsGrounded) flags |= NetProtocol.PoseGrounded;
+            if (Ragdoll.HasGround) flags |= NetProtocol.PoseHasGround;
+            if (hasSword) flags |= NetProtocol.PoseHasSword;
+
+            BytePacker.WriteValuePacked(writer, NetworkObjectId);
+            writer.WriteValueSafe(stamp);
+            writer.WriteValueSafe(flags);
+            writer.WriteValueSafe((byte)Mathf.RoundToInt(Mathf.Clamp01(Ragdoll.Strength) * 255f));
+            writer.WriteValueSafe(Ragdoll.HasGround ? Ragdoll.GroundPoint.y : 0f);
+
+            // Rigidbody poses: the state of the simulation at Time.fixedTime (Transforms are interpolated).
+            var pelvis = _bodies[0].position;
+            writer.WriteValueSafe(pelvis);
+            writer.WriteValueSafe(NetProtocol.PackRotation(_bodies[0].rotation));
+            for (int i = 1; i < _bodies.Length; i++)
+            {
+                var offset = _bodies[i].position - pelvis;
+                writer.WriteValueSafe(NetProtocol.PackOffset(offset.x));
+                writer.WriteValueSafe(NetProtocol.PackOffset(offset.y));
+                writer.WriteValueSafe(NetProtocol.PackOffset(offset.z));
+                writer.WriteValueSafe(NetProtocol.PackRotation(_bodies[i].rotation));
+            }
+            return true;
+        }
+
+        /// <summary>Client: the rest of a phz.pose message for this character (after the id and the time stamp).</summary>
+        internal void ReadPose(FastBufferReader reader, double hostTime)
+        {
+            if (_timeline == null) return;
+            reader.ReadValueSafe(out byte flags);
+            reader.ReadValueSafe(out byte strength);
+            reader.ReadValueSafe(out float groundHeight);
+            int bodies = Ragdoll.Parts.Length + ((flags & NetProtocol.PoseHasSword) != 0 ? 1 : 0);
+            if (bodies != _bodies.Length || reader.Length - reader.Position < 16 + (bodies - 1) * 10)
+            {
+                PosesDropped++;
+                return;
+            }
+            reader.ReadValueSafe(out Vector3 pelvis);
+            reader.ReadValueSafe(out uint pelvisRotation);
+            int slot = NetProtocol.IsFinite(pelvis) ? _timeline.Begin(hostTime) : -1;
+            if (slot < 0)
+            {
+                PosesDropped++; // arrived after a newer one (or is broken): the newer one stands
+                return;
+            }
+            PosesReceived++;
+            var positions = _timeline.Positions(slot);
+            var rotations = _timeline.Rotations(slot);
+            positions[0] = pelvis;
+            rotations[0] = NetProtocol.UnpackRotation(pelvisRotation);
+            for (int i = 1; i < bodies; i++)
+            {
+                reader.ReadValueSafe(out short x);
+                reader.ReadValueSafe(out short y);
+                reader.ReadValueSafe(out short z);
+                reader.ReadValueSafe(out uint rotation);
+                positions[i] = pelvis + new Vector3(NetProtocol.UnpackOffset(x), NetProtocol.UnpackOffset(y), NetProtocol.UnpackOffset(z));
+                rotations[i] = NetProtocol.UnpackRotation(rotation);
+            }
+            _timeline.SetState(slot, new PoseState
+            {
+                Flags = flags,
+                Strength = strength / 255f,
+                GroundHeight = NetProtocol.IsFinite(groundHeight) ? groundHeight : 0f,
+            });
+        }
+
+        /// <summary>Client: put the puppet in the pose the host's body had at <paramref name="hostTime"/>.</summary>
+        internal void ApplyPose(double hostTime)
+        {
+            if (_timeline == null || Ragdoll == null) return;
+            var result = _timeline.Sample(hostTime, _posePositions, _poseRotations, out var state);
+            if (result == PoseSampleResult.None) return;
+            if (result == PoseSampleResult.Starved) StarvedFrames++;
+
+            for (int i = 0; i < _bodies.Length; i++)
+                if (_bodies[i] != null) RigidbodyPuppet.Pose(_bodies[i], _posePositions[i], _poseRotations[i]);
+            Ragdoll.SetPuppetState(state.Strength,
+                (state.Flags & NetProtocol.PoseLimp) != 0,
+                (state.Flags & NetProtocol.PoseGrounded) != 0,
+                (state.Flags & NetProtocol.PoseHasGround) != 0,
+                state.GroundHeight);
+
+            if (!HasPose)
+            {
+                HasPose = true;
+                SetVisible(true);
+            }
+        }
+
+        /// <summary>
+        /// Client: where the pelvis was at <paramref name="hostTime"/> according to the snapshots
+        /// kept; false if that time is not between two of them. For logs and tests.
+        /// </summary>
+        public bool TrySamplePelvis(double hostTime, out Vector3 position)
+        {
+            position = default;
+            if (_timeline == null) return false;
+            // The scratch arrays are free between two ApplyPose calls.
+            if (_timeline.Sample(hostTime, _posePositions, _poseRotations, out _) != PoseSampleResult.Interpolated) return false;
+            position = _posePositions[0];
+            return true;
+        }
+
+        // ------------------------------------------------------------------ intent: owning client -> host
+
+        void SendIntentIfDue()
+        {
+            // Every IntentSendInterval of game time on average: every frame at 60 fps, every second or
+            // third frame above that, every frame (so less often) below.
+            double now = Time.timeAsDouble;
+            if (now + 0.002 < _nextIntentSend) return;
+            _nextIntentSend = Math.Max(_nextIntentSend + NetProtocol.IntentSendInterval, now - NetProtocol.IntentSendInterval);
+
+            CharacterIntent intent;
+            if (Bot != null) intent = Bot.ConsumeIntent();
+            else if (Controller != null) intent = Controller.ConsumeIntent();
+            else return;
+
+            // Movement of the sword aim and the one-shot commands go out as running totals: whatever
+            // packets are lost, the next one that arrives carries everything up to then.
+            _sentSwingX += intent.SwingDelta.x;
+            _sentSwingY += intent.SwingDelta.y;
+            if (intent.ToggleLimp) _sentLimpCount++;
+            if (intent.Shove) _sentShoveCount++;
+            _sendSeq++;
+
+            byte flags = 0;
+            if (intent.Run) flags |= NetProtocol.IntentRun;
+            if (intent.HasAim) flags |= NetProtocol.IntentHasAim;
+            if (intent.Attack) flags |= NetProtocol.IntentAttack;
+            if (intent.Block) flags |= NetProtocol.IntentBlock;
+            if (intent.SwingIsWorld) flags |= NetProtocol.IntentSwingIsWorld;
+            var move = Vector2.ClampMagnitude(intent.Move, 1f);
+
+            using (var writer = new FastBufferWriter(IntentBytes, Unity.Collections.Allocator.Temp))
+            {
+                writer.WriteValueSafe(_sendSeq);
+                writer.WriteValueSafe(flags);
+                writer.WriteValueSafe((short)Mathf.RoundToInt(move.x * short.MaxValue));
+                writer.WriteValueSafe((short)Mathf.RoundToInt(move.y * short.MaxValue));
+                writer.WriteValueSafe(intent.HasAim ? intent.AimPoint : Vector3.zero);
+                writer.WriteValueSafe(SwingUnits(_sentSwingX));
+                writer.WriteValueSafe(SwingUnits(_sentSwingY));
+                writer.WriteValueSafe(_sentLimpCount);
+                writer.WriteValueSafe(_sentShoveCount);
+                if (Session.SendIntent(writer)) IntentsSent++;
+            }
+        }
+
+        static int SwingUnits(double aimUnits) => unchecked((int)(long)Math.Round(aimUnits * NetProtocol.SwingUnitsPerAim));
+
+        /// <summary>
+        /// Host: a phz.intent packet from the client that owns this character (the session has
+        /// checked who sent it). Nothing in it is trusted: numbers must be finite and in range,
+        /// and an older packet than the last one is dropped.
+        /// </summary>
+        internal void ReceiveIntent(FastBufferReader reader)
+        {
+            if (reader.Length - reader.Position < IntentBytes)
+            {
+                IntentsDropped++;
+                return;
+            }
+            reader.ReadValueSafe(out ushort seq);
+            reader.ReadValueSafe(out byte flags);
+            reader.ReadValueSafe(out short moveX);
+            reader.ReadValueSafe(out short moveZ);
+            reader.ReadValueSafe(out Vector3 aim);
+            reader.ReadValueSafe(out int swingX);
+            reader.ReadValueSafe(out int swingY);
+            reader.ReadValueSafe(out byte limpCount);
+            reader.ReadValueSafe(out byte shoveCount);
+
+            if (_intentAny && unchecked((short)(seq - _lastSeq)) <= 0)
+            {
+                IntentsDropped++; // older than, or the same as, one already taken
+                return;
+            }
+            double now = Time.timeAsDouble;
+            // After a silence the swing made in the meantime is not replayed as one lump.
+            bool resumed = _intentAny && now - _lastIntentTime > NetProtocol.IntentTimeout;
+            _intentAny = true;
+            _lastSeq = seq;
+            _lastIntentTime = now;
+            IntentsReceived++;
+
+            // Both ends start counting at zero when the character spawns, so the first packet
+            // that arrives already carries whatever earlier lost ones had.
+            if (!resumed)
+            {
+                var swing = new Vector2(unchecked(swingX - _lastSwingX), unchecked(swingY - _lastSwingY)) / NetProtocol.SwingUnitsPerAim;
+                swing = Vector2.ClampMagnitude(swing, NetProtocol.MaxSwingPerPacket);
+                _pendingSwing += swing;
+                SwingReceived += swing;
+            }
+            _lastSwingX = swingX;
+            _lastSwingY = swingY;
+            // Two presses of the toggle cancel out; any number of shoves is one shove.
+            if ((unchecked((byte)(limpCount - _lastLimpCount)) & 1) != 0) _pendingToggleLimp = !_pendingToggleLimp;
+            if (shoveCount != _lastShoveCount) _pendingShove = true;
+            _lastLimpCount = limpCount;
+            _lastShoveCount = shoveCount;
+
+            bool hasAim = (flags & NetProtocol.IntentHasAim) != 0 && NetProtocol.IsFinite(aim) &&
+                          Mathf.Abs(aim.x) <= NetProtocol.MaxAimCoordinate &&
+                          Mathf.Abs(aim.y) <= NetProtocol.MaxAimCoordinate &&
+                          Mathf.Abs(aim.z) <= NetProtocol.MaxAimCoordinate;
+            _held = new CharacterIntent
+            {
+                Move = Vector2.ClampMagnitude(new Vector2(moveX, moveZ) / short.MaxValue, 1f),
+                Run = (flags & NetProtocol.IntentRun) != 0,
+                HasAim = hasAim,
+                AimPoint = hasAim ? aim : Vector3.zero,
+                Attack = (flags & NetProtocol.IntentAttack) != 0,
+                Block = (flags & NetProtocol.IntentBlock) != 0,
+                SwingIsWorld = (flags & NetProtocol.IntentSwingIsWorld) != 0,
+            };
+        }
+
+        /// <summary>
+        /// Host, once per frame, for a body owned by another peer: apply the latest intent with
+        /// whatever swing and one-shot commands arrived since the last frame. Without a packet
+        /// for IntentTimeout the body stops walking and lets go of attack and block.
+        /// </summary>
+        void ApplyRemoteIntent()
+        {
+            if (Driver == null) return;
+            var intent = new CharacterIntent();
+            if (IntentLive)
+            {
+                intent = _held;
+                intent.SwingDelta = _pendingSwing;
+                intent.ToggleLimp = _pendingToggleLimp;
+                intent.Shove = _pendingShove;
+            }
+            _pendingSwing = Vector2.zero;
+            _pendingToggleLimp = false;
+            _pendingShove = false;
+            Driver.Apply(in intent, Time.deltaTime);
+        }
+    }
+}

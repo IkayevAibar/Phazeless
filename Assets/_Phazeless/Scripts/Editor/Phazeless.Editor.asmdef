@@ -2,7 +2,9 @@
     "name": "Phazeless.Editor",
     "rootNamespace": "Phazeless.EditorTools",
     "references": [
-        "Phazeless.Runtime"
+        "Phazeless.Runtime",
+        "Phazeless.Net",
+        "Unity.Netcode.Runtime"
     ],
     "includePlatforms": [
         "Editor"

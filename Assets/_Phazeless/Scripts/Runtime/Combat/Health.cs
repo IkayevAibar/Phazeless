@@ -49,6 +49,13 @@ namespace Phazeless.Combat
         }
         public bool IsDead { get; private set; }
 
+        /// <summary>
+        /// True for a copy that only shows the health of a character decided elsewhere (a network
+        /// client's view of a character the host simulates): hits and Revive are ignored, and
+        /// Current, MaxHealth and IsDead are whatever <see cref="SetReplicaState"/> was last given.
+        /// </summary>
+        public bool IsReplica { get; private set; }
+
         /// <summary>Raised for every accepted hit: (hit, final damage).</summary>
         public event System.Action<HitInfo, float> Damaged;
         public event System.Action Died;
@@ -83,7 +90,7 @@ namespace Phazeless.Combat
 
         void Update()
         {
-            if (_reviveTimer < 0f) return;
+            if (_reviveTimer < 0f || IsReplica) return;
             _reviveTimer -= Time.deltaTime;
             if (_reviveTimer <= 0f)
             {
@@ -95,7 +102,7 @@ namespace Phazeless.Combat
         /// <summary>Apply a hit. Returns the final damage (after multipliers), 0 if dead or ignored.</summary>
         public float ApplyHit(in HitInfo hit)
         {
-            if (IsDead || !isActiveAndEnabled) return 0f;
+            if (IsDead || IsReplica || !isActiveAndEnabled) return 0f;
 
             float final = hit.Damage * PartMultiplier(hit.Part) * BodyPartMultiplier(hit.Part);
             if (!(final > 0f)) return 0f; // also rejects NaN
@@ -116,6 +123,7 @@ namespace Phazeless.Combat
         /// <summary>Full health, strength comes back, raises Revived.</summary>
         public void Revive()
         {
+            if (IsReplica) return; // decided elsewhere, see SetReplicaState
             _reviveTimer = -1f;
             _currentSet = false; // full health: follows MaxHealth again until the next hit
             IsDead = false;
@@ -125,6 +133,33 @@ namespace Phazeless.Combat
                 _ragdoll.SetLimp(false); // also cancels a knockdown that was still running
             }
             Revived?.Invoke();
+        }
+
+        /// <summary>
+        /// Make this a replica (see <see cref="IsReplica"/>) and show the given state. Raises Died
+        /// and Revived when <paramref name="dead"/> changes, and holds the body limp while dead,
+        /// like the real thing; it never reacts to damage (no stagger, no knockdown, no timer).
+        /// </summary>
+        public void SetReplicaState(float current, float maxHealth, bool dead)
+        {
+            IsReplica = true;
+            _reviveTimer = -1f;
+            MaxHealth = maxHealth;
+            Current = Mathf.Max(0f, current);
+            if (dead == IsDead) return;
+            IsDead = dead;
+            if (_ragdoll != null && isActiveAndEnabled) _ragdoll.Incapacitated = dead;
+            if (dead) Died?.Invoke();
+            else Revived?.Invoke();
+        }
+
+        /// <summary>
+        /// Raise <see cref="Damaged"/> on a replica for a hit that was applied to the real
+        /// character (floating damage numbers and the like). Does not change any value.
+        /// </summary>
+        public void NotifyReplicaDamaged(in HitInfo hit, float finalDamage)
+        {
+            if (IsReplica) Damaged?.Invoke(hit, finalDamage);
         }
 
         /// <summary>
