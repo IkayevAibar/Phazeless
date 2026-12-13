@@ -25,6 +25,16 @@ namespace Phazeless.EditorTools
 
         public static bool BuildWindowsDev()
         {
+            // Every material is copied from this asset at runtime. Without it the player has no
+            // Standard shader and the whole world renders magenta, while the editor looks fine.
+            if (!LitMaterialGenerator.IsPresent())
+            {
+                Debug.LogError($"[Phazeless] Player build refused: {LitMaterialGenerator.MaterialPath} is missing or does not use the " +
+                               $"{LitMaterialGenerator.ShaderName} shader, so the build would render everything magenta. " +
+                               "Run Phazeless > Generate Lit Material (or -executeMethod Phazeless.EditorTools.LitMaterialGenerator.GenerateFromCommandLine).");
+                return false;
+            }
+
             var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
             var options = new BuildPlayerOptions
             {

@@ -176,7 +176,9 @@ echo "      client A's character is net=$A_NET, the dummy is net=$DUMMY_NET"
 # --- the client's intent moves its host-simulated body
 moved=$(travel "$HOST" "net=$A_NET")
 if less_than 3 "$moved"; then pass "host: client A's body walked $moved m on the host (bot: 3 s towards -x)"; else fail "host: client A's body only moved $moved m on the host"; fi
-intents=$(facts "$HOST" "char net=$A_NET " | tail -1 | value x intents)
+# The last line that counts intents: the host's very last tick, logged while it is closing the
+# session, no longer speaks as the host and has no such count.
+intents=$(facts "$HOST" "char net=$A_NET .* intents=" | tail -1 | value x intents)
 if less_than 500 "${intents:-0}"; then pass "host: received $intents intent packets from client A"; else fail "host: only ${intents:-0} intent packets from client A"; fi
 check "host: no intent was refused" has "$HOST" "refusedIntents=0"
 

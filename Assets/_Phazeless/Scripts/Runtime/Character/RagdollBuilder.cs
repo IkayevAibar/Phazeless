@@ -1,3 +1,4 @@
+using Phazeless.Core;
 using UnityEngine;
 
 namespace Phazeless.Character
@@ -166,16 +167,10 @@ namespace Phazeless.Character
             return j;
         }
 
-        static Material MakeMaterial(Color color)
-        {
-            // Copy the default material of a primitive so it works in Built-in RP and URP alike.
-            var temp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            var mat = new Material(temp.GetComponent<Renderer>().sharedMaterial) { color = color };
-            // Destroy is deferred to the end of the frame: deactivate the cube first so its collider
-            // (a 1 m box at the world origin) is gone before any physics step or ground probe sees it.
-            temp.SetActive(false);
-            if (Application.isPlaying) Object.Destroy(temp); else Object.DestroyImmediate(temp);
-            return mat;
-        }
+        // A copy of the project's lit material asset, so it is in a player build. No temporary
+        // primitive any more: one used to be made here just to borrow its material, and its 1 m
+        // collider at the world origin, alive until the end of the frame, launched the player.
+        // Works in Edit mode too.
+        static Material MakeMaterial(Color color) => RuntimeMaterials.Create(color);
     }
 }
