@@ -19,7 +19,7 @@ namespace Phazeless.Tests
     /// The tests run on game time, frame by frame (the brain decides once per frame), and
     /// assert within time windows: with an AI and physics no two runs are the same to the frame.
     /// </summary>
-    public class SkeletonPlayModeTests
+    public partial class SkeletonPlayModeTests
     {
         const float Dt = 1f / 60f;
 

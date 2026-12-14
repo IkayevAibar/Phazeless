@@ -100,6 +100,16 @@ namespace Phazeless.Combat
         [Tooltip("When true the blade deals damage only in the Attack state (attack button held), once the " +
                  "blend into the attack pose has finished.")]
         public bool DamageOnlyWhileAttacking = true;
+        [Tooltip("Attack gate: below this ragdoll Strength an attack is not possible. Attack held falls back to Guard " +
+                 "(the blade harmless), and once Strength is back the attack begins afresh, with the usual harmless blend " +
+                 "into the attack pose. A hit staggers (Health), so a hit breaks off an attack for a moment. " +
+                 "0 (or anything at or below MinStrength) turns the gate off.")]
+        [Range(0f, 1f)] public float AttackMinStrength = 0.8f;
+
+        [Header("Rebound")]
+        [Tooltip("While the sword rebounds (Sword.ReboundTimeLeft, after a blow on another sword) the arm's and wrist's " +
+                 "drives are multiplied by this. 1: the arm is not weakened (the blade is still harmless).")]
+        [Range(0f, 1f)] public float ReboundDriveFactor = 0.25f;
 
         [Header("Input")]
         [Tooltip("Seconds without a Submit after which Attack and Block count as released (0 = never). " +
@@ -109,6 +119,12 @@ namespace Phazeless.Combat
 
         public SwordArmState State { get; private set; } = SwordArmState.Disabled;
         public Sword Sword { get; private set; }
+
+        /// <summary>
+        /// True while Attack is held but not allowed: Strength is below <see cref="AttackMinStrength"/>
+        /// (the arm is in Guard, or Block if that is held).
+        /// </summary>
+        public bool AttackGated { get; private set; }
 
         /// <summary>The aim in use right now (follows <see cref="AimTarget"/> at MaxAimSpeed).</summary>
         public Vector2 Aim { get; private set; }
@@ -160,6 +176,7 @@ namespace Phazeless.Combat
         // True from leaving Disabled until the arm hangs at the side again (see Rehang in FixedUpdate).
         bool _rehanging = true;
         float _rehangTime;
+        bool _wasRebounding;
 
         Vector3 HangingHand => new Vector3(0f, -(_upperLength + _foreLength) * 0.97f, 0.03f);
 
@@ -260,25 +277,44 @@ namespace Phazeless.Combat
                 _pendingAimDelta = Vector2.zero;
             }
 
+            // Rebound (a blow that landed on another sword): the arm goes weak and the blade is
+            // harmless while it lasts (Sword also refuses to hurt). When it is over the blade does
+            // not come live at once: the arm, pushed off its pose, would whip back into it at
+            // cutting speed. In Attack it first goes through the usual harmless blend again (to
+            // the pose it is in now, so nothing visibly jumps).
+            bool rebounding = Sword.IsRebounding;
+            float drive = rebounding ? Mathf.Clamp01(ReboundDriveFactor) : 1f;
+            if (_wasRebounding && !rebounding && State == SwordArmState.Attack)
+            {
+                _fromHand = _hand;
+                _fromBlade = _blade;
+                _blend = 0f;
+            }
+            _wasRebounding = rebounding;
+
             // Stronger drives on the arm that carries the sword. (The reaction of a swing is taken by
             // the ragdoll's own facing hold, ActiveRagdoll.TurnFrequency; there is no separate brace.)
-            _upper.BaseSpring = ShoulderSpring; _upper.BaseDamper = ShoulderDamper;
-            _fore.BaseSpring = ElbowSpring; _fore.BaseDamper = ElbowDamper;
+            _upper.BaseSpring = ShoulderSpring * drive; _upper.BaseDamper = ShoulderDamper * drive;
+            _fore.BaseSpring = ElbowSpring * drive; _fore.BaseDamper = ElbowDamper * drive;
             // The wrist is not one of the ragdoll's bones, so it follows Strength here (same curve as BodyPart).
-            Sword.SetWristDrive(WristSpring * strength, Mathf.Lerp(WristDamper * 0.08f, WristDamper, strength));
+            Sword.SetWristDrive(WristSpring * strength * drive, Mathf.Lerp(WristDamper * 0.08f, WristDamper, strength) * drive);
 
             bool active = !_ragdoll.IsLimp && strength > MinStrength;
             if (_gait != null) _gait.RightArmOverridden = active;
 
+            // Attack gate: too shaken to attack (a hit staggered it, or it is still getting up).
+            // Attack held then means Guard; the attack begins afresh once Strength is back.
+            AttackGated = active && _attack && !_block && strength < AttackMinStrength;
             var next = !active ? SwordArmState.Disabled
                 : _block ? SwordArmState.Block
-                : _attack ? SwordArmState.Attack
+                : _attack && !AttackGated ? SwordArmState.Attack
                 : SwordArmState.Guard;
             if (next != State) Enter(next, aimTargetSet);
             // Only a deliberate attack hurts: moving between poses (to guard, to block, getting up,
             // and from guard into the attack's start pose) swings the blade fast enough to count as
             // a hit otherwise. So in Attack the blade is harmless until that entry blend is done.
-            Sword.CanDamage = active && (!DamageOnlyWhileAttacking || (State == SwordArmState.Attack && _blend >= 1f));
+            Sword.CanDamage = active && !rebounding && strength >= AttackMinStrength
+                && (!DamageOnlyWhileAttacking || (State == SwordArmState.Attack && _blend >= 1f));
 
             if (!active)
             {
