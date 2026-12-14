@@ -17,6 +17,10 @@ namespace Phazeless.Combat
     /// from before the physics step, because by the time Unity calls OnCollision* the solver has
     /// already slowed the blade and pushed the bone. The push itself is the collision; nothing
     /// here adds force.
+    ///
+    /// Rebound: a live blade that strikes another character's sword at the speed of a blow is
+    /// stopped by a weapon, not a body: it deals nothing for ReboundMinSeconds..ReboundMaxSeconds
+    /// (more for a faster blow) and SwordArmController holds the arm weak meanwhile.
     /// </summary>
     [DisallowMultipleComponent]
     public class Sword : MonoBehaviour
@@ -40,6 +44,14 @@ namespace Phazeless.Combat
         [Tooltip("Off: contacts never call Health.ApplyHit (co-op: only the host turns contacts into damage).")]
         public bool AppliesDamage = true;
 
+        [Header("Rebound")]
+        [Tooltip("Seconds the blade stays harmless, and the wielder's sword arm weak, after a live blow lands on another " +
+                 "character's sword instead of a body, for a blow right at MinHitSpeed.")]
+        public float ReboundMinSeconds = 0.2f;
+        [Tooltip("Same, for a blow at FullDamageSpeed and above. 0 turns the rebound off: " +
+                 "a blow on a sword then costs the attacker nothing, as before the rebound existed.")]
+        public float ReboundMaxSeconds = 0.5f;
+
         [Header("Built by SwordBuilder")]
         public Rigidbody Body;
         [Tooltip("Only contacts on this collider can deal damage (not the crossguard).")]
@@ -55,6 +67,17 @@ namespace Phazeless.Combat
         /// False until something turns it on (a sword without a running controller is harmless).
         /// </summary>
         public bool CanDamage { get; set; }
+
+        /// <summary>
+        /// Seconds of rebound left: while above 0 this blade deals no damage, whatever CanDamage
+        /// says, and SwordArmController holds the arm weak. Set by a live blow on another
+        /// character's sword (see the Rebound header); counts down every physics step.
+        /// </summary>
+        public float ReboundTimeLeft { get; private set; }
+        public bool IsRebounding => ReboundTimeLeft > 0f;
+
+        /// <summary>Raised when a blow on a sword starts a rebound: (the other sword, relative speed in m/s, seconds).</summary>
+        public event System.Action<Sword, float, float> Rebounded;
 
         /// <summary>Raised after Health accepted a hit: (hit, target, final damage after multipliers).</summary>
         public event System.Action<HitInfo, Health, float> Hit;
@@ -103,7 +126,18 @@ namespace Phazeless.Combat
         public Vector3 PointVelocityBeforeStep(Vector3 worldPoint) =>
             _stepVelocity + Vector3.Cross(_stepAngularVelocity, worldPoint - _stepCenterOfMass);
 
-        void FixedUpdate() => SnapshotVelocity();
+        void FixedUpdate()
+        {
+            SnapshotVelocity();
+            if (ReboundTimeLeft > 0f) ReboundTimeLeft = Mathf.Max(0f, ReboundTimeLeft - Time.fixedDeltaTime);
+        }
+
+        /// <summary>Seconds of rebound for a blow on a sword at this relative speed (0: the rebound is off).</summary>
+        public float ReboundSecondsFor(float speed)
+        {
+            if (ReboundMaxSeconds <= 0f) return 0f;
+            return Mathf.Lerp(Mathf.Clamp(ReboundMinSeconds, 0f, ReboundMaxSeconds), ReboundMaxSeconds, Mathf.InverseLerp(MinHitSpeed, FullDamageSpeed, speed));
+        }
 
         void OnDestroy()
         {
@@ -120,7 +154,7 @@ namespace Phazeless.Combat
         }
 
         /// <summary>The side of whoever holds the sword; a wielder without Health is on none.</summary>
-        Faction WielderFaction
+        public Faction WielderFaction
         {
             get
             {
@@ -138,10 +172,11 @@ namespace Phazeless.Combat
 
         void HandleCollision(Collision collision)
         {
-            if (!CanDamage || !AppliesDamage || Body == null) return;
+            if (!CanDamage || !AppliesDamage || Body == null || IsRebounding) return;
             // Not the contact separation: a speculative contact reports the gap from before the step
             // even when the blade closes it within the step. The impulse says whether it really landed.
             if (collision.impulse.sqrMagnitude < MinHitImpulse * MinHitImpulse) return;
+            if (TryRebound(collision)) return;
 
             Health target = null;
             BodyPart targetPart = null;
@@ -189,6 +224,51 @@ namespace Phazeless.Combat
             if (_lastHitTime.Count > 32) PruneCooldowns();
             _lastHitTime[target] = Time.time;
             Hit?.Invoke(hit, target, final);
+        }
+
+        /// <summary>
+        /// A live blow of this blade on another character's sword (any of its colliders: blade or
+        /// crossguard), as fast as a blow that would hurt (MinHitSpeed, relative to the other sword):
+        /// the blade is stopped by a weapon instead of a body. Starts the rebound and returns true.
+        /// Not for walls, floor, crates or bodies (no Sword there), not for this wielder's own
+        /// sword, not for the sword of a side this wielder may not hurt (skeletons do not parry
+        /// each other) and not for the sword of a limp or dead wielder, which is lying about, not
+        /// held in the way. Two swords merely resting against each other are too slow.
+        /// </summary>
+        bool TryRebound(Collision collision)
+        {
+            if (ReboundMaxSeconds <= 0f) return false;
+            var otherBody = collision.rigidbody;
+            if (otherBody == null || otherBody == Body) return false;
+            var other = otherBody.GetComponent<Sword>();
+            if (other == null || other == this) return false;
+            var holder = other.Wielder;
+            if (holder != null && Wielder != null && holder.gameObject == Wielder.gameObject) return false;
+            if (holder != null && holder.IsLimp) return false;
+            var holderHealth = holder != null ? holder.GetComponent<Health>() : null;
+            if (holderHealth != null && holderHealth.IsDead) return false;
+            if (!Factions.CanDamage(WielderFaction, other.WielderFaction)) return false;
+
+            float speed = 0f;
+            int count = collision.contactCount;
+            for (int i = 0; i < count; i++)
+            {
+                var contact = collision.GetContact(i);
+                var mine = contact.thisCollider;
+                var theirs = contact.otherCollider;
+                if (mine == null || theirs == null) continue;
+                if (mine.attachedRigidbody != Body) { var t = mine; mine = theirs; theirs = t; }
+                if (mine != Blade || theirs.attachedRigidbody != otherBody) continue;
+                float s = (PointVelocityBeforeStep(contact.point) - other.PointVelocityBeforeStep(contact.point)).magnitude;
+                if (s > speed) speed = s;
+            }
+            if (speed < MinHitSpeed) return false;
+
+            float seconds = ReboundSecondsFor(speed);
+            if (seconds <= 0f) return false;
+            ReboundTimeLeft = Mathf.Max(ReboundTimeLeft, seconds);
+            Rebounded?.Invoke(other, speed, seconds);
+            return true;
         }
 
         /// <summary>Forget targets whose cooldown is over or that were destroyed; running cooldowns stay.</summary>
