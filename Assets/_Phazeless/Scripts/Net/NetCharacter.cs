@@ -27,15 +27,22 @@ namespace Phazeless.Net
         public byte Slot;
         /// <summary>Has a sword in the right hand.</summary>
         public bool Armed;
+        /// <summary>
+        /// The dungeon: which floor (the session's count of floors built) this character belongs
+        /// to, set by the host when it spawns it. A client does not show a character of a floor
+        /// it has not built yet (NetSession.ShownEpoch). 0 in the sandbox.
+        /// </summary>
+        public uint Epoch;
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
             serializer.SerializeValue(ref Kind);
             serializer.SerializeValue(ref Slot);
             serializer.SerializeValue(ref Armed);
+            serializer.SerializeValue(ref Epoch);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Epoch == other.Epoch;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
         public override int GetHashCode() => ((int)Kind << 16) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
@@ -112,6 +119,8 @@ namespace Phazeless.Net
         public CharacterIntentDriver Driver { get; private set; }
         public PlayerController Controller { get; private set; }
         public ScriptedIntentBot Bot { get; private set; }
+        /// <summary>What drives this peer's own player when the session's LocalControlFactory made it (the dungeon autopilot).</summary>
+        public ICharacterIntentSource CustomControl { get; private set; }
         /// <summary>Host: what drives a skeleton; null for other kinds and on clients.</summary>
         public SkeletonBrain Brain { get; private set; }
 
@@ -173,6 +182,48 @@ namespace Phazeless.Net
         bool _pendingToggleLimp, _pendingShove;
         bool _carryingSwing; // Attack is held on for swing that came with its release (see ApplyRemoteIntent)
         double _carryFixedTime;
+
+        /// <summary>
+        /// The running counters of a player's intent stream, on either end: when a player's
+        /// character is made anew (the dungeon's next floor) the new one takes them over, so the
+        /// stream goes on as if nothing had happened. Without that the new character on the host
+        /// would count from zero while packets of the old one are still on their way: one of
+        /// those would make every packet of the new one look old, for as long as the old one lived.
+        /// </summary>
+        internal struct IntentCounters
+        {
+            public ushort SendSeq;
+            public double SentSwingX, SentSwingY;
+            public byte SentLimp, SentShove;
+            public bool Any;
+            public ushort LastSeq;
+            public double LastTime;
+            public int LastSwingX, LastSwingY;
+            public byte LastLimp, LastShove;
+        }
+
+        internal IntentCounters SaveIntentCounters() => new IntentCounters
+        {
+            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount,
+            Any = _intentAny, LastSeq = _lastSeq, LastTime = _lastIntentTime, LastSwingX = _lastSwingX, LastSwingY = _lastSwingY,
+            LastLimp = _lastLimpCount, LastShove = _lastShoveCount,
+        };
+
+        internal void RestoreIntentCounters(in IntentCounters c)
+        {
+            _sendSeq = c.SendSeq;
+            _sentSwingX = c.SentSwingX;
+            _sentSwingY = c.SentSwingY;
+            _sentLimpCount = c.SentLimp;
+            _sentShoveCount = c.SentShove;
+            _intentAny = c.Any;
+            _lastSeq = c.LastSeq;
+            _lastIntentTime = c.LastTime;
+            _lastSwingX = c.LastSwingX;
+            _lastSwingY = c.LastSwingY;
+            _lastLimpCount = c.LastLimp;
+            _lastShoveCount = c.LastShove;
+        }
 
         void Awake()
         {
@@ -323,19 +374,25 @@ namespace Phazeless.Net
         {
             // The host applies its own player's intent directly, as offline; a client only captures.
             bool applyLocally = IsServer;
-            if (Session.LocalBot.HasValue)
+            if (Session.LocalControlFactory != null) CustomControl = Session.LocalControlFactory(Body, applyLocally);
+            if (CustomControl == null && Session.LocalBot.HasValue)
             {
                 Bot = Body.AddComponent<ScriptedIntentBot>();
                 Bot.Script = Session.LocalBot.Value;
                 Bot.ApplyLocally = applyLocally;
             }
-            else
+            else if (CustomControl == null)
             {
                 Controller = Body.AddComponent<PlayerController>(); // brings a CharacterIntentDriver if there is none
                 Controller.ApplyLocally = applyLocally;
             }
             if (Driver == null) Driver = Body.GetComponent<CharacterIntentDriver>();
-            if (Session.World.Camera != null) Session.World.Camera.Target = Ragdoll.Pelvis.transform;
+            if (Session.World.Camera != null)
+            {
+                // A new character of ours may stand far from the last (a new floor): jump there, do not glide.
+                Session.World.Camera.Target = Ragdoll.Pelvis.transform;
+                Session.World.Camera.SnapToTarget();
+            }
         }
 
         void SetVisible(bool visible)
@@ -498,7 +555,7 @@ namespace Phazeless.Net
                 HasPose = true;
                 SetVisible(true);
                 if (Health != null) Health.enabled = true;
-                if (IsLocalCharacter && Controller == null && Bot == null) AttachLocalControl();
+                if (IsLocalCharacter && Controller == null && Bot == null && CustomControl == null) AttachLocalControl();
             }
         }
 
@@ -527,7 +584,8 @@ namespace Phazeless.Net
             _nextIntentSend = Math.Max(_nextIntentSend + NetProtocol.IntentSendInterval, now - NetProtocol.IntentSendInterval);
 
             CharacterIntent intent;
-            if (Bot != null) intent = Bot.ConsumeIntent();
+            if (CustomControl != null) intent = CustomControl.ConsumeIntent();
+            else if (Bot != null) intent = Bot.ConsumeIntent();
             else if (Controller != null) intent = Controller.ConsumeIntent();
             else return;
 

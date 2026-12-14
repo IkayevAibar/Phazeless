@@ -23,6 +23,9 @@ namespace Phazeless.CameraRig
         Vector3 _focus;
         bool _initialized;
 
+        /// <summary>Jump to the target in the next frame instead of gliding there (after the target was moved or replaced far away).</summary>
+        public void SnapToTarget() => _initialized = false;
+
         void LateUpdate()
         {
             if (Target == null) return;

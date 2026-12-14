@@ -178,6 +178,14 @@ namespace Phazeless.AI
         public int Sidesteps { get; private set; }
         /// <summary>The intent of the last frame.</summary>
         public CharacterIntent LastIntent { get; private set; }
+        /// <summary>
+        /// The walls and rooms it is in, if any (the dungeon): who it may go for, and the way
+        /// round walls (<see cref="ISkeletonWorld"/>). Null, as in the sandbox: it goes for any
+        /// hostile within its aggro range and walks straight at it with its own steering.
+        /// </summary>
+        public ISkeletonWorld World { get; set; }
+        /// <summary>Frames in which it walked to a waypoint its <see cref="World"/> gave it (round a wall) rather than straight at its target.</summary>
+        public int WaypointFrames { get; private set; }
 
         // Height above the ground of the middle of the steering probes: with their radius they
         // pass over a step the body walks up (0.2 m) and still meet the lowest crate (0.4 m).
@@ -512,7 +520,9 @@ namespace Phazeless.AI
             // Another arena in the same process (a second sandbox, a network peer's copy) is another world.
             if (candidate.gameObject.scene != gameObject.scene) return false;
             var body = candidate.Ragdoll;
-            return body != null && !body.IsPuppet && body.Parts != null && body.Parts.Length > 0;
+            if (body == null || body.IsPuppet || body.Parts == null || body.Parts.Length == 0) return false;
+            // In a world of rooms: not one behind a closed door, nor while its room sleeps.
+            return World == null || World.MayTarget(this, candidate);
         }
 
         float DistanceTo(Health other)
@@ -631,6 +641,14 @@ namespace Phazeless.AI
                 return;
             }
 
+            // A wall between it and its target (only where there is a World): the way round it
+            // first. Nothing else applies there, neither keeping its distance nor attacking.
+            if (World != null && World.TryGetWaypoint(this, _ragdoll.Pelvis.position, Target.Ragdoll.Pelvis.position, out var waypoint))
+            {
+                FollowWaypoint(ref intent, waypoint, dir, distance, dt);
+                return;
+            }
+
             // Breaking away is kept up until it has its distance (or the target lets it be).
             if (!Crowded || distance >= PreferredDistance) _breaking = false;
             else if (distance < TooClose) _breaking = true;
@@ -689,6 +707,32 @@ namespace Phazeless.AI
             intent.Move = new Vector2(way.x, way.z);
             intent.Run = RunBeyondDistance > 0f && distance > RunBeyondDistance;
 
+            WatchForBeingStuck(dt);
+        }
+
+        /// <summary>
+        /// Walks to a waypoint on the way round a wall (see <see cref="ISkeletonWorld.TryGetWaypoint"/>),
+        /// facing where it goes; its own steering still takes it round crates and bodies on the way.
+        /// </summary>
+        void FollowWaypoint(ref CharacterIntent intent, Vector3 waypoint, Vector3 dir, float distance, float dt)
+        {
+            _holding = false;
+            _breaking = false;
+            _circleSide = 0;
+            _wayOutSide = 0;
+            _wayOutTime = 0f;
+            var self = _ragdoll.Pelvis.position;
+            var to = waypoint - self;
+            to.y = 0f;
+            float d = to.magnitude;
+            var heading = d > 1e-3f ? to / d : dir;
+            // Probing no further than the waypoint: past it the way turns.
+            var way = Steer(heading, d + 0.4f, dt);
+            intent.Move = new Vector2(way.x, way.z);
+            intent.Run = RunBeyondDistance > 0f && distance > RunBeyondDistance;
+            intent.HasAim = true;
+            intent.AimPoint = new Vector3(waypoint.x, self.y, waypoint.z);
+            WaypointFrames++;
             WatchForBeingStuck(dt);
         }
 
@@ -800,7 +844,11 @@ namespace Phazeless.AI
         /// </summary>
         int NoRoomForTheCut(Vector3 dir, float distance)
         {
-            if (Probe(dir, distance, SwordLineHeight, SwordLineRadius, false, out var inTheWay))
+            // In a world of rooms the line stops short of the target: a wall right behind a
+            // target (its back against it) is not in the way of a cut at the target, and would
+            // otherwise send the skeleton round and round it. Without a World: as it always was.
+            float lineReach = World != null ? Mathf.Max(0.1f, distance - SwordLineRadius - 0.1f) : distance;
+            if (Probe(dir, lineReach, SwordLineHeight, SwordLineRadius, false, out var inTheWay))
             {
                 var right = Vector3.Cross(Vector3.up, dir);
                 return Vector3.Dot(inTheWay - _ragdoll.Pelvis.position, right) > 0f ? -1 : 1;
