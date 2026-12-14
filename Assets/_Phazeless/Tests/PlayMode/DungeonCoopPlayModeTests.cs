@@ -389,9 +389,20 @@ namespace Phazeless.Tests
             }
             Assert.That(client.Run.World.Doors[1].transform.position.y, Is.LessThan(-DungeonLayout.WallHeight + 0.05f), "the client's door did not sink");
             AssertDoorsMatch(host, client, "clear");
-            // The dead stay dead.
+            // The dead stay dead. Both players stop here (an autopilot without a run asks for
+            // nothing): left to play on they may clear the next room and take the exit within
+            // these 10 s, and a new floor takes these skeletons away.
+            foreach (var body in new[] { host.Session.LocalPlayer.Body, client.Session.LocalPlayer.Body })
+                foreach (var pilot in body.GetComponents<DungeonAutopilot>()) pilot.Run = null;
+            int floor = host.Run.Floor;
             yield return RunFor(10f);
-            foreach (var s in hostSkeletons) Assert.IsTrue(s.Health.IsDead && client.Session.FindCharacter(s.NetworkObjectId).Health.IsDead, "a dungeon skeleton came back");
+            Assert.AreEqual(floor, host.Run.Floor, "the floor changed: the check below shows nothing");
+            foreach (var s in hostSkeletons)
+            {
+                Assert.IsTrue(s != null && s.Health.IsDead, "a dungeon skeleton came back on the host");
+                var shown = client.Session.FindCharacter(s.NetworkObjectId);
+                Assert.IsTrue(shown != null && shown.Health.IsDead, "a dungeon skeleton came back on the client");
+            }
             AssertNoErrors("dungeon clear");
         }
 
@@ -529,7 +540,8 @@ namespace Phazeless.Tests
             int n = client.Run.World.Crates.Count;
             using (var writer = new FastBufferWriter(7 + n * 16, Allocator.Temp))
             {
-                writer.WriteValueSafe(NetProtocol.PackStamp(Time.fixedTimeAsDouble - 20.0)); // from before this floor began
+                // Stamped exactly at the floor's start: the old floor's last snapshot can carry this very stamp.
+                writer.WriteValueSafe(host.Net.FloorStartStamp);
                 writer.WriteValueSafe((ushort)0);
                 writer.WriteValueSafe((byte)n);
                 for (int i = 0; i < n; i++)
@@ -708,9 +720,6 @@ namespace Phazeless.Tests
             U(0); U(0xFFFFFFFF); U(0xFFFFFFFF); U(0xFFFFFFFF); bytes.Add(1); U(1000); U(epoch + 1);
             bytes.CopyTo(forged);
             for (int i = 0; i < 3; i++) SendBytes(client.Session, NetProtocol.DungeonStateMessage, NetworkManager.ServerClientId, forged);
-            // Nor can it make the host's run do anything through its own (following) run.
-            client.Run.Wake(1);
-            client.Run.World.Doors[1].SetOpen(true, immediately: true);
             yield return WaitUntil(() => host.Net.ForgedStateMessages >= 3, 5f, "the host to get the forged messages");
             yield return RunFor(1f);
             Debug.Log($"[TEST] forged state: the host dropped {host.Net.ForgedStateMessages}; its state {host.Run.State} (before {before}), floor {host.Run.Floor + 1}, epoch {host.Net.Epoch}");
@@ -744,6 +753,115 @@ namespace Phazeless.Tests
             Assert.IsNotNull(client.Run.Layout, "the refused client has no floor");
             Assert.IsNotNull(client.Bootstrap.Player, "the refused client has no player");
             Assert.AreEqual(1, Kind(host, NetCharacterKind.Player).Count, "the refused client's player is still in the host's session");
+        }
+
+        [UnityTest]
+        public IEnumerator DungeonCoop_BrokenStaleAndRepeatedDungeonMessages_AreCountedOrIgnored_NotActedOn()
+        {
+            var host = MakePeer("Host", ownPhysics: false, seed: 21, rooms: 3);
+            var client = MakePeer("Client", ownPhysics: true, seed: 2);
+            Drive(host, null);
+            Drive(client, null);
+            yield return StartHost(host);
+            yield return Join(host, client);
+            ulong clientId = client.Session.Manager.LocalClientId;
+            int readyLines = 0;
+            void Count(string message, string stack, LogType type) { if (message.Contains("built floor epoch=")) readyLines++; }
+            Application.logMessageReceived += Count;
+            try
+            {
+                var state = client.Run.State;
+                int applied = client.Net.StatesApplied;
+                // Host -> client: a state message cut short at every length.
+                for (int length = 0; length < 41; length++) SendBytes(host.Session, NetProtocol.DungeonStateMessage, clientId, new byte[length]);
+                // Client -> host: a ready message cut short, one about a floor long gone, and the right one again and again.
+                SendBytes(client.Session, NetProtocol.DungeonReadyMessage, NetworkManager.ServerClientId, new byte[5]);
+                var stale = new List<byte>();
+                void U(uint v) { stale.Add((byte)v); stale.Add((byte)(v >> 8)); stale.Add((byte)(v >> 16)); stale.Add((byte)(v >> 24)); }
+                U(host.Net.Epoch + 7); U(0xDEADBEEF); // a wrong signature, but for another floor: ignored, not a refusal
+                SendBytes(client.Session, NetProtocol.DungeonReadyMessage, NetworkManager.ServerClientId, stale.ToArray());
+                var good = new List<byte>();
+                void G(uint v) { good.Add((byte)v); good.Add((byte)(v >> 8)); good.Add((byte)(v >> 16)); good.Add((byte)(v >> 24)); }
+                G(host.Net.Epoch); G(host.Run.Layout.Signature);
+                for (int i = 0; i < 20; i++) SendBytes(client.Session, NetProtocol.DungeonReadyMessage, NetworkManager.ServerClientId, good.ToArray());
+                yield return WaitUntil(() => client.Net.MalformedMessages >= 41 && host.Net.MalformedMessages >= 1, 5f, "the broken messages to arrive");
+                yield return RunFor(1f);
+                Debug.Log($"[TEST] broken messages: client malformed {client.Net.MalformedMessages}, host malformed {host.Net.MalformedMessages}, refusals {host.Net.SignatureRefusals}, " +
+                          $"ready lines logged {readyLines} for 20 repeats, states applied {client.Net.StatesApplied - applied}");
+                Assert.AreEqual(41, client.Net.MalformedMessages, "not every cut-short state message was counted");
+                Assert.AreEqual(1, host.Net.MalformedMessages);
+                Assert.AreEqual(0, host.Net.SignatureRefusals, "a ready message about another floor put the client out");
+                Assert.AreEqual(0, readyLines, "a repeated ready message was logged again");
+                Assert.AreEqual(applied, client.Net.StatesApplied);
+                Assert.AreEqual(state, client.Run.State);
+                Assert.AreEqual(NetSessionState.Connected, client.Net.State);
+            }
+            finally { Application.logMessageReceived -= Count; }
+            AssertNoErrors("broken messages");
+        }
+
+        [UnityTest]
+        public IEnumerator DungeonCoop_CharactersOfAFloorTheClientHasNotBuilt_StayHidden_TillItHas()
+        {
+            var host = MakePeer("Host", ownPhysics: false, seed: 40, rooms: 3);
+            var client = MakePeer("Client", ownPhysics: true, seed: 3);
+            Drive(host, null);
+            Drive(client, null);
+            yield return StartHost(host);
+            yield return Join(host, client);
+            var oldIds = new HashSet<ulong>();
+            foreach (var c in client.Session.Characters) oldIds.Add(c.NetworkObjectId);
+            // The state message is late: the new floor's characters arrive first.
+            client.Net.DelayStateFramesForTests = 40;
+            Assert.IsTrue(host.Run.NextFloor());
+            int framesWithNew = 0, shownTooEarly = 0;
+            yield return WaitUntil(() =>
+            {
+                bool built = client.Run.Floor == 1;
+                foreach (var c in client.Session.Characters)
+                {
+                    if (c == null || oldIds.Contains(c.NetworkObjectId)) continue;
+                    if (!built) { framesWithNew++; if (c.HasPose) shownTooEarly++; }
+                }
+                return built;
+            }, 20f, "the client to build floor 2 after the late state");
+            client.Net.DelayStateFramesForTests = 0;
+            yield return WaitUntil(() => AllHavePose(client) && client.Session.LocalPlayer != null, 10f, "the new floor's characters to be shown");
+            Debug.Log($"[TEST] late state: {framesWithNew} (character, frame) pairs of the new floor before it was built, shown too early {shownTooEarly}");
+            Assert.That(framesWithNew, Is.GreaterThan(0), "the new characters did not come before the state: this test shows nothing");
+            Assert.AreEqual(0, shownTooEarly, "a character of the new floor was shown on the old one");
+            AssertSameFloor(host, client, "late state");
+            AssertNoErrors("late state");
+        }
+
+        [UnityTest]
+        public IEnumerator DungeonCoop_AClientThatCannotBuildTheHostsFloor_GoesBackToItsOwnDungeon()
+        {
+            var host = MakePeer("Host", ownPhysics: false, seed: 51);
+            var client = MakePeer("Client", ownPhysics: true, seed: 52);
+            Drive(host, null);
+            Drive(client, null);
+            yield return StartHost(host);
+            int hostSeed = host.Run.Layout.Seed;
+            uint own = client.Run.Layout.Signature;
+            LogAssert.ignoreFailingMessages = true; // the client's generator fails on purpose, with an error
+            DungeonGenerator.FailForTests = seed => seed == hostSeed;
+            try
+            {
+                Assert.IsTrue(client.Net.Join("127.0.0.1", host.Port));
+                yield return WaitUntil(() => client.Net.Session == null && client.Net.ReturnsToOffline > 0, 20f, "the client to give up");
+            }
+            finally
+            {
+                DungeonGenerator.FailForTests = null;
+                LogAssert.ignoreFailingMessages = false;
+            }
+            Debug.Log($"[TEST] unbuildable floor: the client says {client.Net.LastError}; its floor seed {client.Run.Layout?.Seed}, signature {client.Run.Layout?.Signature:X8} (its own {own:X8})");
+            StringAssert.Contains("Could not build", client.Net.LastError);
+            Assert.IsNotNull(client.Run.Layout, "the client has no floor");
+            Assert.AreEqual(own, client.Run.Layout.Signature, "the client is not back on its own floor");
+            Assert.IsNotNull(client.Bootstrap.Player, "the client has no player");
+            Assert.IsFalse(client.Run.FollowsHost);
         }
 
         // ------------------------------------------------------------------ leaving

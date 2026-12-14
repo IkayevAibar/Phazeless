@@ -27,15 +27,22 @@ namespace Phazeless.Net
         public byte Slot;
         /// <summary>Has a sword in the right hand.</summary>
         public bool Armed;
+        /// <summary>
+        /// The dungeon: which floor (the session's count of floors built) this character belongs
+        /// to, set by the host when it spawns it. A client does not show a character of a floor
+        /// it has not built yet (NetSession.ShownEpoch). 0 in the sandbox.
+        /// </summary>
+        public uint Epoch;
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
             serializer.SerializeValue(ref Kind);
             serializer.SerializeValue(ref Slot);
             serializer.SerializeValue(ref Armed);
+            serializer.SerializeValue(ref Epoch);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Epoch == other.Epoch;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
         public override int GetHashCode() => ((int)Kind << 16) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
@@ -380,7 +387,12 @@ namespace Phazeless.Net
                 Controller.ApplyLocally = applyLocally;
             }
             if (Driver == null) Driver = Body.GetComponent<CharacterIntentDriver>();
-            if (Session.World.Camera != null) Session.World.Camera.Target = Ragdoll.Pelvis.transform;
+            if (Session.World.Camera != null)
+            {
+                // A new character of ours may stand far from the last (a new floor): jump there, do not glide.
+                Session.World.Camera.Target = Ragdoll.Pelvis.transform;
+                Session.World.Camera.SnapToTarget();
+            }
         }
 
         void SetVisible(bool visible)

@@ -120,6 +120,14 @@ namespace Phazeless.Net
         /// Takes precedence over <see cref="LocalBot"/>. Null: the devices (or the bot).
         /// </summary>
         public Func<GameObject, bool, Phazeless.Character.ICharacterIntentSource> LocalControlFactory { get; set; }
+        /// <summary>Host: stamped into every character it spawns from now on (NetCharacterInfo.Epoch): the dungeon's floor count.</summary>
+        public uint SpawnEpoch { get; set; }
+        /// <summary>
+        /// Client: characters of a later epoch than this are not shown (nor posed) yet: they belong
+        /// to a floor this peer has not built. The default shows everything (the sandbox).
+        /// </summary>
+        public uint ShownEpoch { get; set; } = uint.MaxValue;
+
         /// <summary>Host: the clients in the session other than the host's own.</summary>
         public IReadOnlyList<ulong> RemoteClients => _remoteClients;
         /// <summary>Client: loose-body snapshots thrown away because they were older than the present set of bodies.</summary>
@@ -573,8 +581,8 @@ namespace Phazeless.Net
         /// The world's loose bodies are now these (a new floor of the dungeon), in the order every
         /// peer agrees on. Host: the snapshots carry these from now on. Client: the old ones (if
         /// still there) are simulated again, these become puppets, hidden until their first
-        /// snapshot; snapshots stamped before <paramref name="notBeforeHostTime"/> (still on
-        /// their way, for the old bodies) are thrown away.
+        /// snapshot; snapshots stamped at or before <paramref name="notBeforeHostTime"/> (still
+        /// on their way, for the old bodies) are thrown away.
         /// </summary>
         public void SetLooseBodies(IReadOnlyList<Rigidbody> bodies, double notBeforeHostTime)
         {
@@ -622,7 +630,7 @@ namespace Phazeless.Net
             var preferred = spawns != null && spawns.Length > 0 ? spawns[slot % spawns.Length] : Vector3.zero;
             var position = World.FindFreeSpot(preferred);
 
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Player, Slot = (byte)slot, Armed = true };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Player, Slot = (byte)slot, Armed = true, Epoch = SpawnEpoch };
             var character = NetCharacter.Spawn(Manager, CharacterPrefab, info, clientId, isPlayerObject: true, position, World.PlayerRotation);
             if (character == null)
             {
@@ -647,6 +655,7 @@ namespace Phazeless.Net
                 return null;
             }
             Physics.SyncTransforms();
+            info.Epoch = SpawnEpoch;
             var character = NetCharacter.Spawn(Manager, CharacterPrefab, info, NetworkManager.ServerClientId, isPlayerObject: false, position, rotation);
             if (character == null) return null;
             Physics.SyncTransforms();
@@ -821,7 +830,7 @@ namespace Phazeless.Net
                 double hostTime = _stamps.Unwrap(stamp);
                 Clock.AddSample(hostTime, Time.timeAsDouble);
                 WorldMessagesReceived++;
-                if (hostTime < _worldNotBefore)
+                if (hostTime <= _worldNotBefore)
                 {
                     StaleWorldMessages++; // about bodies that are no more (an earlier floor)
                     return;
@@ -869,7 +878,7 @@ namespace Phazeless.Net
                 // Show the world a little in the past, where there is a snapshot on either side.
                 RenderTime = Clock.HostTime(Time.timeAsDouble) - NetProtocol.InterpolationDelay;
                 for (int i = 0; i < _characters.Count; i++)
-                    if (_characters[i] != null) _characters[i].ApplyPose(RenderTime);
+                    if (_characters[i] != null && _characters[i].Info.Epoch <= ShownEpoch) _characters[i].ApplyPose(RenderTime);
 
                 if (_worldTimeline != null &&
                     _worldTimeline.Sample(RenderTime, _worldPositions, _worldRotations, out _) != PoseSampleResult.None)

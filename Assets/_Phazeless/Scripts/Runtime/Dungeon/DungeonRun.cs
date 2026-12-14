@@ -64,6 +64,8 @@ namespace Phazeless.Dungeon
         public bool ExitOpen => World != null && World.ExitActive;
 
         public event System.Action<DungeonRun> FloorStarted;
+        /// <summary>A new floor is about to be built (its layout is known, nothing of it exists yet): (run, floor).</summary>
+        public event System.Action<DungeonRun, int> FloorStarting;
         public event System.Action<int> RoomWoke;
         public event System.Action<int> RoomCleared;
         public event System.Action<int, bool> DoorChanged;
@@ -151,6 +153,7 @@ namespace Phazeless.Dungeon
             // While the floor is being made nothing is announced as a change (doors opening,
             // rooms cleared): it is all part of the new floor, which FloorStarted announces.
             _building = true;
+            FloorStarting?.Invoke(this, floor);
             Floor = floor;
             Layout = layout;
             if (Modules == null) Modules = new PrimitiveDungeonModules();
@@ -395,7 +398,8 @@ namespace Phazeless.Dungeon
         {
             var p = h.Ragdoll.Pelvis.position;
             if (p.y < KillDepth) return true;
-            bool off = AreaAt(p) < 0 || p.y > DungeonLayout.WallHeight + 0.5f; // in the void, or up on top of a wall
+            // In the void, high above every floor (stood on a wall), or lying on top of a wall or pillar.
+            bool off = AreaAt(p) < 0 || p.y > DungeonLayout.WallHeight + 0.5f || (p.y > DungeonLayout.WallHeight - 0.3f && OnASolid(p));
             _outFor.TryGetValue(h, out float t);
             t = off ? t + dt : 0f;
             _outFor[h] = t;
@@ -448,6 +452,15 @@ namespace Phazeless.Dungeon
                 foreach (var key in _outFor.Keys) if (key == null) gone.Add(key);
                 foreach (var key in gone) _outFor.Remove(key);
             }
+        }
+
+        /// <summary>Is this point over a wall, an inner wall or a pillar (its top, give or take a body's width)?</summary>
+        bool OnASolid(Vector3 p)
+        {
+            var flat = new Vector2(p.x, p.z);
+            foreach (var s in Layout.Solids)
+                if (s.Area.Inflated(0.3f).Contains(flat)) return true;
+            return false;
         }
 
         static string FormatPos(Vector3 v) => System.FormattableString.Invariant($"{v.x:0.0},{v.y:0.0},{v.z:0.0}");

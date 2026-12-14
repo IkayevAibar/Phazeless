@@ -401,6 +401,65 @@ namespace Phazeless.Tests
         }
 
         [UnityTest]
+        public IEnumerator Room_ASkeletonLyingOnTopOfAWall_Dies_AndItsRoomStillClears()
+        {
+            // Two rooms by hand; room 0 has a wall block 2 m thick (so a body can lie on it) and one skeleton.
+            var layout = new DungeonLayout { Seed = 0, Parameters = DungeonParameters.Default };
+            layout.Rooms.Add(new RoomLayout { Index = 0, Interior = new Box2(0f, 0f, 14f, 12f) });
+            layout.Rooms.Add(new RoomLayout { Index = 1, Interior = new Box2(0f, 13f, 14f, 23f) });
+            DungeonGenerator.Join(layout, 0, 1, Direction.North, 11);
+            DungeonGenerator.AddWalls(layout);
+            var block = new Box2(0f, 5f, 6f, 7f);
+            layout.Solids.Add(new Solid { Kind = SolidKind.InnerWall, Room = 0, Area = block });
+            layout.Rooms[0].EnemySpawns.Add(new Vector2(10f, 3f));
+            layout.Rooms[0].EnemiesFace = new Vector2(10f, 10f);
+            layout.PlayerStarts.Add(new Vector2(2.5f, 17f));
+            layout.PlayersFace = Vector2.down;
+            layout.Exit = new Vector2(11.5f, 20.5f);
+            layout.Signature = layout.ComputeSignature();
+            var run = MakeRun();
+            run.StartWithLayout(layout);
+            var skeleton = run.Skeletons[0][0];
+            var body = skeleton.GetComponent<ActiveRagdoll>();
+            var health = skeleton.GetComponent<Health>();
+            // Put on the top of the block lying flat (limp), as a body thrown up there would land:
+            // turned a quarter round about x at its pelvis, the pelvis 0.25 m above the top.
+            body.SetLimp(true, 30f);
+            var pivot = body.Pelvis.position;
+            var top = new Vector3(block.Center.x, DungeonLayout.WallHeight + 0.25f, block.Center.y);
+            var lay = Quaternion.Euler(-90f, 0f, 0f);
+            foreach (var rb in skeleton.GetComponentsInChildren<Rigidbody>())
+            {
+                var p = top + lay * (rb.position - pivot);
+                var r = lay * rb.rotation;
+                rb.position = p;
+                rb.rotation = r;
+                rb.transform.SetPositionAndRotation(p, r);
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+            float lowest = float.MaxValue, highest = float.MinValue, atDeath = float.NaN;
+            double put = Time.timeAsDouble, diedAt = -1;
+            health.Died += () => { atDeath = body.Pelvis.position.y; diedAt = Time.timeAsDouble - put; };
+            yield return RunUntil(() => run.World.Doors[0].IsOpen, 6f, () =>
+            {
+                if (health.IsDead) return;
+                lowest = Mathf.Min(lowest, body.Pelvis.position.y);
+                highest = Mathf.Max(highest, body.Pelvis.position.y);
+            });
+            Debug.Log($"[TEST] skeleton on a wall top: pelvis between {N(lowest)} and {N(highest)} m while alive, {N(atDeath)} m when it died after {N(diedAt)} s; room 0 clear {run.IsCleared(0)}");
+            Assert.That(lowest, Is.GreaterThan(DungeonLayout.WallHeight - 0.3f), "the body fell off the wall top: this test shows nothing");
+            // Lying, not standing (a body standing up there has its pelvis about 3.5 m up).
+            Assert.That(highest, Is.LessThan(DungeonLayout.WallHeight + 0.65f), "the body was not lying on the wall top");
+            Assert.That(atDeath, Is.LessThan(DungeonLayout.WallHeight + 0.5f), "it died standing, not lying: the lying case is not what was tested");
+            Assert.IsTrue(health.IsDead, "a skeleton lying on a wall top did not die");
+            Assert.IsTrue(run.IsCleared(0) && run.World.Doors[0].IsOpen, "its room did not clear");
+            Object.Destroy(run.gameObject);
+            AssertNoErrors("skeleton on a wall top");
+        }
+
+        [UnityTest]
         public IEnumerator Room_WhoseSkeletonsAreDestroyedWithoutDying_StillClears()
         {
             var run = MakeRun();

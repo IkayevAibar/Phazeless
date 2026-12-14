@@ -78,6 +78,8 @@ namespace Phazeless.Net
         /// <summary>Host: clients put out because they built a different floor. Messages that could not be read.</summary>
         public int SignatureRefusals { get; private set; }
         public int MalformedMessages { get; private set; }
+        /// <summary>Host: the stamp the present floor began at (the last physics step before it was built).</summary>
+        public uint FloorStartStamp => _floorStartStamp;
         /// <summary>The local player's body while online (the offline one is the bootstrap's).</summary>
         public GameObject LocalPlayerBody => Session != null && Session.LocalPlayer != null ? Session.LocalPlayer.Body : null;
         /// <summary>Host: the networked skeletons of the present floor.</summary>
@@ -106,8 +108,18 @@ namespace Phazeless.Net
             if (run == null || _hookedRun == run) return;
             _hookedRun = run;
             run.FloorStarted += OnFloorStarted;
+            run.FloorStarting += OnFloorStarting;
             run.StateChanged += OnRunStateChanged;
             run.PlayerOutOfBounds += OnPlayerOutOfBounds;
+        }
+
+        /// <summary>Host: a new floor begins: what is spawned for it from now on (skeletons, then players) carries its epoch.</summary>
+        void OnFloorStarting(DungeonRun run, int floor)
+        {
+            var session = Session;
+            if (session == null || !session.IsHost) return;
+            Epoch++;
+            session.SpawnEpoch = Epoch;
         }
 
         /// <summary>Host: a player fell out of the dungeon: a new character at the floor's start, as on a new floor.</summary>
@@ -136,6 +148,7 @@ namespace Phazeless.Net
             if (_hookedRun != null)
             {
                 _hookedRun.FloorStarted -= OnFloorStarted;
+                _hookedRun.FloorStarting -= OnFloorStarting;
                 _hookedRun.StateChanged -= OnRunStateChanged;
                 _hookedRun.PlayerOutOfBounds -= OnPlayerOutOfBounds;
             }
@@ -241,6 +254,7 @@ namespace Phazeless.Net
             if (session == null) return false;
             Session = session;
             session.ShowWorld = false; // until the host's floor is built here
+            session.ShownEpoch = 0;    // and none of its characters before that
             if (!session.StartClient(address, port))
             {
                 LastError = session.LastError;
@@ -300,7 +314,9 @@ namespace Phazeless.Net
             if (Session == session) Session = null;
             _skeletons.Clear();
             _readyEpoch.Clear();
-            LastError = reason;
+            // A session this peer ended because of a failure of its own says so, not "asked to stop".
+            LastError = _failure ?? reason;
+            _failure = null;
             if (this == null || !gameObject.scene.isLoaded) return;
             var run = Run;
             if (run == null) return;
@@ -310,7 +326,16 @@ namespace Phazeless.Net
             if (!wasOnline && !run.FollowsHost && run.Layout != null) return; // a failed join: nothing was touched
             // Back to an offline dungeon: the floor this peer was on, from its start.
             run.FollowsHost = false;
-            run.StartFloor(Mathf.Max(0, run.Floor)); // the bootstrap puts its offline player at the start
+            // The bootstrap puts its offline player at the start. Should that floor not be
+            // buildable, another seed's first floor: never left with no floor and no player.
+            if (!run.StartFloor(Mathf.Max(0, run.Floor)))
+            {
+                for (int k = 1; k <= 5; k++)
+                {
+                    run.Seed = unchecked(run.Seed + 7919 * k);
+                    if (run.StartFloor(0)) break;
+                }
+            }
             ReturnsToOffline++;
             Epoch = 0;
             _clientBuiltEpoch = 0;
@@ -349,7 +374,8 @@ namespace Phazeless.Net
             if (session == null) return;
             if (session.IsHost)
             {
-                Epoch++;
+                // The time of the last physics step: the old floor's last crate snapshot may carry
+                // this very stamp, so a client takes only snapshots stamped after it.
                 _floorStartStamp = NetProtocol.PackStamp(Time.fixedTimeAsDouble);
                 SetSpawns(session.World);
                 session.SetLooseBodies(run.World.Crates, Time.fixedTimeAsDouble);
@@ -420,6 +446,8 @@ namespace Phazeless.Net
                                                  $"this game built {signature:X8} from the same seed. Both sides must run the same build.");
                 return;
             }
+            // Logged once per client and floor: a client repeating its message does not fill the log.
+            if (_readyEpoch.TryGetValue(sender, out uint known) && known == epoch) return;
             _readyEpoch[sender] = epoch;
             Log($"client id={sender} built floor epoch={epoch} signature={signature:X8}");
         }
@@ -434,8 +462,37 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ client
 
+        /// <summary>For tests: a client handles each state message this many frames after it arrived (as if it had come late).</summary>
+        internal int DelayStateFramesForTests;
+        readonly List<(int Frame, ulong Sender, byte[] Bytes)> _delayedStates = new List<(int, ulong, byte[])>();
+        bool _replaying;
+        string _failure;
+
+        void Update()
+        {
+            for (int i = 0; i < _delayedStates.Count; i++)
+            {
+                var d = _delayedStates[i];
+                if (Time.frameCount < d.Frame) continue;
+                _delayedStates.RemoveAt(i--);
+                using (var reader = new FastBufferReader(d.Bytes, Allocator.Temp))
+                {
+                    _replaying = true;
+                    try { OnStateMessage(d.Sender, reader); }
+                    finally { _replaying = false; }
+                }
+            }
+        }
+
         void OnStateMessage(ulong sender, FastBufferReader reader)
         {
+            if (DelayStateFramesForTests > 0 && !_replaying)
+            {
+                var bytes = new byte[reader.Length - reader.Position];
+                reader.ReadBytesSafe(ref bytes, bytes.Length);
+                _delayedStates.Add((Time.frameCount + DelayStateFramesForTests, sender, bytes));
+                return;
+            }
             var session = Session;
             if (session == null || session.IsHost || session.Manager == null || sender != NetworkManager.ServerClientId) return;
             if (reader.Length - reader.Position < StateBytes) { MalformedMessages++; return; }
@@ -467,6 +524,9 @@ namespace Phazeless.Net
             {
                 var p = new DungeonParameters { RoomCount = rooms, MinRoomSize = minSize, MaxRoomSize = maxSize, NoEnemies = (flags & 1) != 0 };
                 if (ClientParametersForTests != null) p = ClientParametersForTests(p);
+                p = p.Clamped(); // whatever a host sends, the generator works within its bounds
+                int previousSeed = run.Seed;
+                var previousParameters = run.Parameters;
                 run.Seed = seed;
                 run.Parameters = p;
                 run.SkeletonFactory = null;
@@ -475,7 +535,10 @@ namespace Phazeless.Net
                 session.ShowWorld = false;
                 if (!run.StartFloor(floor))
                 {
-                    LastError = $"Could not build floor {floor + 1} of seed {seed}.";
+                    // What this peer had before, for the offline floor it goes back to.
+                    run.Seed = previousSeed;
+                    run.Parameters = previousParameters;
+                    LastError = _failure = $"Could not build floor {floor + 1} of seed {seed}.";
                     session.Shutdown();
                     return;
                 }
@@ -485,8 +548,9 @@ namespace Phazeless.Net
                 if (ours != signature)
                     Debug.LogError($"[PhazelessNet] {Label}: built a different dungeon from the host's seed {seed}: signature {ours:X8}, the host's {signature:X8}. The host will refuse it.");
                 // Snapshots of the old floor's crates still on their way are older than this.
-                double notBefore = floorStart * NetProtocol.StampUnit;
-                session.SetLooseBodies(run.World.Crates, notBefore - 1e-6);
+                // Snapshots stamped at the floor's start or before are the old floor's.
+                session.SetLooseBodies(run.World.Crates, floorStart * NetProtocol.StampUnit);
+                session.ShownEpoch = epoch; // its characters may be shown now
                 SendReady(epoch, ours);
                 Log($"built floor epoch={epoch} floor={floor + 1} seed={run.Layout.Seed} signature={ours:X8} host={signature:X8} crates={run.World.Crates.Count}");
             }

@@ -495,10 +495,14 @@ if [ -n "$SIG2" ]; then
   check "client E: built floor 2 (seed 13) with the host's signature $SIG2" has "$E" "\[PhazelessNet\] built floor epoch=2 floor=2 seed=13 signature=$SIG2 host=$SIG2 "
   check "client E: its run says floor 2 too" has "$E" "\[PhazelessDungeon\] floor=2 seed=13 .*signature=$SIG2 following=host"
 fi
-# The doors: what the host opened, the client saw open, in the same order (floor 1).
-host_doors=$(facts "$DH" "\[PhazelessDungeon\] (door=[0-9]+ open=True|floor=2 )" | sed -n '/floor=2 /q;p' | sed 's/.*\(door=[0-9]* open=True\).*/\1/' | sort -u | tr '\n' ' ')
-client_doors=$(facts "$E" "\[PhazelessDungeon\] (door=[0-9]+ open=True|floor=2 )" | sed -n '/floor=2 /q;p' | sed 's/.*\(door=[0-9]* open=True\).*/\1/' | sort -u | tr '\n' ' ')
-if [ -n "$host_doors" ] && [ "$host_doors" = "$client_doors" ]; then pass "client E saw the same doors open on floor 1 as the host: $host_doors"; else fail "doors on floor 1: host '$host_doors' client E '$client_doors'"; fi
+# The doors: what the host opened on floor 1, the client saw open, in the same order. (Door 0
+# opens as the floor is built, on each side at its own moment: the doors after it are compared.)
+floor1_doors() { # floor1_doors <log> <regex of the floor-1 line> <regex of the floor-2 line>
+  awk -v a="$2" -v b="$3" '$0 ~ b { exit } go && /\[PhazelessDungeon\] door=[1-9][0-9]* open=True/ { sub(/\r$/, ""); sub(/.*door=/, "door="); print } $0 ~ a { go = 1 }' "$1" | tr '\n' ' '
+}
+host_doors=$(floor1_doors "$DH" "PhazelessNet. floor epoch=1 " "PhazelessNet. floor epoch=2 ")
+client_doors=$(floor1_doors "$E" "PhazelessNet. built floor epoch=1 " "PhazelessNet. built floor epoch=2 ")
+if [ -n "$host_doors" ] && [ "$host_doors" = "$client_doors" ]; then pass "client E saw the same doors open on floor 1 as the host, in the same order: $host_doors"; else fail "doors on floor 1: host '$host_doors' client E '$client_doors'"; fi
 # Doors only ever open: a peer that saw one close was told about the wrong floor.
 for f in "$DH" "$E" "$F"; do
   [ -f "$f" ] || continue
@@ -506,7 +510,8 @@ for f in "$DH" "$E" "$F"; do
 done
 # The deaths: every skeleton that died on the host on floors 1 and 2 died on client E (the
 # host may go on playing after E has left, so later floors are not compared).
-upto3() { awk '/\[PhazelessNet\] (floor|built floor) epoch=3 / { exit } { print }' "$1"; }
+# (Host side: also only before client E left, which may be before the host stops playing.)
+upto3() { awk '/\[PhazelessNet\] (floor|built floor) epoch=3 |\[PhazelessNet\] client disconnected id=1 / { exit } { print }' "$1"; }
 host_dead=$(upto3 "$DH" | grep -E "\[PhazelessNet\] died net=[0-9]+ kind=Skeleton" | tr -d '\r' | sed 's/.*died //' | sort -u | tr '\n' ' ')
 client_dead=$(upto3 "$E" | grep -E "\[PhazelessNet\] died net=[0-9]+ kind=Skeleton" | tr -d '\r' | sed 's/.*died //' | sort -u | tr '\n' ' ')
 if [ -n "$host_dead" ] && [ "$host_dead" = "$client_dead" ]; then pass "client E saw the same skeletons die as the host on floors 1-2: $host_dead"; else fail "skeleton deaths on floors 1-2: host '$host_dead' client E '$client_dead'"; fi
@@ -518,7 +523,9 @@ for id in $skel_ids; do
   hurt=$((hurt + $(count "$DH" "\[PhazelessNet\] damaged net=$id kind=Skeleton")))
   cut=$((cut + $(count "$DH" "\[PhazelessNet\] sword net=($player_ids) hit=$id ")))
 done
-if [ "$hurt" -ge 2 ] && [ "$hurt" -eq "$cut" ]; then pass "dungeon host: the skeletons lost health $hurt time(s), each a sword blow"; else fail "dungeon host: skeletons hurt $hurt time(s), sword blows on them $cut"; fi
+# (A skeleton that fell out of the dungeon is killed with one hit that is no blow: logged as "lost skeleton".)
+lost=$(count "$DH" "\[PhazelessDungeon\] lost skeleton=")
+if [ "$hurt" -ge 2 ] && [ "$hurt" -eq $((cut + lost)) ]; then pass "dungeon host: the skeletons lost health $hurt time(s): $cut sword blow(s), $lost fall(s) out of the dungeon"; else fail "dungeon host: skeletons hurt $hurt time(s), sword blows on them $cut, lost $lost"; fi
 read pairs max where <<<"$(compare_traces "$DH" "$E")"
 if [ "$pairs" -ge 100 ] && less_than "$max" "$TOLERANCE"; then pass "client E vs dungeon host: $pairs (body, host time) pairs, max distance $max m (at $where)"; else fail "client E vs dungeon host: $pairs pairs, max distance $max m (at $where), tolerance $TOLERANCE"; fi
 # The late joiner: the cleared state at once.
