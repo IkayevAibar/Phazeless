@@ -45,16 +45,34 @@ namespace Phazeless.Net
     ///             clear (Attack was let go within the frames the packet covers) is still applied
     ///             under Attack: the host lets go one physics step later.
     ///
+    ///  phz.dstate host -> clients, the dungeon only, reliable (ReliableSequenced): the whole
+    ///             state of the run, sent when a client joins and whenever it changes. 41 bytes:
+    ///               uint          the layout's signature (DungeonLayout.Signature)
+    ///               int           seed of the first floor (floor n is built from seed + n)
+    ///               int           floor (0 for the first)
+    ///               byte x 3      rooms per floor, smallest and largest room edge (metres)
+    ///               byte          flags: 1 = no enemies
+    ///               uint          host time at which this floor began, in StampUnit seconds
+    ///               3 x uint      doors open, rooms awake, rooms cleared (one bit each)
+    ///               byte          exit open
+    ///               uint          sequence number (the client applies only newer ones)
+    ///               uint          floor epoch: how many floors this session has built
+    ///  phz.dready client -> host, the dungeon only, reliable: "I have built floor epoch E and
+    ///             my layout's signature is S" (2 x uint). The host compares S with its own
+    ///             and puts the client out if they differ; until then it sends the client no
+    ///             loose-body snapshots for that floor.
+    ///
     /// Everything else (who exists, what kind and colour, health, hits) goes through Netcode's
     /// reliable channel: spawn messages, NetworkVariables and an RPC on <see cref="NetCharacter"/>.
     ///
     /// Versions: 1 - players and the training dummy. 2 - a third kind of character, the
     /// skeleton (NetCharacterKind.Skeleton); a version 1 peer would not know how to build it.
+    /// 3 - the dungeon: phz.dstate and phz.dready.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 2;
+        public const ushort Version = 3;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
@@ -62,6 +80,8 @@ namespace Phazeless.Net
         public const string PoseMessage = "phz.pose";
         public const string WorldMessage = "phz.world";
         public const string IntentMessage = "phz.intent";
+        public const string DungeonStateMessage = "phz.dstate";
+        public const string DungeonReadyMessage = "phz.dready";
 
         /// <summary>A snapshot is sent every this many physics steps: 30 Hz at 60 Hz physics.</summary>
         public const int SnapshotEveryFixedSteps = 2;

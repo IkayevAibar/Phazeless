@@ -844,7 +844,11 @@ namespace Phazeless.AI
         /// </summary>
         int NoRoomForTheCut(Vector3 dir, float distance)
         {
-            if (Probe(dir, distance, SwordLineHeight, SwordLineRadius, false, out var inTheWay))
+            // In a world of rooms the line stops short of the target: a wall right behind a
+            // target (its back against it) is not in the way of a cut at the target, and would
+            // otherwise send the skeleton round and round it. Without a World: as it always was.
+            float lineReach = World != null ? Mathf.Max(0.1f, distance - SwordLineRadius - 0.1f) : distance;
+            if (Probe(dir, lineReach, SwordLineHeight, SwordLineRadius, false, out var inTheWay))
             {
                 var right = Vector3.Cross(Vector3.up, dir);
                 return Vector3.Dot(inTheWay - _ragdoll.Pelvis.position, right) > 0f ? -1 : 1;

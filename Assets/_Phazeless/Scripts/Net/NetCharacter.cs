@@ -112,6 +112,8 @@ namespace Phazeless.Net
         public CharacterIntentDriver Driver { get; private set; }
         public PlayerController Controller { get; private set; }
         public ScriptedIntentBot Bot { get; private set; }
+        /// <summary>What drives this peer's own player when the session's LocalControlFactory made it (the dungeon autopilot).</summary>
+        public ICharacterIntentSource CustomControl { get; private set; }
         /// <summary>Host: what drives a skeleton; null for other kinds and on clients.</summary>
         public SkeletonBrain Brain { get; private set; }
 
@@ -173,6 +175,48 @@ namespace Phazeless.Net
         bool _pendingToggleLimp, _pendingShove;
         bool _carryingSwing; // Attack is held on for swing that came with its release (see ApplyRemoteIntent)
         double _carryFixedTime;
+
+        /// <summary>
+        /// The running counters of a player's intent stream, on either end: when a player's
+        /// character is made anew (the dungeon's next floor) the new one takes them over, so the
+        /// stream goes on as if nothing had happened. Without that the new character on the host
+        /// would count from zero while packets of the old one are still on their way: one of
+        /// those would make every packet of the new one look old, for as long as the old one lived.
+        /// </summary>
+        internal struct IntentCounters
+        {
+            public ushort SendSeq;
+            public double SentSwingX, SentSwingY;
+            public byte SentLimp, SentShove;
+            public bool Any;
+            public ushort LastSeq;
+            public double LastTime;
+            public int LastSwingX, LastSwingY;
+            public byte LastLimp, LastShove;
+        }
+
+        internal IntentCounters SaveIntentCounters() => new IntentCounters
+        {
+            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount,
+            Any = _intentAny, LastSeq = _lastSeq, LastTime = _lastIntentTime, LastSwingX = _lastSwingX, LastSwingY = _lastSwingY,
+            LastLimp = _lastLimpCount, LastShove = _lastShoveCount,
+        };
+
+        internal void RestoreIntentCounters(in IntentCounters c)
+        {
+            _sendSeq = c.SendSeq;
+            _sentSwingX = c.SentSwingX;
+            _sentSwingY = c.SentSwingY;
+            _sentLimpCount = c.SentLimp;
+            _sentShoveCount = c.SentShove;
+            _intentAny = c.Any;
+            _lastSeq = c.LastSeq;
+            _lastIntentTime = c.LastTime;
+            _lastSwingX = c.LastSwingX;
+            _lastSwingY = c.LastSwingY;
+            _lastLimpCount = c.LastLimp;
+            _lastShoveCount = c.LastShove;
+        }
 
         void Awake()
         {
@@ -323,13 +367,14 @@ namespace Phazeless.Net
         {
             // The host applies its own player's intent directly, as offline; a client only captures.
             bool applyLocally = IsServer;
-            if (Session.LocalBot.HasValue)
+            if (Session.LocalControlFactory != null) CustomControl = Session.LocalControlFactory(Body, applyLocally);
+            if (CustomControl == null && Session.LocalBot.HasValue)
             {
                 Bot = Body.AddComponent<ScriptedIntentBot>();
                 Bot.Script = Session.LocalBot.Value;
                 Bot.ApplyLocally = applyLocally;
             }
-            else
+            else if (CustomControl == null)
             {
                 Controller = Body.AddComponent<PlayerController>(); // brings a CharacterIntentDriver if there is none
                 Controller.ApplyLocally = applyLocally;
@@ -498,7 +543,7 @@ namespace Phazeless.Net
                 HasPose = true;
                 SetVisible(true);
                 if (Health != null) Health.enabled = true;
-                if (IsLocalCharacter && Controller == null && Bot == null) AttachLocalControl();
+                if (IsLocalCharacter && Controller == null && Bot == null && CustomControl == null) AttachLocalControl();
             }
         }
 
@@ -527,7 +572,8 @@ namespace Phazeless.Net
             _nextIntentSend = Math.Max(_nextIntentSend + NetProtocol.IntentSendInterval, now - NetProtocol.IntentSendInterval);
 
             CharacterIntent intent;
-            if (Bot != null) intent = Bot.ConsumeIntent();
+            if (CustomControl != null) intent = CustomControl.ConsumeIntent();
+            else if (Bot != null) intent = Bot.ConsumeIntent();
             else if (Controller != null) intent = Controller.ConsumeIntent();
             else return;
 

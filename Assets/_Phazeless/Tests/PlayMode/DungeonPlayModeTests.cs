@@ -329,12 +329,198 @@ namespace Phazeless.Tests
             var nav = new DungeonNavGrid(layout, doorsClosed: true);
             var door = layout.Doors[1];
             Assert.IsFalse(nav.Reachable(door.InFrontOf, door.Beyond), "a closed door lets the path through");
-            Assert.IsTrue(nav.Reachable(layout.PlayerStarts[0], door.InFrontOf) || !nav.IsDoorOpen(0), "sanity");
+            // The first room's own floor is all one piece with every door closed; its way out is not.
+            Assert.IsTrue(nav.Reachable(layout.PlayerStarts[0], layout.Doors[0].InFrontOf), "the first room is cut in two");
+            Assert.IsFalse(nav.Reachable(layout.PlayerStarts[0], layout.Doors[0].Beyond), "the first room's closed door lets the path through");
             nav.SetDoorOpen(1, true);
             Assert.IsTrue(nav.Reachable(door.InFrontOf, door.Beyond), "an open door does not let the path through");
             var path = new List<Vector2>();
             Assert.IsTrue(nav.FindPath(door.InFrontOf, door.Beyond, path));
             foreach (var p in path) Assert.IsTrue(nav.IsWalkableAt(p));
+        }
+
+        [UnityTest]
+        public IEnumerator Run_ANextFloorThatCannotBeMade_LeavesThePresentFloorAsItIs()
+        {
+            var run = MakeRun();
+            run.Seed = 3;
+            Assert.IsTrue(run.StartFloor(0));
+            var world = run.World;
+            uint signature = run.Layout.Signature;
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("made to fail by a test"));
+            DungeonGenerator.FailForTests = seed => seed == 4;
+            bool built;
+            try { built = run.StartFloor(1); }
+            finally { DungeonGenerator.FailForTests = null; }
+            yield return null;
+            Assert.IsFalse(built);
+            Assert.AreEqual(0, run.Floor, "the floor number moved on");
+            Assert.IsTrue(world != null && world == run.World, "the present floor was taken away");
+            Assert.AreEqual(signature, run.Layout.Signature);
+            Assert.IsTrue(run.World.gameObject.activeInHierarchy);
+            Assert.IsTrue(run.StartFloor(1), "the next floor could not be built once the generator worked again");
+            Object.Destroy(run.gameObject);
+            _errors.RemoveAll(e => e.Contains("made to fail by a test"));
+            AssertNoErrors("next floor failing");
+        }
+
+        /// <summary>Move a whole character (every body of it) by <paramref name="offset"/>, as if it had been thrown there.</summary>
+        static void Throw(GameObject character, Vector3 offset)
+        {
+            foreach (var rb in character.GetComponentsInChildren<Rigidbody>())
+            {
+                rb.position += offset;
+                rb.transform.position += offset;
+                rb.linearVelocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+        }
+
+        [UnityTest]
+        public IEnumerator Room_ASkeletonThrownOutOfTheDungeon_Dies_AndItsRoomStillClears()
+        {
+            var run = MakeRun();
+            var p = DungeonParameters.Default;
+            p.RoomCount = 3;
+            run.Parameters = p;
+            run.Seed = 21;
+            run.StartFloor(0); // one skeleton in room 1
+            var skeleton = run.Skeletons[1][0];
+            var health = skeleton.GetComponent<Health>();
+            var door = run.World.Doors[1];
+            // Far beyond every wall: no floor under it.
+            var bounds = run.Layout.Bounds();
+            Throw(skeleton.gameObject, new Vector3(bounds.MaxX + 30f - skeleton.transform.position.x, 0f, 0f));
+            double thrown = Time.timeAsDouble;
+            yield return RunUntil(() => door.IsOpen, 10f);
+            Debug.Log($"[TEST] lost skeleton: dead {health.IsDead} after {N(Time.timeAsDouble - thrown)} s, at y {N(skeleton.GetComponent<ActiveRagdoll>().Pelvis.position.y)}; room 1 clear {run.IsCleared(1)}, door 1 open {door.IsOpen}");
+            Assert.IsTrue(health.IsDead, "a skeleton out of the dungeon did not die");
+            Assert.IsTrue(run.IsCleared(1) && door.IsOpen, "its room did not clear");
+            Object.Destroy(run.gameObject);
+            AssertNoErrors("lost skeleton");
+        }
+
+        [UnityTest]
+        public IEnumerator Room_WhoseSkeletonsAreDestroyedWithoutDying_StillClears()
+        {
+            var run = MakeRun();
+            var p = DungeonParameters.Default;
+            p.RoomCount = 3;
+            run.Parameters = p;
+            run.Seed = 21;
+            run.StartFloor(2); // two skeletons in room 1
+            Assert.AreEqual(2, run.Skeletons[1].Count);
+            foreach (var s in run.Skeletons[1]) Object.Destroy(s.gameObject);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(run.IsCleared(1) && run.World.Doors[1].IsOpen, "a room whose skeletons are gone did not clear");
+            Assert.IsFalse(run.IsCleared(2), "the next room cleared too");
+            Object.Destroy(run.gameObject);
+            AssertNoErrors("gone skeletons");
+        }
+
+        [UnityTest]
+        public IEnumerator Player_WhoFallsOutOfTheDungeon_IsPutBackAtTheFloorsStart()
+        {
+            var go = new GameObject("Dungeon");
+            go.SetActive(false);
+            var boot = go.AddComponent<DungeonBootstrap>();
+            boot.ReadCommandLine = false;
+            boot.Seed = 7;
+            boot.NoEnemies = true;
+            go.SetActive(true);
+            var old = boot.Player;
+            var bounds = boot.Run.Layout.Bounds();
+            Throw(old, new Vector3(0f, 0f, bounds.MinZ - 30f));
+            yield return RunUntil(() => boot.Player != old, 10f);
+            Assert.IsTrue(boot.Player != old && boot.Player != null, "the player who fell out was not put back");
+            yield return Run(2f);
+            var body = boot.Player.GetComponent<ActiveRagdoll>();
+            var start = V3(boot.Run.Layout.PlayerStarts[0]);
+            Debug.Log($"[TEST] lost player: back {N(Flat(body.Pelvis.position, start))} m from the start, pelvis at {N(body.Pelvis.position.y)} m");
+            Assert.That(Flat(body.Pelvis.position, start), Is.LessThan(0.5f));
+            Assert.That(body.Pelvis.position.y, Is.InRange(0.7f, 1.2f), "the player put back does not stand");
+            Assert.IsTrue(old == null, "the player who fell is still there");
+            Object.Destroy(go);
+            AssertNoErrors("lost player");
+        }
+
+        [UnityTest]
+        public IEnumerator Door_CountsAsAWayThrough_OnlyOnceItIsAllTheWayDown()
+        {
+            var run = MakeRun();
+            var p = DungeonParameters.Default;
+            p.RoomCount = 3;
+            run.Parameters = p;
+            run.Seed = 21;
+            run.StartFloor(0);
+            var d = run.Layout.Doors[1];
+            var door = run.World.Doors[1];
+            door.SetOpen(true);
+            Assert.IsTrue(door.IsOpen);
+            Assert.IsFalse(door.IsPassable);
+            Assert.IsFalse(run.Nav.Reachable(d.InFrontOf, d.Beyond), "the path goes through a door that is still up");
+            Assert.IsFalse(run.SamePart(V3(d.InFrontOf), V3(d.Beyond)), "the rooms are one part while the door is still up");
+            yield return Run(DungeonDoor.OpenSeconds * 0.5f);
+            Assert.IsFalse(run.Nav.Reachable(d.InFrontOf, d.Beyond), "the path goes through a half-sunk door");
+            yield return Run(DungeonDoor.OpenSeconds * 0.5f + 0.2f);
+            Assert.IsTrue(door.IsPassable);
+            Assert.IsTrue(run.Nav.Reachable(d.InFrontOf, d.Beyond), "the path does not go through the door once it is down");
+            Assert.IsTrue(run.SamePart(V3(d.InFrontOf), V3(d.Beyond)));
+            Object.Destroy(run.gameObject);
+            AssertNoErrors("passable door");
+        }
+
+        [UnityTest]
+        public IEnumerator Run_FollowingAHost_NeverClosesADoorThatIsOpen()
+        {
+            var run = MakeRun();
+            run.FollowsHost = true;
+            run.Seed = 21;
+            run.StartFloor(0);
+            run.ApplyState(new DungeonState { DoorsOpen = 0b11 }, immediately: true);
+            Assert.IsTrue(run.World.Doors[1].IsOpen);
+            run.ApplyState(new DungeonState { DoorsOpen = 0b01 }, immediately: false); // out of date, or about another floor
+            yield return null;
+            Assert.IsTrue(run.World.Doors[1].IsOpen, "a door was closed (on whoever might stand in it)");
+            Object.Destroy(run.gameObject);
+            AssertNoErrors("open only");
+        }
+
+        [Test]
+        public void CommandLine_SaysWhichSceneAndWhy_AndASeedGivenIsUsedAsItIs()
+        {
+            DungeonCommandLine Parse(params string[] args) => DungeonCommandLine.Parse(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Prepend(args, "Phazeless.exe")));
+            Assert.IsFalse(Parse().GoToSandbox);
+            Assert.IsFalse(Parse("-phazelessHost", "7777").GoToSandbox, "host means the dungeon");
+            Assert.IsFalse(Parse("-phazelessJoin", "1.2.3.4", "-phazelessTrace", "-phazelessQuitAfter", "5").GoToSandbox);
+            Assert.IsTrue(Parse("-phazelessSandbox", "-phazelessHost").GoToSandbox);
+            foreach (var only in new[] { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents" })
+            {
+                var o = Parse(only, "1");
+                Assert.IsTrue(o.GoToSandbox, only);
+                StringAssert.Contains(only, o.SceneReason);
+            }
+            StringAssert.Contains("neither", Parse("-phazelessHost").SceneReason);
+            var zero = Parse("-phazelessDungeonSeed", "0");
+            Assert.AreEqual(0, zero.Seed);
+            // ... and the bootstrap uses it: 0 is a seed, not "pick one".
+            DungeonBootstrap.SeedOverrideForTests = 0;
+            var go = new GameObject("Dungeon");
+            try
+            {
+                go.SetActive(false);
+                var boot = go.AddComponent<DungeonBootstrap>();
+                boot.ReadCommandLine = false;
+                boot.NoEnemies = true;
+                go.SetActive(true);
+                Assert.AreEqual(0, boot.Run.Layout.Seed, "an explicit seed 0 became a clock seed");
+            }
+            finally
+            {
+                DungeonBootstrap.SeedOverrideForTests = null;
+                Object.DestroyImmediate(go);
+            }
         }
 
         // ------------------------------------------------------------------ the built world
@@ -669,6 +855,65 @@ namespace Phazeless.Tests
             AssertNoErrors("without path finding");
         }
 
+        /// <summary>
+        /// One room (14 x 12 m) with something in it: an inner wall from the west wall at z = 6
+        /// (x 0 .. 10), or a pillar (1 m square) at (7, 6). The skeleton stands at (7, 1.5) and
+        /// its target is pressed against the south face of the obstacle, straight north of it.
+        /// </summary>
+        IEnumerator SkeletonHitsATargetAgainst(bool innerWall, float within)
+        {
+            var layout = new DungeonLayout { Seed = 0, Parameters = DungeonParameters.Default };
+            layout.Rooms.Add(new RoomLayout { Index = 0, Interior = new Box2(0f, 0f, 14f, 12f) });
+            layout.Rooms.Add(new RoomLayout { Index = 1, Interior = new Box2(0f, 13f, 14f, 23f) });
+            DungeonGenerator.Join(layout, 0, 1, Direction.North, 11);
+            DungeonGenerator.AddWalls(layout);
+            Box2 obstacle = innerWall ? new Box2(0f, 5.75f, 10f, 6.25f) : new Box2(6.5f, 5.5f, 7.5f, 6.5f);
+            layout.Solids.Add(new Solid { Kind = innerWall ? SolidKind.InnerWall : SolidKind.Pillar, Room = 0, Area = obstacle });
+            layout.Rooms[0].EnemySpawns.Add(new Vector2(7f, 1.5f));
+            layout.Rooms[0].EnemiesFace = new Vector2(7f, 10f);
+            layout.PlayerStarts.Add(new Vector2(2.5f, 17f));
+            layout.PlayersFace = Vector2.down;
+            layout.Exit = new Vector2(11.5f, 20.5f);
+            layout.Signature = layout.ComputeSignature();
+            var run = MakeRun();
+            run.StartWithLayout(layout);
+            var skeleton = run.Skeletons[0][0];
+            // Pressed against the south face: the pelvis 0.3 m from it.
+            var target = MakeCharacter("Target", new Vector3(7f, 0f, obstacle.MinZ - 0.3f), 180f, Faction.Players, armed: false);
+            target.Health.MaxHealth = 100000f;
+            run.Wake(0);
+            int blows = 0, switches = 0;
+            bool lastWaypoint = false;
+            int lastFrames = 0;
+            var arm = skeleton.GetComponent<SwordArmController>();
+            Assert.IsTrue(arm.EnsureInitialized());
+            arm.Sword.Hit += (hit, t, dmg) => { if (t == target.Health) blows++; };
+            double began = Time.timeAsDouble, first = -1;
+            yield return RunUntil(() => blows > 0, within + 10f, () =>
+            {
+                bool waypoint = skeleton.WaypointFrames != lastFrames;
+                lastFrames = skeleton.WaypointFrames;
+                if (waypoint != lastWaypoint) switches++;
+                lastWaypoint = waypoint;
+                if (blows > 0 && first < 0) first = Time.timeAsDouble - began;
+            });
+            if (blows > 0 && first < 0) first = Time.timeAsDouble - began;
+            string what = innerWall ? "an inner wall" : "a pillar";
+            Debug.Log($"[TEST] target against {what}: first blow after {N(first)} s; waypoint frames {skeleton.WaypointFrames}, switches between walking a path and not {switches}, " +
+                      $"sidesteps {skeleton.Sidesteps}, attacks begun {skeleton.AttacksStarted}, cuts {skeleton.CutsMade}, skeleton pelvis {N(Flat(skeleton.GetComponent<ActiveRagdoll>().Pelvis.position, target.Position))} m from the target's; target pelvis {N(Flat(target.Position, new Vector3(7f, 0f, obstacle.MinZ)))} m from the face at the end");
+            Assert.That(first, Is.GreaterThanOrEqualTo(0), $"the skeleton never hit a target standing against {what}");
+            Assert.That(first, Is.LessThan(within), $"the skeleton took too long to hit a target standing against {what}");
+            Object.Destroy(target.Go);
+            Object.Destroy(run.gameObject);
+            AssertNoErrors("target against " + what);
+        }
+
+        [UnityTest]
+        public IEnumerator Skeleton_HitsATargetStandingAgainstAnInnerWall() => SkeletonHitsATargetAgainst(innerWall: true, within: 10f);
+
+        [UnityTest]
+        public IEnumerator Skeleton_HitsATargetStandingAgainstAPillar() => SkeletonHitsATargetAgainst(innerWall: false, within: 10f);
+
         // ------------------------------------------------------------------ the next floor, the camera, the scene
 
         [UnityTest]
@@ -791,17 +1036,25 @@ namespace Phazeless.Tests
                 loaded = true;
             }
             SceneManager.sceneLoaded += OnLoaded;
+            // A fixed layout, not the clock's: the same floor in every run of this test.
+            DungeonBootstrap.SeedOverrideForTests = 12;
             try
             {
                 SceneManager.LoadScene(DungeonScenePath, LoadSceneMode.Single);
                 for (int i = 0; i < 300 && !loaded; i++) yield return null;
             }
-            finally { SceneManager.sceneLoaded -= OnLoaded; }
+            finally
+            {
+                SceneManager.sceneLoaded -= OnLoaded;
+                DungeonBootstrap.SeedOverrideForTests = null;
+            }
             Assert.IsTrue(loaded, $"{DungeonScenePath} did not load (is it in the build settings?)");
             var boot = Object.FindAnyObjectByType<DungeonBootstrap>();
             Assert.IsNotNull(boot, "the Dungeon scene has no DungeonBootstrap");
             var run = boot.Run;
             Assert.IsNotNull(run.Layout);
+            Assert.AreEqual(12, run.Layout.Seed, "the scene did not take the test's seed");
+            Assert.IsNotNull(boot.GetComponent<Phazeless.Net.DungeonNetwork>(), "the Dungeon scene has no co-op (DungeonNetwork)");
             Assert.AreEqual(_loadedScene, boot.Player.scene, "the player is not in the Dungeon scene");
             Assert.AreEqual(_loadedScene, run.World.gameObject.scene, "the floor is not in the Dungeon scene");
             int skeletons = 0;

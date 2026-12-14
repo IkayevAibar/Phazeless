@@ -99,6 +99,31 @@ namespace Phazeless.Net
         public event Action<NetSession, string> Stopped;
         public event Action<NetCharacter> CharacterSpawned;
         public event Action<NetCharacter> CharacterDespawned;
+        /// <summary>Host: a remote client is in (its player has been spawned).</summary>
+        public event Action<NetSession, ulong> ClientJoined;
+        /// <summary>Host: a remote client has gone.</summary>
+        public event Action<NetSession, ulong> ClientLeft;
+
+        /// <summary>
+        /// Host: which remote clients get the loose bodies' snapshots (phz.world). Null: all. The
+        /// dungeon sends them only to clients that have built the floor they belong to.
+        /// </summary>
+        public Func<ulong, bool> WorldSnapshotFilter;
+        /// <summary>
+        /// Client: false while this peer cannot show the world yet (the dungeon: its floor is not
+        /// built): the characters stay hidden and unposed. True by default (the sandbox).
+        /// </summary>
+        public bool ShowWorld { get; set; } = true;
+        /// <summary>
+        /// Set before starting: makes what drives this peer's own player instead of the keyboard
+        /// and mouse (the body, and whether to apply the intent to it directly: true on the host).
+        /// Takes precedence over <see cref="LocalBot"/>. Null: the devices (or the bot).
+        /// </summary>
+        public Func<GameObject, bool, Phazeless.Character.ICharacterIntentSource> LocalControlFactory { get; set; }
+        /// <summary>Host: the clients in the session other than the host's own.</summary>
+        public IReadOnlyList<ulong> RemoteClients => _remoteClients;
+        /// <summary>Client: loose-body snapshots thrown away because they were older than the present set of bodies.</summary>
+        public int StaleWorldMessages { get; private set; }
 
         // Client statistics, for logs and tests.
         public PlayoutClock Clock { get; } = new PlayoutClock();
@@ -138,10 +163,13 @@ namespace Phazeless.Net
         StampUnwrapper _stamps;
         RigidbodyPuppetState[] _loosePuppets;
         PoseTimeline _worldTimeline;
+        double _worldNotBefore = double.NegativeInfinity;
+        readonly List<ulong> _worldRecipients = new List<ulong>();
         Vector3[] _worldPositions;
         Quaternion[] _worldRotations;
         readonly List<Renderer> _hiddenLooseRenderers = new List<Renderer>();
 
+        NetCharacter.IntentCounters? _savedLocalCounters;
         bool _stopRequested;
         bool _finished;
         bool _restoreRunInBackground;
@@ -459,6 +487,7 @@ namespace Phazeless.Net
             if (!_remoteClients.Contains(clientId)) _remoteClients.Add(clientId);
             var character = SpawnPlayerFor(clientId);
             Log($"client connected id={clientId} slot={(character != null ? character.Info.Slot : -1)} players={Manager.ConnectedClientsIds.Count}");
+            ClientJoined?.Invoke(this, clientId);
         }
 
         void OnClientDisconnected(ulong clientId)
@@ -476,15 +505,115 @@ namespace Phazeless.Net
                     character.NetworkObject.Despawn(true);
             }
             Log($"client disconnected id={clientId} players={Mathf.Max(0, Manager.ConnectedClientsIds.Count)}");
+            ClientLeft?.Invoke(this, clientId);
+        }
+
+        /// <summary>Host: put a client out of the session, with the reason it is told.</summary>
+        public void DisconnectClient(ulong clientId, string reason)
+        {
+            if (State != NetSessionState.Hosting || Manager == null || clientId == Manager.LocalClientId) return;
+            Log($"disconnecting client id={clientId}: {reason}");
+            Manager.DisconnectClient(clientId, reason);
+        }
+
+        /// <summary>
+        /// Host: every player's character goes and a new one stands at its slot's spawn point
+        /// (<see cref="NetWorld.PlayerSpawns"/>), full of health: a new floor. The bodies are
+        /// made anew rather than moved: there is no teleport for a ragdoll that walks (its feet
+        /// keep places in the world). The new characters have new ids, so nothing of the old
+        /// ones (poses on the way, intent counters) is carried over.
+        /// </summary>
+        public void RespawnPlayers()
+        {
+            if (State != NetSessionState.Hosting) return;
+            _scratchIds.Clear();
+            foreach (var pair in _playerByClient) _scratchIds.Add(pair.Key);
+            _scratchIds.Sort(); // the host first, then the clients in the order they came: the same every time
+            var counters = new Dictionary<ulong, NetCharacter.IntentCounters>();
+            foreach (var clientId in _scratchIds)
+            {
+                if (_playerByClient.TryGetValue(clientId, out var old) && old != null && old.IsSpawned)
+                {
+                    counters[clientId] = old.SaveIntentCounters(); // the stream goes on into the new one
+                    old.NetworkObject.Despawn(true);
+                }
+                _playerByClient.Remove(clientId);
+            }
+            Physics.SyncTransforms();
+            foreach (var clientId in _scratchIds)
+            {
+                if (clientId != Manager.LocalClientId && !_remoteClients.Contains(clientId)) continue;
+                var fresh = SpawnPlayerFor(clientId);
+                if (fresh != null && counters.TryGetValue(clientId, out var c)) fresh.RestoreIntentCounters(in c);
+            }
+        }
+
+        /// <summary>
+        /// Host: one player's character goes and a new one stands at its slot's spawn point (a
+        /// player that fell out of the world). As <see cref="RespawnPlayers"/>, for one.
+        /// </summary>
+        public NetCharacter RespawnPlayer(ulong clientId)
+        {
+            if (State != NetSessionState.Hosting) return null;
+            if (clientId != Manager.LocalClientId && !_remoteClients.Contains(clientId)) return null;
+            NetCharacter.IntentCounters? counters = null;
+            if (_playerByClient.TryGetValue(clientId, out var old) && old != null && old.IsSpawned)
+            {
+                counters = old.SaveIntentCounters();
+                old.NetworkObject.Despawn(true);
+            }
+            _playerByClient.Remove(clientId);
+            Physics.SyncTransforms();
+            var fresh = SpawnPlayerFor(clientId);
+            if (fresh != null && counters.HasValue) fresh.RestoreIntentCounters(counters.Value);
+            return fresh;
+        }
+
+        /// <summary>
+        /// The world's loose bodies are now these (a new floor of the dungeon), in the order every
+        /// peer agrees on. Host: the snapshots carry these from now on. Client: the old ones (if
+        /// still there) are simulated again, these become puppets, hidden until their first
+        /// snapshot; snapshots stamped before <paramref name="notBeforeHostTime"/> (still on
+        /// their way, for the old bodies) are thrown away.
+        /// </summary>
+        public void SetLooseBodies(IReadOnlyList<Rigidbody> bodies, double notBeforeHostTime)
+        {
+            bodies = bodies ?? Array.Empty<Rigidbody>();
+            if (State != NetSessionState.Connected || !_clientOnline)
+            {
+                World.LooseBodies = bodies;
+                return;
+            }
+            if (_loosePuppets != null)
+            {
+                var old = World.LooseBodies;
+                for (int i = 0; i < _loosePuppets.Length && i < old.Count; i++)
+                    if (old[i] != null) RigidbodyPuppet.Exit(old[i], _loosePuppets[i]);
+            }
+            ShowLooseBodies();
+            World.LooseBodies = bodies;
+            int n = bodies.Count;
+            _loosePuppets = new RigidbodyPuppetState[n];
+            for (int i = 0; i < n; i++)
+                if (bodies[i] != null) _loosePuppets[i] = RigidbodyPuppet.Enter(bodies[i]);
+            _worldTimeline = new PoseTimeline(n, 32, carryForward: true);
+            _worldPositions = new Vector3[n];
+            _worldRotations = new Quaternion[n];
+            _worldNotBefore = notBeforeHostTime;
+            HideLooseBodies();
         }
 
         NetCharacter SpawnPlayerFor(ulong clientId)
         {
             if (_playerByClient.TryGetValue(clientId, out var existing) && existing != null) return existing;
 
-            int slot = 0;
-            while (slot < NetProtocol.MaxPlayers - 1 && _slotByClient.ContainsValue(slot)) slot++;
-            _slotByClient[clientId] = slot;
+            // A client keeps its slot (and so its colour) for the whole session, through a new floor too.
+            if (!_slotByClient.TryGetValue(clientId, out int slot))
+            {
+                slot = 0;
+                while (slot < NetProtocol.MaxPlayers - 1 && _slotByClient.ContainsValue(slot)) slot++;
+                _slotByClient[clientId] = slot;
+            }
 
             // Colliders made or removed earlier in this frame (the offline characters) must be in
             // the physics world as they are now before asking it for a free place.
@@ -536,7 +665,14 @@ namespace Phazeless.Net
         {
             if (!_characters.Contains(character)) _characters.Add(character);
             _byNetworkId[character.NetworkObjectId] = character;
-            if (character.IsLocalCharacter) LocalPlayer = character;
+            if (character.IsLocalCharacter)
+            {
+                // Client: a new character of ours in place of one the host took away (the
+                // dungeon's next floor): its intent stream goes on where the old one's stopped.
+                if (_savedLocalCounters.HasValue && Manager != null && !Manager.IsServer) character.RestoreIntentCounters(_savedLocalCounters.Value);
+                _savedLocalCounters = null;
+                LocalPlayer = character;
+            }
             if (Manager != null && !Manager.IsServer)
                 Log($"sees {character.Info.Kind} net={character.NetworkObjectId} owner={character.OwnerClientId} slot={character.Info.Slot} mine={(character.IsLocalCharacter ? 1 : 0)} chars={_characters.Count}");
             CharacterSpawned?.Invoke(character);
@@ -546,7 +682,11 @@ namespace Phazeless.Net
         {
             if (!_characters.Remove(character)) return;
             _byNetworkId.Remove(character.NetworkObjectId);
-            if (LocalPlayer == character) LocalPlayer = null;
+            if (LocalPlayer == character)
+            {
+                LocalPlayer = null;
+                if (Manager != null && !Manager.IsServer) _savedLocalCounters = character.SaveIntentCounters();
+            }
             if (!_finished && Manager != null && !Manager.IsServer && !Manager.ShutdownInProgress)
                 Log($"lost {character.Info.Kind} net={character.NetworkObjectId} owner={character.OwnerClientId} chars={_characters.Count}");
             CharacterDespawned?.Invoke(character);
@@ -600,7 +740,15 @@ namespace Phazeless.Net
             }
 
             var bodies = World.LooseBodies;
-            for (int start = 0; start < bodies.Count; start += NetProtocol.MaxWorldBodiesPerMessage)
+            var recipients = _remoteClients;
+            if (WorldSnapshotFilter != null)
+            {
+                _worldRecipients.Clear();
+                foreach (var id in _remoteClients)
+                    if (WorldSnapshotFilter(id)) _worldRecipients.Add(id);
+                recipients = _worldRecipients;
+            }
+            for (int start = 0; recipients.Count > 0 && start < bodies.Count; start += NetProtocol.MaxWorldBodiesPerMessage)
             {
                 int count = Mathf.Min(NetProtocol.MaxWorldBodiesPerMessage, bodies.Count - start);
                 using (var writer = new FastBufferWriter(7 + count * 16, Allocator.Temp))
@@ -619,7 +767,7 @@ namespace Phazeless.Net
                         writer.WriteValueSafe(NetProtocol.PackRotation(rotation));
                     }
                     LastWorldBytes = writer.Length;
-                    messaging.SendNamedMessage(NetProtocol.WorldMessage, _remoteClients, writer, NetworkDelivery.Unreliable);
+                    messaging.SendNamedMessage(NetProtocol.WorldMessage, recipients, writer, NetworkDelivery.Unreliable);
                 }
             }
             SnapshotsSent++;
@@ -673,6 +821,11 @@ namespace Phazeless.Net
                 double hostTime = _stamps.Unwrap(stamp);
                 Clock.AddSample(hostTime, Time.timeAsDouble);
                 WorldMessagesReceived++;
+                if (hostTime < _worldNotBefore)
+                {
+                    StaleWorldMessages++; // about bodies that are no more (an earlier floor)
+                    return;
+                }
                 if (_worldTimeline == null || start + count > _worldTimeline.BodyCount ||
                     reader.Length - reader.Position < count * 16)
                 {
@@ -711,7 +864,7 @@ namespace Phazeless.Net
 
             if (State == NetSessionState.Hosting && _approvedPending.Count > 0) ForgetStaleApprovals();
 
-            if (_clientOnline && Clock.HasSync)
+            if (_clientOnline && Clock.HasSync && ShowWorld)
             {
                 // Show the world a little in the past, where there is a snapshot on either side.
                 RenderTime = Clock.HostTime(Time.timeAsDouble) - NetProtocol.InterpolationDelay;

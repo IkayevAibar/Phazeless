@@ -7,7 +7,8 @@ using UnityEngine;
 namespace Phazeless.EditorTools
 {
     /// <summary>
-    /// Creates Assets/_Phazeless/Scenes/Dungeon.unity (one GameObject with DungeonBootstrap) and
+    /// Creates Assets/_Phazeless/Scenes/Dungeon.unity (one GameObject with DungeonBootstrap and
+    /// DungeonNetwork) and
     /// puts it first in Build Settings, so the built game starts in the dungeon; the Sandbox
     /// scene stays in the build after it (-phazelessSandbox goes there).
     /// Menu: Phazeless > Create Dungeon Scene. Batch:
@@ -35,7 +36,9 @@ namespace Phazeless.EditorTools
         {
             System.IO.Directory.CreateDirectory("Assets/_Phazeless/Scenes");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            new GameObject("Dungeon").AddComponent<DungeonBootstrap>(); // a new seed every run unless -phazelessDungeonSeed
+            var go = new GameObject("Dungeon");
+            go.AddComponent<DungeonBootstrap>(); // a new seed every run unless -phazelessDungeonSeed
+            go.AddComponent<Phazeless.Net.DungeonNetwork>(); // Host / Join; does nothing until used
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.Refresh();
             PutFirstInBuild();

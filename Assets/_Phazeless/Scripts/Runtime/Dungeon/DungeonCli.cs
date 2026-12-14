@@ -12,8 +12,10 @@ namespace Phazeless.Dungeon
     ///
     ///   -phazelessSandbox                go to the Sandbox scene (the arena with the dummy and
     ///                                    the co-op panel) instead of the dungeon
-    ///   -phazelessHost, -phazelessJoin   co-op is still only in the sandbox: these go there too
-    ///                                    (and the sandbox then hosts or joins, as before)
+    ///   -phazelessHost, -phazelessJoin   co-op in the dungeon (DungeonNetworkCli); with
+    ///                                    -phazelessSandbox the sandbox's session instead
+    ///   -phazelessBot, -phazelessSkeletons, -phazelessTestEvents
+    ///                                    the sandbox's own: these go to the sandbox
     ///   -phazelessDungeonSeed N          seed of the first floor (floor n: N + n); without it a
     ///                                    new seed every run, shown at the bottom of the screen
     ///   -phazelessRooms N                rooms per floor (2 to 12, default 6)
@@ -41,11 +43,16 @@ namespace Phazeless.Dungeon
         public const string QuitOption = "-phazelessQuitAfter";
         public const string AutopilotOption = "-phazelessAutopilot";
         public const string PlayerHealthOption = "-phazelessPlayerHealth";
-        // The sandbox's co-op options: they mean the sandbox.
-        static readonly string[] SandboxOnlyOptions = { "-phazelessHost", "-phazelessJoin", "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents" };
+        // Options only the sandbox has: they mean the sandbox.
+        static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents" };
 
         public bool GoToSandbox;
         public string SandboxReason;
+        /// <summary>Why this scene, in words, for the one log line about it.</summary>
+        public string SceneReason => GoToSandbox
+            ? SandboxReason
+            : "neither -phazelessSandbox nor a sandbox-only option (-phazelessBot, -phazelessSkeletons, -phazelessTestEvents) was given" +
+              " (-phazelessHost, -phazelessJoin, -phazelessTrace, -phazelessQuitAfter and -phazelessScreenshot work in both scenes)";
         public int? Seed, Rooms;
         public float? PlayerHealth;
         public readonly List<(string Path, float Seconds)> Screenshots = new List<(string, float)>();
@@ -53,6 +60,8 @@ namespace Phazeless.Dungeon
         public float ScreenshotEvery;
         public float QuitAfter = -1f;
         public bool Autopilot;
+        /// <summary>Set by the network side when it takes over -phazelessQuitAfter (it says goodbye to the session first).</summary>
+        public bool QuitHandledElsewhere;
         public readonly List<string> Problems = new List<string>();
 
         /// <summary>True if any option for the dungeon itself was given.</summary>
@@ -74,7 +83,7 @@ namespace Phazeless.Dungeon
                 {
                     case SandboxOption:
                         o.GoToSandbox = true;
-                        o.SandboxReason = SandboxOption;
+                        o.SandboxReason = SandboxOption + " was given";
                         break;
                     case SeedOption:
                         if (next != null && TryInt(next, out int seed)) { o.Seed = seed; i++; }
@@ -115,7 +124,7 @@ namespace Phazeless.Dungeon
                         if (!o.GoToSandbox && System.Array.IndexOf(SandboxOnlyOptions, a) >= 0)
                         {
                             o.GoToSandbox = true;
-                            o.SandboxReason = a + " (co-op is in the sandbox only, for now)";
+                            o.SandboxReason = a + " (an option of the sandbox's)";
                         }
                         break;
                 }
@@ -142,6 +151,9 @@ namespace Phazeless.Dungeon
 
         static string F(float v) => v.ToString("F2", CultureInfo.InvariantCulture);
 
+        /// <summary>The body this peer plays (for the log lines). Null: the offline player. Set by the network side while online.</summary>
+        public System.Func<GameObject> PlayerSource;
+
         public void Init(DungeonBootstrap bootstrap)
         {
             _bootstrap = bootstrap;
@@ -160,7 +172,7 @@ namespace Phazeless.Dungeon
 
         void OnPlayerCreated(GameObject player)
         {
-            if (!_options.Autopilot) return;
+            if (!_options.Autopilot || player == null) return;
             var pc = player.GetComponent<PlayerController>();
             if (pc != null) pc.ApplyLocally = false;
             player.AddComponent<DungeonAutopilot>().Run = _bootstrap.Run;
@@ -188,7 +200,7 @@ namespace Phazeless.Dungeon
                 _nextTick = t + 1f;
                 Tick();
             }
-            if (_options.QuitAfter >= 0f && !_quitting && t >= _options.QuitAfter)
+            if (_options.QuitAfter >= 0f && !_quitting && !_options.QuitHandledElsewhere && t >= _options.QuitAfter)
             {
                 _quitting = true;
                 DungeonRun.Log($"quit t={F(t)}");
@@ -213,13 +225,13 @@ namespace Phazeless.Dungeon
         {
             var run = _bootstrap.Run;
             if (run == null || run.Layout == null) return "";
+            // As any peer sees them (on a co-op client the skeletons are the host's).
             int alive = 0;
-            foreach (var list in run.Skeletons)
-                foreach (var s in list)
-                    if (s != null && !s.GetComponent<Health>().IsDead) alive++;
+            foreach (var h in CharacterRegistry.All)
+                if (h != null && h.Faction == Faction.Undead && !h.IsDead && h.gameObject.scene == gameObject.scene) alive++;
             int open = 0;
             foreach (var d in run.World.Doors) if (d.IsOpen) open++;
-            var player = _bootstrap.Player;
+            var player = PlayerSource != null ? PlayerSource() : _bootstrap.Player;
             string where = "";
             if (player != null)
             {

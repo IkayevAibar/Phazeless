@@ -1,4 +1,3 @@
-using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
 using UnityEngine;
@@ -11,18 +10,24 @@ namespace Phazeless.Dungeon
     /// Fights the nearest awake skeleton it may reach (walks up, holds Attack, cuts from side to
     /// side, as the co-op test bot does), otherwise walks into the next room once its door is
     /// open, and onto the exit once that is open. It finds its way on the dungeon's
-    /// <see cref="DungeonNavGrid"/>.
+    /// <see cref="DungeonNavGrid"/>. It sees the skeletons the way any peer does (living
+    /// undead characters in its scene, in a room that is awake), so it also plays on a co-op
+    /// client, where the skeletons are the host's and its own body a puppet: there it only
+    /// makes the intent (<see cref="ApplyLocally"/> off) and the session sends it.
     /// </summary>
     [RequireComponent(typeof(ActiveRagdoll))]
-    public sealed class DungeonAutopilot : MonoBehaviour
+    public sealed class DungeonAutopilot : MonoBehaviour, ICharacterIntentSource
     {
         public DungeonRun Run;
+        [Tooltip("On: apply the intent to this body (offline, a host's own player). Off: only keep it for ConsumeIntent.")]
+        public bool ApplyLocally = true;
         [Tooltip("Metres from a skeleton at which it stops and cuts.")]
         public float Reach = 1.5f;
 
         ActiveRagdoll _ragdoll;
         Health _health;
         CharacterIntentDriver _driver;
+        CharacterIntentAccumulator _pending;
         bool _cutting;
         float _cutTime;
         Vector2 _aim;
@@ -43,9 +48,13 @@ namespace Phazeless.Dungeon
         void Update()
         {
             var intent = Decide(Time.deltaTime);
+            _pending.Add(intent);
+            if (!ApplyLocally) return;
             if (_driver == null) _driver = GetComponent<CharacterIntentDriver>();
             if (_driver != null) _driver.Apply(in intent, Time.deltaTime);
         }
+
+        public CharacterIntent ConsumeIntent() => _pending.Consume();
 
         CharacterIntent Decide(float dt)
         {
@@ -56,7 +65,7 @@ namespace Phazeless.Dungeon
             var enemy = NearestEnemy(self);
             if (enemy != null)
             {
-                var at = enemy.GetComponent<ActiveRagdoll>().Pelvis.position;
+                var at = enemy.Ragdoll.Pelvis.position;
                 var to = at - self;
                 to.y = 0f;
                 bool roundAWall = Run.Nav.TryGetNextWaypoint(Flat(self), Flat(at), out _);
@@ -93,22 +102,21 @@ namespace Phazeless.Dungeon
             return intent;
         }
 
-        SkeletonBrain NearestEnemy(Vector3 self)
+        Health NearestEnemy(Vector3 self)
         {
-            SkeletonBrain best = null;
+            Health best = null;
             float bestD = float.MaxValue;
-            var lists = Run.Skeletons;
-            for (int r = 0; r < lists.Count; r++)
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
             {
-                if (!Run.IsAwake(r)) continue;
-                foreach (var s in lists[r])
-                {
-                    if (s == null || s.GetComponent<Health>().IsDead) continue;
-                    var p = s.GetComponent<ActiveRagdoll>().Pelvis.position;
-                    if (!Run.SamePart(p, self)) continue;
-                    float d = (p - self).sqrMagnitude;
-                    if (d < bestD) { bestD = d; best = s; }
-                }
+                var h = all[i];
+                if (h == null || h.IsDead || h.Faction != Faction.Undead || h.gameObject.scene != gameObject.scene) continue;
+                var body = h.Ragdoll;
+                if (body == null || body.Parts == null || body.Parts.Length == 0) continue;
+                var p = body.Pelvis.position;
+                if (!Run.IsAwake(Run.AreaAt(p)) || !Run.SamePart(p, self)) continue;
+                float d = (p - self).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = h; }
             }
             return best;
         }

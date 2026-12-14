@@ -47,6 +47,12 @@ namespace Phazeless.Net
         /// <summary>Follows the local player's character once it exists. May be null (headless tests).</summary>
         public FollowCamera Camera;
 
+        /// <summary>
+        /// Where a character may stand at all, besides being free (the dungeon: a walkable cell,
+        /// not the void between rooms). Null: anywhere (the sandbox's arena is one floor).
+        /// </summary>
+        public System.Func<Vector3, bool> MayStand;
+
         readonly Collider[] _overlap = new Collider[4];
 
         /// <summary>The physics scene of <see cref="Scene"/> (the default one for an ordinary scene).</summary>
@@ -63,6 +69,8 @@ namespace Phazeless.Net
                 return h;
             }
         }
+
+        bool Fits(Vector3 feet) => (MayStand == null || MayStand(feet)) && IsFree(feet);
 
         /// <summary>
         /// True if a standing character fits at <paramref name="feet"/> without touching anything
@@ -83,16 +91,16 @@ namespace Phazeless.Net
         /// </summary>
         public Vector3 FindFreeSpot(Vector3 preferred)
         {
-            if (IsFree(preferred)) return preferred;
+            if (Fits(preferred)) return preferred;
             foreach (var p in PlayerSpawns)
-                if (IsFree(p)) return p;
+                if (Fits(p)) return p;
             for (float radius = 1.5f; radius <= 9f; radius += 1.5f)
             {
                 for (int i = 0; i < 12; i++)
                 {
                     float a = i * Mathf.PI / 6f;
                     var p = preferred + new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)) * radius;
-                    if (IsFree(p)) return p;
+                    if (Fits(p)) return p;
                 }
             }
             return preferred;

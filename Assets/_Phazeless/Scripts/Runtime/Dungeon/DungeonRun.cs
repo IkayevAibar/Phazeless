@@ -5,6 +5,19 @@ using UnityEngine;
 
 namespace Phazeless.Dungeon
 {
+    /// <summary>What a co-op client needs of a floor besides its layout: one bit per door, per room.</summary>
+    public struct DungeonState : System.IEquatable<DungeonState>
+    {
+        public uint DoorsOpen, Awake, Cleared;
+        public bool ExitOpen;
+
+        public bool Equals(DungeonState o) => DoorsOpen == o.DoorsOpen && Awake == o.Awake && Cleared == o.Cleared && ExitOpen == o.ExitOpen;
+        public override bool Equals(object obj) => obj is DungeonState o && Equals(o);
+        public override int GetHashCode() => (int)(DoorsOpen * 31 + Awake * 17 + Cleared * 7) ^ (ExitOpen ? 1 : 0);
+        public override string ToString() => $"doors={DoorsOpen:X} awake={Awake:X} cleared={Cleared:X} exit={(ExitOpen ? 1 : 0)}";
+    }
+
+
     /// <summary>
     /// Plays a dungeon: builds a floor from (seed, parameters), puts a skeleton on every enemy
     /// spawn point, and runs the rules of the rooms.
@@ -14,8 +27,10 @@ namespace Phazeless.Dungeon
     ///    (<see cref="MayTarget"/>).
     ///  - Door i, between room i and room i + 1, opens once every skeleton of room i is dead
     ///    (at once for a room without any: the first). Skeletons here stay dead.
-    ///  - Once the last room is clear its exit is open; a player who steps onto it starts the
-    ///    next floor: a new layout from the next seed. The old floor goes.
+    ///  - Once the last room is clear its exit is open; any living player who steps onto it
+    ///    starts the next floor for everybody: a new layout from the next seed. The old floor
+    ///    goes. (Any one player, not all of them: nobody waits for a friend who is dead,
+    ///    lagging or away, and the whole party is put at the next floor's start anyway.)
     ///  - Skeletons find their way round walls and through open doors on a
     ///    <see cref="DungeonNavGrid"/> (<see cref="TryGetWaypoint"/>).
     /// Who the players are is not its business: it reads them from <see cref="CharacterRegistry"/>
@@ -53,6 +68,27 @@ namespace Phazeless.Dungeon
         public event System.Action<int> RoomCleared;
         public event System.Action<int, bool> DoorChanged;
         public event System.Action<SkeletonBrain> SkeletonDied;
+        /// <summary>
+        /// Something a co-op client must be told changed (a door, a room woken or cleared, the
+        /// exit): read <see cref="State"/>. Not raised while following a host.
+        /// </summary>
+        public event System.Action<DungeonRun> StateChanged;
+
+        /// <summary>
+        /// True while this run only shows a floor whose rules another peer runs (a co-op client):
+        /// it builds the floor it is told to, makes no skeletons, wakes nothing, opens nothing and
+        /// starts no floor by itself; doors, rooms and the exit come from <see cref="ApplyState"/>.
+        /// Takes effect with the next floor built.
+        /// </summary>
+        public bool FollowsHost { get; set; }
+        /// <summary>
+        /// Makes the skeleton for one enemy spawn point (room, index in the room, feet, rotation,
+        /// brain seed) and returns its brain, or null. Null (the default): an ordinary skeleton,
+        /// a child of the floor. A co-op host makes networked ones.
+        /// </summary>
+        public System.Func<RoomLayout, int, Vector3, Quaternion, int, SkeletonBrain> SkeletonFactory;
+        /// <summary>Takes away a skeleton the factory made when its floor goes (it is not the floor's child). Null: nothing to do.</summary>
+        public System.Action<SkeletonBrain> SkeletonRemover;
 
         readonly List<List<SkeletonBrain>> _skeletons = new List<List<SkeletonBrain>>();
         readonly Dictionary<SkeletonBrain, int> _homeRoom = new Dictionary<SkeletonBrain, int>();
@@ -62,6 +98,7 @@ namespace Phazeless.Dungeon
         int[] _region = new int[0];
         bool _regionsDirty = true;
         bool _leaving;
+        bool _building;
 
         struct Waypoint
         {
@@ -81,13 +118,25 @@ namespace Phazeless.Dungeon
         /// <summary>The seed floor <paramref name="floor"/> is built from.</summary>
         public int SeedOf(int floor) => unchecked(Seed + floor);
 
-        /// <summary>Throw away the present floor (if any) and build floor <paramref name="floor"/>.</summary>
-        public void StartFloor(int floor)
+        /// <summary>
+        /// Build floor <paramref name="floor"/> in place of the present one (if any). The layout
+        /// is generated first: if that fails, the present floor stays as it is and this returns
+        /// false (with an error in the log).
+        /// </summary>
+        public bool StartFloor(int floor)
         {
-            ClearFloor();
             var p = Parameters;
             p.Floor = floor;
-            Begin(floor, DungeonGenerator.Generate(SeedOf(floor), p));
+            DungeonLayout layout;
+            try { layout = DungeonGenerator.Generate(SeedOf(floor), p); }
+            catch (System.InvalidOperationException e)
+            {
+                Debug.LogError("[PhazelessDungeon] " + e.Message + "; the present floor stays.");
+                return false;
+            }
+            ClearFloor();
+            Begin(floor, layout);
+            return true;
         }
 
         /// <summary>Throw away the present floor (if any) and play this layout as floor <paramref name="floor"/> (for layouts made by hand: tests, tools).</summary>
@@ -99,6 +148,9 @@ namespace Phazeless.Dungeon
 
         void Begin(int floor, DungeonLayout layout)
         {
+            // While the floor is being made nothing is announced as a change (doors opening,
+            // rooms cleared): it is all part of the new floor, which FloorStarted announces.
+            _building = true;
             Floor = floor;
             Layout = layout;
             if (Modules == null) Modules = new PrimitiveDungeonModules();
@@ -111,31 +163,56 @@ namespace Phazeless.Dungeon
             _regionsDirty = true;
             FurthestRoom = 0;
             _leaving = false;
-            foreach (var door in World.Doors) door.Changed += OnDoorChanged;
+            foreach (var door in World.Doors)
+            {
+                door.Changed += OnDoorChanged;
+                door.PassableChanged += OnDoorPassable;
+                door.Display = FollowsHost; // a display of somebody else's door: moved, not simulated
+            }
 
             for (int r = 0; r < rooms; r++)
             {
                 var list = new List<SkeletonBrain>();
                 _skeletons.Add(list);
+                if (FollowsHost) continue; // the host has the skeletons
                 var room = Layout.Rooms[r];
-                for (int i = 0; i < room.EnemySpawns.Count; i++) list.Add(MakeSkeleton(room, i));
+                for (int i = 0; i < room.EnemySpawns.Count; i++)
+                {
+                    var brain = MakeSkeleton(room, i);
+                    if (brain != null) list.Add(brain);
+                }
             }
             Physics.SyncTransforms();
             // A room without enemies is clear from the start: its door is open at once.
-            for (int r = 0; r < rooms; r++)
-                if (_skeletons[r].Count == 0) Clear(r, immediately: true);
-            Log($"floor={floor + 1} seed={Layout.Seed} rooms={rooms} enemies={Layout.EnemyCount} signature={Layout.Signature:X8}");
+            if (!FollowsHost)
+                for (int r = 0; r < rooms; r++)
+                    if (_skeletons[r].Count == 0) Clear(r, immediately: true);
+            Log($"floor={floor + 1} seed={Layout.Seed} rooms={rooms} enemies={Layout.EnemyCount} signature={Layout.Signature:X8}{(FollowsHost ? " following=host" : "")}");
+            _building = false;
             FloorStarted?.Invoke(this);
         }
 
         /// <summary>The next floor, from the next seed.</summary>
-        public void NextFloor() => StartFloor(Floor + 1);
+        public bool NextFloor() => StartFloor(Floor + 1);
+
+        /// <summary>Take the present floor away and build none (a co-op client about to be told which floor to build).</summary>
+        public void ClearFloorNow()
+        {
+            ClearFloor();
+            _awake = new bool[0];
+            _cleared = new bool[0];
+            _region = new int[0];
+        }
 
         void ClearFloor()
         {
             foreach (var list in _skeletons)
                 foreach (var s in list)
-                    if (s != null) s.World = null;
+                {
+                    if (s == null) continue;
+                    s.World = null;
+                    SkeletonRemover?.Invoke(s);
+                }
             _skeletons.Clear();
             _homeRoom.Clear();
             _ways.Clear();
@@ -162,14 +239,27 @@ namespace Phazeless.Dungeon
             var at = room.EnemySpawns[index];
             var feet = new Vector3(at.x, 0f, at.y);
             var face = room.EnemiesFace - at;
-            var go = new GameObject($"Skeleton {room.Index}.{index + 1}");
-            go.transform.SetParent(World.transform, false);
-            go.transform.SetPositionAndRotation(feet, face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(new Vector3(face.x, 0f, face.y)) : Quaternion.identity);
-            var brain = SkeletonBuilder.Build(go, DungeonRandom.Derive(Layout.Seed, room.Index, index), SkeletonHealth);
+            var rotation = face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(new Vector3(face.x, 0f, face.y)) : Quaternion.identity;
+            int seed = DungeonRandom.Derive(Layout.Seed, room.Index, index);
+            SkeletonBrain brain;
+            if (SkeletonFactory != null)
+            {
+                brain = SkeletonFactory(room, index, feet, rotation, seed);
+                if (brain == null) return null;
+                brain.Seed = seed;
+            }
+            else
+            {
+                var go = new GameObject($"Skeleton {room.Index}.{index + 1}");
+                go.transform.SetParent(World.transform, false);
+                go.transform.SetPositionAndRotation(feet, rotation);
+                brain = SkeletonBuilder.Build(go, seed, SkeletonHealth);
+            }
             brain.AggroRange = SkeletonRange;
             brain.LeashRange = SkeletonRange;
             brain.World = this;
-            var health = go.GetComponent<Health>();
+            var health = brain.GetComponent<Health>();
+            health.MaxHealth = SkeletonHealth;
             health.RespawnDelay = 0f; // in the dungeon the dead stay dead
             int r = room.Index;
             health.Died += () => OnSkeletonDied(brain, r);
@@ -181,7 +271,7 @@ namespace Phazeless.Dungeon
         void OnSkeletonDied(SkeletonBrain brain, int room)
         {
             if (Layout == null || room >= _skeletons.Count || !_skeletons[room].Contains(brain)) return;
-            Log($"died skeleton={brain.name} room={room}");
+            Log($"died skeleton={NameOf(brain)} room={room}");
             SkeletonDied?.Invoke(brain);
             foreach (var s in _skeletons[room])
                 if (s != null && !s.GetComponent<Health>().IsDead) return;
@@ -197,6 +287,65 @@ namespace Phazeless.Dungeon
             var r = Layout.Rooms[room];
             if (r.ExitDoor >= 0) World.Doors[r.ExitDoor].SetOpen(true, immediately);
             else if (room == Layout.Rooms.Count - 1) World.SetExitActive(true);
+            NotifyStateChanged();
+        }
+
+        void NotifyStateChanged()
+        {
+            if (!FollowsHost && !_building) StateChanged?.Invoke(this);
+        }
+
+        /// <summary>A name for the log: a networked character's body is called "Body", its owner has the name.</summary>
+        static string NameOf(Component c)
+        {
+            if (c == null) return "?";
+            var t = c.transform;
+            return t.name == "Body" && t.parent != null ? t.parent.name.Replace(' ', '_') : t.name.Replace(' ', '_');
+        }
+
+        /// <summary>The state of the present floor's doors, rooms and exit, as a co-op host sends it.</summary>
+        public DungeonState State
+        {
+            get
+            {
+                var state = new DungeonState { ExitOpen = ExitOpen };
+                if (World == null) return state;
+                for (int d = 0; d < World.Doors.Count && d < 32; d++)
+                    if (World.Doors[d].IsOpen) state.DoorsOpen |= 1u << d;
+                for (int r = 0; r < _awake.Length && r < 32; r++)
+                {
+                    if (_awake[r]) state.Awake |= 1u << r;
+                    if (_cleared[r]) state.Cleared |= 1u << r;
+                }
+                return state;
+            }
+        }
+
+        /// <summary>
+        /// Following a host: show its state of this floor. <paramref name="immediately"/>: doors
+        /// jump to it (the first state of a floor, for a peer that joins late) instead of moving.
+        /// </summary>
+        public void ApplyState(DungeonState state, bool immediately)
+        {
+            if (World == null) return;
+            // Doors only ever open in a run: a state that has one closed that is open here is
+            // about another floor (or out of date) and does not close it on whoever stands there.
+            for (int d = 0; d < World.Doors.Count && d < 32; d++)
+            {
+                bool open = (state.DoorsOpen & (1u << d)) != 0;
+                if (open && (!World.Doors[d].IsOpen || immediately)) World.Doors[d].SetOpen(true, immediately);
+            }
+            for (int r = 0; r < _awake.Length && r < 32; r++)
+            {
+                bool awake = (state.Awake & (1u << r)) != 0;
+                if (awake && !_awake[r]) Log($"woke room={r}");
+                _awake[r] = awake;
+                bool cleared = (state.Cleared & (1u << r)) != 0;
+                if (cleared && !_cleared[r]) Log($"cleared room={r}");
+                _cleared[r] = cleared;
+                if (awake && r > FurthestRoom) FurthestRoom = r;
+            }
+            if (state.ExitOpen != World.ExitActive) World.SetExitActive(state.ExitOpen);
         }
 
         public bool IsCleared(int room) => room >= 0 && room < _cleared.Length && _cleared[room];
@@ -205,24 +354,108 @@ namespace Phazeless.Dungeon
         /// <summary>Wake a room's skeletons (a player walked in, or one of them was hurt).</summary>
         public void Wake(int room)
         {
-            if (room < 0 || room >= _awake.Length || _awake[room]) return;
+            if (FollowsHost || room < 0 || room >= _awake.Length || _awake[room]) return;
             _awake[room] = true;
             Log($"woke room={room}");
             RoomWoke?.Invoke(room);
+            NotifyStateChanged();
+        }
+
+        void OnDoorPassable(DungeonDoor door, bool passable)
+        {
+            // Only a door that is all the way down joins the rooms for path finding and for who may fight whom.
+            Nav?.SetDoorOpen(door.Index, passable);
+            _regionsDirty = true;
+            foreach (var key in new List<SkeletonBrain>(_ways.Keys)) _ways[key] = default;
         }
 
         void OnDoorChanged(DungeonDoor door, bool open)
         {
-            Nav?.SetDoorOpen(door.Index, open);
-            _regionsDirty = true;
-            foreach (var key in new List<SkeletonBrain>(_ways.Keys)) _ways[key] = default;
             Log($"door={door.Index} open={open}");
             DoorChanged?.Invoke(door.Index, open);
+            NotifyStateChanged();
         }
+
+        /// <summary>
+        /// A living player that has fallen out of the dungeon (below the floor, or off every room
+        /// and corridor for a second): whoever made the player puts it back at the floor's start.
+        /// Raised once per fall. (Offline: DungeonBootstrap; in co-op: the host's DungeonNetwork.)
+        /// </summary>
+        public event System.Action<Health> PlayerOutOfBounds;
+
+        /// <summary>Metres below the floor at which a body counts as fallen out of the dungeon.</summary>
+        public const float KillDepth = -3f;
+        /// <summary>Seconds a body may be off every room and corridor (or up on a wall) before it counts as out.</summary>
+        public const float OutOfBoundsSeconds = 1f;
+        readonly Dictionary<Health, float> _outFor = new Dictionary<Health, float>();
+        readonly List<Health> _scratchHealth = new List<Health>();
+
+        /// <summary>Is this body out of the dungeon (counted per body over frames)?</summary>
+        bool OutOfBounds(Health h, float dt)
+        {
+            var p = h.Ragdoll.Pelvis.position;
+            if (p.y < KillDepth) return true;
+            bool off = AreaAt(p) < 0 || p.y > DungeonLayout.WallHeight + 0.5f; // in the void, or up on top of a wall
+            _outFor.TryGetValue(h, out float t);
+            t = off ? t + dt : 0f;
+            _outFor[h] = t;
+            return t >= OutOfBoundsSeconds;
+        }
+
+        /// <summary>
+        /// Skeletons that have left the dungeon (thrown over a wall, fallen through) die there, and
+        /// a room whose skeletons are all dead or gone (destroyed without dying) is clear: no floor
+        /// can be left unfinishable. Players who fell out are handed to <see cref="PlayerOutOfBounds"/>.
+        /// </summary>
+        void WatchTheLost(float dt)
+        {
+            for (int r = 0; r < _skeletons.Count; r++)
+            {
+                if (_cleared[r]) continue;
+                bool anyLeft = false;
+                foreach (var brain in _skeletons[r])
+                {
+                    if (brain == null) continue; // gone without dying: does not hold the room
+                    var health = brain.GetComponent<Health>();
+                    if (health == null || health.IsDead) continue;
+                    if (OutOfBounds(health, dt))
+                    {
+                        Log($"lost skeleton={NameOf(brain)} room={r} at={FormatPos(health.Ragdoll.Pelvis.position)}: it dies");
+                        var hit = new HitInfo { Part = Phazeless.Character.BodyPartId.Chest, Point = health.Ragdoll.Pelvis.position, Damage = 1e6f };
+                        health.ApplyHit(in hit);
+                        if (!health.IsDead) anyLeft = true; // (a hit it would not take: it stays counted)
+                        continue;
+                    }
+                    anyLeft = true;
+                }
+                if (!anyLeft && _skeletons[r].Count > 0) Clear(r, immediately: false);
+            }
+
+            _scratchHealth.Clear();
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+                if (IsLivePlayer(all[i])) _scratchHealth.Add(all[i]);
+            foreach (var h in _scratchHealth)
+            {
+                if (!OutOfBounds(h, dt)) continue;
+                _outFor.Remove(h);
+                Log($"lost player={NameOf(h)} at={FormatPos(h.Ragdoll.Pelvis.position)}: back to the start");
+                PlayerOutOfBounds?.Invoke(h);
+            }
+            if (_outFor.Count > 64)
+            {
+                var gone = new List<Health>();
+                foreach (var key in _outFor.Keys) if (key == null) gone.Add(key);
+                foreach (var key in gone) _outFor.Remove(key);
+            }
+        }
+
+        static string FormatPos(Vector3 v) => System.FormattableString.Invariant($"{v.x:0.0},{v.y:0.0},{v.z:0.0}");
 
         void Update()
         {
-            if (Layout == null) return;
+            if (Layout == null || FollowsHost) return;
+            WatchTheLost(Time.deltaTime);
             var all = CharacterRegistry.All;
             for (int i = 0; i < all.Count; i++)
             {
@@ -239,10 +472,16 @@ namespace Phazeless.Dungeon
                 if (!_leaving && World.ExitActive && Vector2.Distance(flat, Layout.Exit) <= DungeonLayout.ExitRadius)
                 {
                     _leaving = true;
-                    Log($"exit floor={Floor + 1} by={h.name}");
+                    Log($"exit floor={Floor + 1} by={NameOf(h)}");
                 }
             }
-            if (_leaving) NextFloor();
+            // Any living player on the open exit takes the whole party down (see the class comment).
+            if (_leaving && !NextFloor())
+            {
+                _leaving = false;
+                World.SetExitActive(false); // the next floor could not be made: no retrying every frame
+                NotifyStateChanged();
+            }
         }
 
         bool IsLivePlayer(Health h) =>
@@ -266,7 +505,7 @@ namespace Phazeless.Dungeon
                 for (int d = 0; d < World.Doors.Count; d++)
                 {
                     var door = Layout.Doors[d];
-                    if (World.Doors[d].IsOpen) _region[door.ToRoom] = _region[door.FromRoom];
+                    if (World.Doors[d].IsPassable) _region[door.ToRoom] = _region[door.FromRoom];
                 }
             }
             return _region[room];

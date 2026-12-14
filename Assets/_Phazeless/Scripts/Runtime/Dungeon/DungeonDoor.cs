@@ -23,6 +23,23 @@ namespace Phazeless.Dungeon
         public float Openness { get; private set; }
         /// <summary>Called with the new state whenever <see cref="IsOpen"/> changes.</summary>
         public event System.Action<DungeonDoor, bool> Changed;
+        /// <summary>
+        /// True once the leaf is all the way down (<see cref="Openness"/> 1): only then can one
+        /// walk through. Path finding and "the same part of the dungeon" go by this, not by
+        /// <see cref="IsOpen"/>, which is true from the moment the door starts to sink.
+        /// </summary>
+        public bool IsPassable => Openness >= 1f;
+        /// <summary>Called whenever <see cref="IsPassable"/> changes.</summary>
+        public event System.Action<DungeonDoor, bool> PassableChanged;
+        bool _wasPassable;
+
+        void CheckPassable()
+        {
+            bool passable = IsPassable;
+            if (passable == _wasPassable) return;
+            _wasPassable = passable;
+            PassableChanged?.Invoke(this, passable);
+        }
 
         Rigidbody _body;
         Vector3 _closedPosition;
@@ -52,6 +69,7 @@ namespace Phazeless.Dungeon
                 Place();
             }
             if (changed) Changed?.Invoke(this, open);
+            CheckPassable();
         }
 
         void Place()
@@ -66,16 +84,40 @@ namespace Phazeless.Dungeon
             Physics.SyncTransforms();
         }
 
+        /// <summary>
+        /// A display of another peer's door (a co-op client): the leaf is moved by its transform
+        /// every frame instead of by the physics step, so it moves even where nothing simulates.
+        /// </summary>
+        public bool Display { get; set; }
+
+        /// <summary>One step of the leaf towards <paramref name="goal"/>, landing on it exactly (sums of float steps stop a hair short).</summary>
+        static float Step(float openness, float goal, float dt)
+        {
+            float next = Mathf.MoveTowards(openness, goal, dt / OpenSeconds);
+            return Mathf.Abs(goal - next) < 1e-3f ? goal : next;
+        }
+
+        void Update()
+        {
+            if (!Display || _body == null) return;
+            float goal = IsOpen ? 1f : 0f;
+            if (Openness == goal) return;
+            Openness = Step(Openness, goal, Time.deltaTime);
+            Place();
+            CheckPassable();
+        }
+
         void FixedUpdate()
         {
-            if (_body == null) return;
+            if (Display || _body == null) return;
             float goal = IsOpen ? 1f : 0f;
-            if (Mathf.Approximately(Openness, goal)) return;
-            Openness = Mathf.MoveTowards(Openness, goal, Time.fixedDeltaTime / OpenSeconds);
+            if (Openness == goal) return;
+            Openness = Step(Openness, goal, Time.fixedDeltaTime);
             var col = _body.GetComponent<Collider>();
             if (col != null && !col.enabled && Openness < 1f) col.enabled = true;
             _body.MovePosition(_closedPosition + Vector3.down * (_travel * Openness));
             if (Openness >= 1f && col != null) col.enabled = false;
+            CheckPassable();
         }
     }
 }

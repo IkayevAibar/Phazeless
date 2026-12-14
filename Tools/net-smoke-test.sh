@@ -27,6 +27,13 @@
 # skeleton the Sandbox scene asks for, which must be back when the host has closed the session.
 # A fourth round has no network at all: one player process, offline, whose player (driven by
 # -phazelessBot) walks into range of the scene's skeleton, is killed by it and gets up again.
+# Those four rounds are the sandbox's: every process there gets -phazelessSandbox (the built game
+# starts in the Dungeon scene).
+# A fifth round is the dungeon's (no -phazelessSandbox): a host and client E, both played by
+# -phazelessAutopilot, clear a three-room floor of seed 12 together with their swords and go
+# down the exit; client F joins late, after the first room is clear, and stands at the start.
+# The client must build the host's floor (same signature), see the same doors open, the same
+# skeletons die, the same floor number, and the same positions (trace lines, as above).
 #
 # Every process logs "[PhazelessNet] trace ht=<host time> net=<id>|crate=0 pos=x,y,z" about twice a
 # second: the host what it simulated at that host time, a client what it shows for that host
@@ -48,7 +55,7 @@ if [ ! -f "$EXE" ]; then
 fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
-rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log
+rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log
 winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 PIDS=()
@@ -106,6 +113,13 @@ launch() { # launch <log name> <args...>
   local log="$OUT/$1.log"; shift
   # -phazelessSandbox: the built game starts in the Dungeon scene; every round here is the sandbox's.
   "$EXE" -batchmode -nographics -logFile "$(winpath "$log")" -phazelessSandbox "$@" >/dev/null 2>&1 &
+  PIDS+=($!)
+  LAST_PID=$!
+}
+
+launch_dungeon() { # launch_dungeon <log name> <args...>: the Dungeon scene (the built game's first)
+  local log="$OUT/$1.log"; shift
+  "$EXE" -batchmode -nographics -logFile "$(winpath "$log")" "$@" >/dev/null 2>&1 &
   PIDS+=($!)
   LAST_PID=$!
 }
@@ -447,6 +461,79 @@ check "offline: the skeleton was never hurt" test "$(count "$OFF" "\[PhazelessNe
 check "offline: the dummy was never hurt" test "$(count "$OFF" "\[PhazelessNet\] offline damaged who=Training Dummy ")" -eq 0
 n=$(count "$OFF" "Exception: |\[PhazelessNet\] failed|Crash!!!")
 if [ "$n" -eq 0 ]; then pass "offline.log: no exception, crash or failure line"; else fail "offline.log: $n exception / failure line(s)"; fi
+
+# --- fifth round: the dungeon, host + client E clearing rooms, client F joining late
+echo
+echo "== fifth round: the dungeon in co-op on UDP port $((PORT + 3))"
+DH="$OUT/dhost.log"; E="$OUT/dclientE.log"; F="$OUT/dclientF.log"
+launch_dungeon dhost -phazelessHost "$((PORT + 3))" -phazelessDungeonSeed 12 -phazelessRooms 3 -phazelessAutopilot -phazelessTrace -phazelessQuitAfter 150
+DH_PID=$LAST_PID
+if wait_for "$DH" "\[PhazelessNet\] floor epoch=1 " 90 "the dungeon host to build its floor"; then
+  SIG1=$(facts "$DH" "\[PhazelessNet\] floor epoch=1 " | head -1 | value x signature)
+  check "dungeon host: hosts the dungeon (generator in the hello), floor 1 of seed 12, signature $SIG1" has "$DH" "\[PhazelessNet\] floor epoch=1 floor=1 seed=12 signature=$SIG1 "
+  launch_dungeon dclientE -phazelessJoin "127.0.0.1:$((PORT + 3))" -phazelessAutopilot -phazelessTrace -phazelessQuitAfter 140
+  E_PID=$LAST_PID
+  if wait_for "$E" "\[PhazelessNet\] built floor epoch=1 " 60 "client E to build the host's floor"; then
+    check "client E: built floor 1 of seed 12 with the host's signature" has "$E" "\[PhazelessNet\] built floor epoch=1 floor=1 seed=12 signature=$SIG1 host=$SIG1 "
+    wait_for "$DH" "\[PhazelessNet\] client id=1 built floor epoch=1 signature=$SIG1" 10 "the host to hear that client E built it" && pass "dungeon host: client E reported the same signature"
+  fi
+  if wait_for "$DH" "\[PhazelessDungeon\] cleared room=1" 90 "host and client E to clear room 1"; then
+    pass "dungeon host: room 1 is clear"
+    launch_dungeon dclientF -phazelessJoin "127.0.0.1:$((PORT + 3))" -phazelessTrace -phazelessQuitAfter 30
+    F_PID=$LAST_PID
+  fi
+  wait_for "$DH" "\[PhazelessNet\] floor epoch=2 " 120 "the host to go down to floor 2" && pass "dungeon host: went down to floor 2"
+  wait_for "$E" "\[PhazelessNet\] built floor epoch=2 " 20 "client E to follow to floor 2" && pass "client E: followed to floor 2"
+fi
+[ -n "$F_PID" ] && wait_exit "$F_PID" 90 "dungeon client F"
+[ -n "$E_PID" ] && wait_exit "$E_PID" 170 "dungeon client E"
+wait_exit "$DH_PID" 180 "the dungeon host"
+
+# Counted once nobody writes any more.
+SIG2=$(facts "$DH" "\[PhazelessNet\] floor epoch=2 " | head -1 | value x signature)
+if [ -n "$SIG2" ]; then
+  check "client E: built floor 2 (seed 13) with the host's signature $SIG2" has "$E" "\[PhazelessNet\] built floor epoch=2 floor=2 seed=13 signature=$SIG2 host=$SIG2 "
+  check "client E: its run says floor 2 too" has "$E" "\[PhazelessDungeon\] floor=2 seed=13 .*signature=$SIG2 following=host"
+fi
+# The doors: what the host opened, the client saw open, in the same order (floor 1).
+host_doors=$(facts "$DH" "\[PhazelessDungeon\] (door=[0-9]+ open=True|floor=2 )" | sed -n '/floor=2 /q;p' | sed 's/.*\(door=[0-9]* open=True\).*/\1/' | sort -u | tr '\n' ' ')
+client_doors=$(facts "$E" "\[PhazelessDungeon\] (door=[0-9]+ open=True|floor=2 )" | sed -n '/floor=2 /q;p' | sed 's/.*\(door=[0-9]* open=True\).*/\1/' | sort -u | tr '\n' ' ')
+if [ -n "$host_doors" ] && [ "$host_doors" = "$client_doors" ]; then pass "client E saw the same doors open on floor 1 as the host: $host_doors"; else fail "doors on floor 1: host '$host_doors' client E '$client_doors'"; fi
+# Doors only ever open: a peer that saw one close was told about the wrong floor.
+for f in "$DH" "$E" "$F"; do
+  [ -f "$f" ] || continue
+  check "$(basename "$f"): no door ever closed" test "$(count "$f" "\[PhazelessDungeon\] door=[0-9]+ open=False")" -eq 0
+done
+# The deaths: every skeleton that died on the host on floors 1 and 2 died on client E (the
+# host may go on playing after E has left, so later floors are not compared).
+upto3() { awk '/\[PhazelessNet\] (floor|built floor) epoch=3 / { exit } { print }' "$1"; }
+host_dead=$(upto3 "$DH" | grep -E "\[PhazelessNet\] died net=[0-9]+ kind=Skeleton" | tr -d '\r' | sed 's/.*died //' | sort -u | tr '\n' ' ')
+client_dead=$(upto3 "$E" | grep -E "\[PhazelessNet\] died net=[0-9]+ kind=Skeleton" | tr -d '\r' | sed 's/.*died //' | sort -u | tr '\n' ' ')
+if [ -n "$host_dead" ] && [ "$host_dead" = "$client_dead" ]; then pass "client E saw the same skeletons die as the host on floors 1-2: $host_dead"; else fail "skeleton deaths on floors 1-2: host '$host_dead' client E '$client_dead'"; fi
+# Real blows: every loss of a skeleton's health on the host was a blow of a player's sword.
+skel_ids=$(facts "$DH" "\[PhazelessNet\] spawned Skeleton net=" | value x net | sort -u)
+player_ids=$(facts "$DH" "\[PhazelessNet\] spawned player net=" | value x net | sort -u | tr '\n' '|' | sed 's/|$//')
+hurt=0; cut=0
+for id in $skel_ids; do
+  hurt=$((hurt + $(count "$DH" "\[PhazelessNet\] damaged net=$id kind=Skeleton")))
+  cut=$((cut + $(count "$DH" "\[PhazelessNet\] sword net=($player_ids) hit=$id ")))
+done
+if [ "$hurt" -ge 2 ] && [ "$hurt" -eq "$cut" ]; then pass "dungeon host: the skeletons lost health $hurt time(s), each a sword blow"; else fail "dungeon host: skeletons hurt $hurt time(s), sword blows on them $cut"; fi
+read pairs max where <<<"$(compare_traces "$DH" "$E")"
+if [ "$pairs" -ge 100 ] && less_than "$max" "$TOLERANCE"; then pass "client E vs dungeon host: $pairs (body, host time) pairs, max distance $max m (at $where)"; else fail "client E vs dungeon host: $pairs pairs, max distance $max m (at $where), tolerance $TOLERANCE"; fi
+# The late joiner: the cleared state at once.
+if [ -n "$F_PID" ]; then
+  check "client F (late): built the floor the others were on" has "$F" "\[PhazelessNet\] built floor epoch=[0-9]+ floor=[0-9]+ seed=1[23] signature=([0-9A-F]+) host=\1 "
+  check "client F (late): got room 1 as cleared" has "$F" "\[PhazelessDungeon\] cleared room=1"
+  check "client F (late): got door 1 open" has "$F" "\[PhazelessDungeon\] door=1 open=True"
+  check "client F (late): sees a dead skeleton" has "$F" "\[PhazelessNet\] char net=[0-9]+ kind=Skeleton .* dead=1"
+  check "client F (late): never thought a skeleton alive that the host had dead before it came" test "$(count "$F" "\[PhazelessNet\] revived net=[0-9]+ kind=Skeleton")" -eq 0
+fi
+for f in "$DH" "$E" "$F"; do
+  [ -f "$f" ] || continue
+  n=$(count "$f" "Exception: |\[PhazelessNet\] failed|Crash!!!|built a different dungeon")
+  if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash or failure line"; else fail "$(basename "$f"): $n exception / failure line(s)"; facts "$f" "Exception: |\[PhazelessNet\] failed" | head -5; fi
+done
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "net-smoke-test: ALL CHECKS PASSED"; else echo "net-smoke-test: $FAILED CHECK(S) FAILED (logs in $OUT)"; fi

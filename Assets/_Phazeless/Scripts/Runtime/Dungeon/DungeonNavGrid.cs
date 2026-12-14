@@ -33,6 +33,9 @@ namespace Phazeless.Dungeon
         readonly int[] _door;       // the door whose leaf, closed, takes the cell from _walk (-1: none)
         readonly int[] _doorNear;   // ... from _near
         readonly bool[] _closed;    // per door
+        readonly List<Box2> _solids = new List<Box2>();
+        readonly List<Box2> _leaves = new List<Box2>();
+        readonly List<Box2> _areas = new List<Box2>();
 
         // A* scratch, reused.
         readonly int[] _g, _came, _stamp;
@@ -69,6 +72,9 @@ namespace Phazeless.Dungeon
 
             // On the floor?
             var areas = new List<Box2>(layout.WalkableAreas());
+            _areas.AddRange(areas);
+            foreach (var solid in layout.Solids) _solids.Add(solid.Area);
+            foreach (var door in layout.Doors) _leaves.Add(door.Leaf);
             var dist = new float[n];
             for (int z = 0; z < _h; z++)
                 for (int x = 0; x < _w; x++)
@@ -206,8 +212,26 @@ namespace Phazeless.Dungeon
                 var p = Vector2.Lerp(a, b, t);
                 if (!TryCell(p, out int c)) return false;
                 bool nearAnEnd = t * length < lenient || (1f - t) * length < lenient;
-                if (!(nearAnEnd ? Near(c) : Walkable(c))) return false;
+                if (!(nearAnEnd ? PointFree(p) : Walkable(c))) return false;
             }
+            return true;
+        }
+
+        /// <summary>
+        /// Near a line's ends: is this very point on the floor and clear of every solid and
+        /// closed door (by the geometry itself, not the cell it is in: a body pressed against a
+        /// wall whose face runs through cell middles is still somewhere one can walk away from)?
+        /// </summary>
+        bool PointFree(Vector2 p)
+        {
+            bool onFloor = false;
+            foreach (var area in _areas)
+                if (area.Contains(p)) { onFloor = true; break; }
+            if (!onFloor) return false;
+            foreach (var solid in _solids)
+                if (solid.DistanceTo(p) < NearEndClearance) return false;
+            for (int d = 0; d < _leaves.Count; d++)
+                if (_closed[d] && _leaves[d].DistanceTo(p) < NearEndClearance) return false;
             return true;
         }
 

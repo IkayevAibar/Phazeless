@@ -21,6 +21,12 @@ namespace Phazeless.Dungeon
     /// </summary>
     public static class DungeonGenerator
     {
+        /// <summary>
+        /// Raise whenever the same (seed, parameters) would give a different layout: co-op peers
+        /// with different generators refuse each other at connect (DungeonNetwork).
+        /// </summary>
+        public const int Version = 1;
+
         const int Attempts = 60;
         const int PlacementTries = 40;
         /// <summary>Metres between the middle of a doorway and the end of its room's wall: half the door, a door post's worth of wall, and a metre.</summary>
@@ -37,8 +43,13 @@ namespace Phazeless.Dungeon
         public static int EnemiesFor(int room, int floor) =>
             room <= 0 ? 0 : Mathf.Min(MaxEnemiesPerRoom, 1 + (room - 1) / 2 + Mathf.Max(0, floor) / 2);
 
+        /// <summary>For tests: when it says so for a seed, <see cref="Generate"/> fails for it as if no layout could be found.</summary>
+        internal static System.Func<int, bool> FailForTests;
+
         public static DungeonLayout Generate(int seed, DungeonParameters parameters)
         {
+            if (FailForTests != null && FailForTests(seed))
+                throw new System.InvalidOperationException($"DungeonGenerator: no valid layout for seed {seed} (made to fail by a test)");
             var p = parameters.Clamped();
             var rng = new DungeonRandom(seed);
             for (int attempt = 0; attempt < Attempts; attempt++)

@@ -20,8 +20,10 @@ namespace Phazeless.Dungeon
     {
         public const string SandboxScenePath = "Assets/_Phazeless/Scenes/Sandbox.unity";
 
-        [Tooltip("Seed of the first floor. 0: a new one every run, from the clock (shown on screen, so a run can be played again).")]
+        [Tooltip("Seed of the first floor. 0 (with RandomSeedWhenZero): a new one every run, from the clock (shown on screen, so a run can be played again).")]
         public int Seed = 0;
+        [Tooltip("On: a Seed of 0 means a new seed every run. Off: 0 is a seed like any other. A seed from the command line is always used as given.")]
+        public bool RandomSeedWhenZero = true;
         [Range(DungeonParameters.MinRooms, DungeonParameters.MaxRooms)]
         public int RoomCount = 6;
         [Tooltip("Read the -phazeless... options of the command line (off in tests).")]
@@ -30,6 +32,32 @@ namespace Phazeless.Dungeon
         public float PlayerHealth = 100f;
         /// <summary>No enemies at all (for tests and trying the rooms out).</summary>
         public bool NoEnemies;
+        [Tooltip("Camera that follows the player. Empty: the main camera (made if there is none).")]
+        public FollowCamera CameraOverride;
+
+        /// <summary>
+        /// For tests that load the real scene: when set, the seed every DungeonBootstrap that
+        /// wakes up uses instead of its own (and of the clock). Null in the game.
+        /// </summary>
+        public static int? SeedOverrideForTests;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => SeedOverrideForTests = null;
+
+        /// <summary>
+        /// True while a co-op session has the players (set by the dungeon's network component):
+        /// no offline player is made for a new floor, and the one there is goes.
+        /// </summary>
+        public bool Online
+        {
+            get => _online;
+            set
+            {
+                _online = value;
+                if (value) RemovePlayer();
+            }
+        }
+        bool _online;
 
         /// <summary>Seconds after which the offline player gets up again where it fell (as in the sandbox).</summary>
         public const float PlayerRespawnDelay = 5f;
@@ -45,17 +73,21 @@ namespace Phazeless.Dungeon
         void Awake()
         {
             CommandLine = ReadCommandLine ? DungeonCommandLine.Parse(System.Environment.GetCommandLineArgs()) : new DungeonCommandLine();
+            if (ReadCommandLine) Debug.Log("[PhazelessDungeon] scene=" + (CommandLine.GoToSandbox ? "Sandbox" : "Dungeon") + " because " + CommandLine.SceneReason);
             if (CommandLine.GoToSandbox)
             {
-                Debug.Log("[PhazelessDungeon] going to the sandbox: " + CommandLine.SandboxReason);
                 enabled = false;
                 SceneManager.LoadScene(SandboxScenePath, LoadSceneMode.Single);
                 return;
             }
-            if (CommandLine.Seed.HasValue) Seed = CommandLine.Seed.Value;
+            // A seed given (on the command line or by a test) is used as it is, 0 included; only
+            // the scene's own 0 means "a new one every run".
+            bool explicitSeed = false;
+            if (CommandLine.Seed.HasValue) { Seed = CommandLine.Seed.Value; explicitSeed = true; }
             if (CommandLine.Rooms.HasValue) RoomCount = CommandLine.Rooms.Value;
             if (CommandLine.PlayerHealth.HasValue) PlayerHealth = CommandLine.PlayerHealth.Value;
-            if (Seed == 0) Seed = Mathf.Max(1, (int)(System.DateTime.Now.Ticks % 1000000));
+            if (SeedOverrideForTests.HasValue) { Seed = SeedOverrideForTests.Value; explicitSeed = true; }
+            if (Seed == 0 && !explicitSeed && RandomSeedWhenZero) Seed = Mathf.Max(1, (int)(System.DateTime.Now.Ticks % 1000000));
 
             Time.fixedDeltaTime = 1f / 60f;
             Physics.defaultSolverIterations = 12;
@@ -73,19 +105,23 @@ namespace Phazeless.Dungeon
                 sun.transform.rotation = Quaternion.Euler(60f, -30f, 0f);
             }
 
-            var cam = Camera.main;
-            if (cam == null)
+            if (CameraOverride != null) FollowCamera = CameraOverride;
+            else
             {
-                var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
-                cam = camGo.AddComponent<Camera>();
-                camGo.AddComponent<AudioListener>();
+                var cam = Camera.main;
+                if (cam == null)
+                {
+                    var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
+                    cam = camGo.AddComponent<Camera>();
+                    camGo.AddComponent<AudioListener>();
+                }
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.03f, 0.03f, 0.035f);
+                FollowCamera = cam.GetComponent<FollowCamera>();
+                if (FollowCamera == null) FollowCamera = cam.gameObject.AddComponent<FollowCamera>();
             }
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.03f, 0.03f, 0.035f);
-            FollowCamera = cam.GetComponent<FollowCamera>();
-            if (FollowCamera == null) FollowCamera = cam.gameObject.AddComponent<FollowCamera>();
-            var cutaway = cam.GetComponent<WallCutaway>();
-            if (cutaway == null) cutaway = cam.gameObject.AddComponent<WallCutaway>();
+            var cutaway = FollowCamera.GetComponent<WallCutaway>();
+            if (cutaway == null) cutaway = FollowCamera.gameObject.AddComponent<WallCutaway>();
 
             Run = gameObject.AddComponent<DungeonRun>();
             Run.StartOnItsOwn = false;
@@ -95,7 +131,10 @@ namespace Phazeless.Dungeon
             p.NoEnemies = NoEnemies;
             Run.Parameters = p;
             Run.FloorStarted += OnFloorStarted;
-            cutaway.KeepInView = h => Player != null && h != null && Run.SamePart(h.Ragdoll.Pelvis.position, Player.GetComponent<ActiveRagdoll>().Pelvis.position);
+            Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
+            // The characters in the followed one's part of the dungeon (a networked player's body too).
+            var follow = FollowCamera;
+            cutaway.KeepInView = h => h != null && follow.Target != null && Run.SamePart(h.Ragdoll.Pelvis.position, follow.Target.position);
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
             gameObject.AddComponent<DungeonHud>().Run = Run;
@@ -104,8 +143,20 @@ namespace Phazeless.Dungeon
             Run.StartFloor(0); // builds the floor; OnFloorStarted puts the player at its start
         }
 
+        /// <summary>The offline player fell out of the dungeon: a new one at the floor's start (as on a new floor).</summary>
+        void OnPlayerOutOfBounds(Health who)
+        {
+            if (Online || Player == null || who == null || who.gameObject != Player) return;
+            OnFloorStarted(Run);
+        }
+
         void OnFloorStarted(DungeonRun run)
         {
+            if (Online)
+            {
+                RemovePlayer(); // the session puts the players at the start
+                return;
+            }
             var layout = run.Layout;
             var start = layout.PlayerStarts[0];
             var face = layout.PlayersFace;
@@ -116,13 +167,18 @@ namespace Phazeless.Dungeon
         /// The offline player at the start of a floor: the one before (if any) goes, and a new
         /// one stands there (full health: a new floor is a fresh start for now).
         /// </summary>
+        void RemovePlayer()
+        {
+            if (Player == null) return;
+            // Out of the physics world at once (Destroy only acts at the end of the frame).
+            Player.SetActive(false);
+            Destroy(Player);
+            Player = null;
+        }
+
         GameObject CreatePlayer(Vector3 feet, Quaternion rotation)
         {
-            if (Player != null)
-            {
-                Player.SetActive(false);
-                Destroy(Player);
-            }
+            RemovePlayer();
             var player = new GameObject("Player");
             if (player.scene != gameObject.scene) SceneManager.MoveGameObjectToScene(player, gameObject.scene);
             player.transform.SetPositionAndRotation(feet, rotation);
