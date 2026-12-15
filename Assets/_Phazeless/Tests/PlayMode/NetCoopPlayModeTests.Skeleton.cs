@@ -96,6 +96,82 @@ namespace Phazeless.Tests
             Assert.AreEqual(5, NetProtocol.Version, "a new kind of character on the wire needs a new protocol version");
         }
 
+        static void AssertShows(NetCharacter character, Loadout loadout, string who)
+        {
+            var arm = character.SwordArm;
+            Assert.AreEqual(loadout, character.Info.Loadout, who + ": told");
+            Assert.AreEqual(loadout, arm.Loadout, who);
+            Assert.AreEqual(loadout.HasShield(), arm.Shield != null, who + ": shield");
+            Assert.AreEqual(loadout.HasMace(), arm.Sword.Head != null, who + ": mace");
+            Assert.AreEqual(1, character.Body.GetComponentsInChildren<Sword>().Length, who + ": weapons");
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_WhatAClientChooses_TheHostGivesItsBody_AndEveryPeerSeesIt_ALateOneToo()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
+            yield return StartHost(host);
+            yield return Join(host, client);
+            var mine = client.Session.LocalPlayer;
+            var real = On(host, mine);
+            real.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Penetrating = 10f, Point = real.Ragdoll.Pelvis.position });
+            float health = real.Health.Current;
+            AssertShows(real, Loadout.Sword, "host, at first");
+            AssertShows(mine, Loadout.Sword, "client, at first");
+            AssertShows(On(client, host.Session.LocalPlayer), Loadout.Sword, "the host's player");
+
+            foreach (var wanted in new[] { Loadout.MaceShield, Loadout.Mace, Loadout.SwordShield })
+            {
+                int dropped = mine.PosesDropped, received = mine.PosesReceived;
+                mine.WantedLoadout = wanted;
+                yield return WaitUntil(() => real.SwordArm.Loadout == wanted && mine.SwordArm.Loadout == wanted, 10f, "the client's character to hold " + wanted.Name());
+                yield return Run(0.6f);
+                AssertShows(real, wanted, "host");
+                AssertShows(mine, wanted, "client");
+                Assert.IsFalse(mine.SwordArm.Sword.AppliesDamage, "the client's copy can hurt");
+                Assert.IsTrue(mine.SwordArm.Sword.Body.isKinematic, "the client's copy is simulated");
+                Assert.That(mine.PosesReceived, Is.GreaterThan(received));
+                Assert.AreEqual(dropped, mine.PosesDropped, "snapshots were thrown away over it");
+                // In the same place, the weapon and the shield both.
+                Assert.That(Vector3.Distance(mine.SwordArm.Sword.transform.position, real.SwordArm.Sword.Body.position), Is.LessThan(0.05f), "weapon");
+                if (wanted.HasShield())
+                    Assert.That(Vector3.Distance(mine.SwordArm.Shield.transform.position, real.SwordArm.Shield.transform.position), Is.LessThan(0.05f), "shield");
+            }
+            Assert.AreEqual(health, real.Health.Current, "changing weapons is no cure");
+
+            // A loadout there is none of: what it holds stays.
+            mine.enabled = false;
+            Feed(real, (ushort)(mine.IntentsSent + 100), 0, 0, 0, Vector3.zero, 0, 0, loadout: 200);
+            yield return Run(0.3f);
+            AssertShows(real, Loadout.SwordShield, "after a nonsensical packet");
+            mine.enabled = true;
+
+            var late = MakePeer("Late", ownPhysics: true, bot: new BotScript());
+            yield return Join(host, late);
+            AssertShows(On(late, mine), Loadout.SwordShield, "late joiner");
+
+            // A new body (a new floor) begins with what the last one held.
+            host.Session.RespawnPlayers();
+            AssertShows(host.Session.PlayerOf(client.Session.Manager.LocalClientId), Loadout.SwordShield, "after a respawn");
+            yield return Run(0.3f);
+            CollectionAssert.IsEmpty(_errors);
+        }
+
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
+        public IEnumerator Coop_WhatAClientChooses_IsTheSwordAllTheSame_InTheFreeAimMode()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
+            yield return StartHost(host);
+            yield return Join(host, client);
+            var mine = client.Session.LocalPlayer;
+            mine.WantedLoadout = Loadout.MaceShield;
+            yield return Run(1f);
+            AssertShows(On(host, mine), Loadout.Sword, "host");
+            AssertShows(mine, Loadout.Sword, "client");
+        }
+
         [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_TheHostsSkeleton_AttacksAClientsPlayer_TheSameBlowsOnTheHostAndTheClient()
         {

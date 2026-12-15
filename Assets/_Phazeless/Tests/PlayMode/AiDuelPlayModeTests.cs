@@ -139,6 +139,25 @@ namespace Phazeless.Tests
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(900000)]
         public IEnumerator AiDuel_AutopilotAgainstAutopilot_Committed_AlwaysEnds() => Pairing(DuelFighter.Autopilot, DuelFighter.Autopilot, 4, 120f);
 
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(1800000)]
+        public IEnumerator AiDuel_EveryLoadoutAgainstEveryOther_AlwaysEnds()
+        {
+            var lines = new List<string>();
+            for (int l = 0; l < Loadouts.Count; l++)
+                for (int r = l; r < Loadouts.Count; r++)
+                {
+                    yield return Clear();
+                    _duel = AiDuel.Create(Vector3.zero, DuelFighter.Skeleton, DuelFighter.Skeleton, 1 + l * 4 + r, 120f, (Loadout)l, (Loadout)r);
+                    double giveUp = Time.timeAsDouble + 125f;
+                    while (!_duel.IsOver && Time.timeAsDouble < giveUp) yield return null;
+                    lines.Add(_duel.Summary());
+                    Assert.AreEqual(((Loadout)l, (Loadout)r), (_duel.Left.Loadout, _duel.Right.Loadout));
+                    AssertSound(_duel, 120f);
+                }
+            Debug.Log("[TEST] AI duels, loadouts:\n    " + string.Join("\n    ", lines));
+            CollectionAssert.IsEmpty(_errors);
+        }
+
         /// <summary>Follows one side's cuts: was the blade where the swing wants it when it came live, or still caught on the opponent?</summary>
         sealed class WindUps
         {
@@ -249,7 +268,11 @@ namespace Phazeless.Tests
             Assert.AreEqual(60f, o.DuelTimeLimit);
             Assert.IsFalse(o.GoToSandbox);
             Assert.IsFalse(DungeonCommandLine.Parse(new[] { "game" }).Duel.HasValue);
-            foreach (string wrong in new[] { "skeleton", "skeleton,ghost", "a,b,c" })
+            Assert.AreEqual((Loadout.Sword, Loadout.Sword), o.DuelLoadouts);
+            o = DungeonCommandLine.Parse(new[] { "game", "-phazelessDuel", "skeleton:mace+shield,autopilot" });
+            Assert.AreEqual((DuelFighter.Skeleton, DuelFighter.Autopilot), o.Duel.Value);
+            Assert.AreEqual((Loadout.MaceShield, Loadout.Sword), o.DuelLoadouts);
+            foreach (string wrong in new[] { "skeleton", "skeleton,ghost", "a,b,c", "skeleton:axe,skeleton" })
             {
                 o = DungeonCommandLine.Parse(new[] { "game", "-phazelessDuel", wrong });
                 Assert.IsFalse(o.Duel.HasValue, wrong);

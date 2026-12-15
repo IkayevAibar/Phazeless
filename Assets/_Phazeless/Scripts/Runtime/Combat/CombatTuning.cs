@@ -216,7 +216,7 @@ namespace Phazeless.Combat
         [Tooltip("Against a blow from the left (an opponent's forehand), from the right, a thrust, from above.")]
         public Vector3 LeftHand = new Vector3(0.1f, 0.06f, 0.26f);
         public Vector3 RightHand = new Vector3(0.36f, -0.1f, 0.3f);
-        public Vector3 ThrustHand = new Vector3(0.28f, -0.2f, 0.34f);
+        public Vector3 ThrustHand = new Vector3(0.22f, -0.1f, 0.28f);
         public Vector3 HighHand = new Vector3(0.24f, 0.18f, 0.28f);
         [Tooltip("Where the elbow goes.")]
         public Vector3 ElbowPole = new Vector3(-0.8f, -0.7f, 0.2f);
