@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Phazeless.Combat;
 using Phazeless.Core;
 using Unity.Collections;
 using Unity.Netcode;
@@ -543,6 +544,7 @@ namespace Phazeless.Net
                 if (_playerByClient.TryGetValue(clientId, out var old) && old != null && old.IsSpawned)
                 {
                     counters[clientId] = old.SaveIntentCounters(); // the stream goes on into the new one
+                    _loadoutByClient[clientId] = old.Info.Loadout;
                     old.NetworkObject.Despawn(true);
                 }
                 _playerByClient.Remove(clientId);
@@ -568,6 +570,7 @@ namespace Phazeless.Net
             if (_playerByClient.TryGetValue(clientId, out var old) && old != null && old.IsSpawned)
             {
                 counters = old.SaveIntentCounters();
+                _loadoutByClient[clientId] = old.Info.Loadout;
                 old.NetworkObject.Despawn(true);
             }
             _playerByClient.Remove(clientId);
@@ -611,6 +614,15 @@ namespace Phazeless.Net
             HideLooseBodies();
         }
 
+        readonly Dictionary<ulong, Loadout> _loadoutByClient = new Dictionary<ulong, Loadout>();
+
+        /// <summary>
+        /// What a player's new body holds: the host's own player what is chosen here, a client's
+        /// what its last body held, at first the sword (its first intent says what it wants).
+        /// </summary>
+        Loadout LoadoutOf(ulong clientId) =>
+            clientId == Manager.LocalClientId ? Loadouts.Choice : _loadoutByClient.TryGetValue(clientId, out var held) ? held : Loadout.Sword;
+
         NetCharacter SpawnPlayerFor(ulong clientId)
         {
             if (_playerByClient.TryGetValue(clientId, out var existing) && existing != null) return existing;
@@ -630,7 +642,7 @@ namespace Phazeless.Net
             var preferred = spawns != null && spawns.Length > 0 ? spawns[slot % spawns.Length] : Vector3.zero;
             var position = World.FindFreeSpot(preferred);
 
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Player, Slot = (byte)slot, Armed = true, Epoch = SpawnEpoch };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Player, Slot = (byte)slot, Armed = true, Loadout = LoadoutOf(clientId), Epoch = SpawnEpoch };
             var character = NetCharacter.Spawn(Manager, CharacterPrefab, info, clientId, isPlayerObject: true, position, World.PlayerRotation);
             if (character == null)
             {

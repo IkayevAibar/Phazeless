@@ -175,7 +175,7 @@ namespace Phazeless.Sandbox
             var health = player.AddComponent<Health>();
             health.Faction = Faction.Players;
             health.RespawnDelay = PlayerRespawnDelay; // or the first skeleton to win ends the game
-            player.AddComponent<SwordArmController>(); // builds the sword in the right hand
+            player.AddComponent<SwordArmController>().Equip(Loadouts.Choice); // it builds that when it starts
             player.AddComponent<PlayerController>();
             Player = player;
             return player;

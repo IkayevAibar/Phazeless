@@ -275,7 +275,7 @@ namespace Phazeless.Combat
         {
             health = null;
             part = null;
-            if (c == null) return false;
+            if (c == null || Shield.Of(c) != null) return false; // strapped to a bone, but not flesh
             part = c.GetComponentInParent<BodyPart>();
             if (part == null) return false;
             health = part.GetComponentInParent<Health>();

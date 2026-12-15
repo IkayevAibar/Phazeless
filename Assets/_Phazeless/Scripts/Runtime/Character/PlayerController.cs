@@ -7,7 +7,8 @@ namespace Phazeless.Character
 {
     /// <summary>
     /// Local player: WASD moves relative to the camera, the body turns to face the mouse
-    /// cursor (Exanima-style), Shift runs. Debug keys: R = go limp / get up, F = shove self.
+    /// cursor (Exanima-style), Shift runs. 1 to 4 choose what it holds (Loadout; Committed combat
+    /// mode). Debug keys: R = go limp / get up, F = shove self.
     ///
     /// With a SwordArmController on the same object the mouse also works the sword:
     ///  - nothing held: guard; the body faces the cursor.
@@ -92,6 +93,7 @@ namespace Phazeless.Character
         {
             var input = PlayerInputReader.Read();
             LastInput = input;
+            TakeLoadout(input.LoadoutPressed);
             if (_cam == null) _cam = Camera.main;
             if (_cam == null) return;
 
@@ -104,6 +106,17 @@ namespace Phazeless.Character
                 if (_driver == null) _driver = GetComponent<CharacterIntentDriver>();
                 if (_driver != null) _driver.Apply(intent, Time.deltaTime);
             }
+        }
+
+        /// <summary>
+        /// Keys 1 to 4 (0: none was pressed). The choice is this person's and lasts: the next body
+        /// (a new floor) begins with it. A network client's goes to the host with its intents.
+        /// </summary>
+        public void TakeLoadout(int key)
+        {
+            if (key < 1 || key > Loadouts.Count) return;
+            Loadouts.Choice = (Loadout)(key - 1);
+            if (ApplyLocally && TryGetComponent<SwordArmController>(out var arm)) arm.Want(Loadouts.Choice);
         }
 
         CharacterIntent Capture(in PlayerInputFrame input)

@@ -30,7 +30,7 @@ namespace Phazeless.Net
     ///               per body:     Vector3 position, uint rotation
     ///
     ///  phz.intent client -> host, the sender's own character, every <see cref="IntentSendInterval"/>
-    ///             seconds (60 Hz; once per frame below 60 fps), 29 bytes:
+    ///             seconds (60 Hz; once per frame below 60 fps), 30 bytes:
     ///               ushort        sequence number (older or repeated ones are dropped)
     ///               byte          flags (<see cref="IntentRun"/> ...)
     ///               2 x short     Move x, z * 32767
@@ -39,6 +39,8 @@ namespace Phazeless.Net
     ///                             <see cref="SwingUnitsPerAim"/> per aim unit, wrapping
     ///               byte          number of ToggleLimp presses so far, wrapping
     ///               byte          number of Shove presses so far, wrapping
+    ///               byte          the Loadout the sender wants to hold (it goes on saying so; the
+    ///                             host gives it when the body is free to change)
     ///             The host takes differences of the cumulative values, so a lost packet loses
     ///             nothing: the next one carries it. The swing total only grows in frames with
     ///             Attack held, so growth that arrives in a packet whose Attack flag is already
@@ -69,12 +71,14 @@ namespace Phazeless.Net
     /// skeleton (NetCharacterKind.Skeleton); a version 1 peer would not know how to build it.
     /// 3 - the dungeon: phz.dstate and phz.dready. 4 - the Committed combat mode: the second
     /// health pool in a character's health, and the intent flags Thrust and Heavy. The combat mode itself is not on the wire: only the
-    /// host simulates, so its mode is the session's.
+    /// host simulates, so its mode is the session's. 5 - loadouts: what a character holds is in
+    /// its NetCharacterInfo, what its player wants in the intent. A shield needs nothing in the
+    /// pose: it is part of the forearm.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 4;
+        public const ushort Version = 5;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;

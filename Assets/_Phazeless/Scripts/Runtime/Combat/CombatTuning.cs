@@ -12,8 +12,8 @@ namespace Phazeless.Combat
     }
 
     /// <summary>
-    /// What makes one weapon different from another in <see cref="CombatMode.Committed"/>. There is
-    /// one weapon so far, the sword; another one is another set of these numbers.
+    /// What makes one weapon different from another in <see cref="CombatMode.Committed"/>. The
+    /// values here are the sword's; <see cref="NewMace"/> has the mace's.
     /// </summary>
     [System.Serializable]
     public class WeaponStats
@@ -37,6 +37,37 @@ namespace Phazeless.Combat
         [Tooltip("Share of a thrust's damage that penetrates.")]
         [Range(0f, 1f)] public float ThrustPenetratingShare = 0.9f;
 
+        [Tooltip("All its damage, times this.")]
+        public float DamageFactor = 1f;
+        [Tooltip("Times what a blow of it on a weapon or a shield takes from the guard.")]
+        public float GuardDamage = 1f;
+        [Tooltip("Off: there is nothing to thrust with, a thrust becomes an ordinary cut.")]
+        public bool CanThrust = true;
+        [Tooltip("Off: no edge, so it does not matter which way round it lands.")]
+        public bool HasEdge = true;
+        [Tooltip("0 = none. Otherwise the weapon strikes with a head that begins here (0 = guard, 1 = tip): full damage on the head, " +
+                 "HaftFactor below it, and the sweet stretch above is not used.")]
+        [Range(0f, 1f)] public float HeadStart = 0f;
+        [Range(0f, 1f)] public float HaftFactor = 0.25f;
+
+        /// <summary>A one-handed mace: slow, slow to recover, blunt, all in the head. No thrust.</summary>
+        public static WeaponStats NewMace() => new WeaponStats
+        {
+            SwingRate = 0.8f,
+            EndSlowdown = 0.7f,
+            RecoveryFactor = 1.2f,
+            ReboundFactor = 1.2f,
+            TurnFactor = 0.85f,
+            CutPenetratingShare = 0.15f,
+            ThrustPenetratingShare = 0.15f,
+            DamageFactor = 1.9f,
+            GuardDamage = 1.5f,
+            CanThrust = false,
+            HasEdge = false,
+            HeadStart = 0.74f,
+            HaftFactor = 0.25f,
+        };
+
         public WeaponStats Clone() => (WeaponStats)MemberwiseClone();
 
         /// <summary>
@@ -46,6 +77,7 @@ namespace Phazeless.Combat
         public float PositionFactor(float fraction, bool thrust, float tipLoss)
         {
             fraction = Mathf.Clamp01(fraction);
+            if (HeadStart > 0f) return fraction >= HeadStart ? 1f : HaftFactor;
             if (fraction < SweetStart) return fraction / Mathf.Max(SweetStart, 1e-4f);
             if (thrust || fraction <= SweetEnd) return 1f;
             float t = (fraction - SweetEnd) / Mathf.Max(1f - SweetEnd, 1e-4f);
@@ -155,6 +187,52 @@ namespace Phazeless.Combat
     }
 
     /// <summary>
+    /// The shield and the arm it is on. Poses are in the shield arm's aim frame: origin at the left
+    /// shoulder, +Z ahead, +X right. It hangs low at the side and comes up to parry, as a weapon
+    /// does: what it stops is decided by the parry's rules, not by its being carried.
+    /// </summary>
+    [System.Serializable]
+    public class ShieldTuning
+    {
+        [Tooltip("Metres: along the forearm, across it, thickness.")]
+        public Vector3 Size = new Vector3(0.44f, 0.54f, 0.04f);
+        [Tooltip("Where its middle is, from the elbow towards the hand.")]
+        public float AlongForearm = 0.17f;
+        [Tooltip("Kilograms on the forearm.")]
+        public float Mass = 2.5f;
+
+        [Header("What carrying it costs")]
+        [Tooltip("Times how fast the body turns, always.")]
+        public float TurnFactor = 0.8f;
+        [Tooltip("Times how fast the weapon swings.")]
+        public float SwingFactor = 0.92f;
+
+        [Header("Blocking")]
+        [Tooltip("Times what a blow takes from the guard when it lands on the shield instead of a weapon.")]
+        public float DrainFactor = 0.6f;
+
+        [Header("Poses of the hand")]
+        public Vector3 RestHand = new Vector3(-0.04f, -0.52f, 0.12f);
+        [Tooltip("Against a blow from the left (an opponent's forehand), from the right, a thrust, from above.")]
+        public Vector3 LeftHand = new Vector3(0.1f, 0.06f, 0.26f);
+        public Vector3 RightHand = new Vector3(0.36f, -0.1f, 0.3f);
+        public Vector3 ThrustHand = new Vector3(0.22f, -0.1f, 0.28f);
+        public Vector3 HighHand = new Vector3(0.24f, 0.18f, 0.28f);
+        [Tooltip("Where the elbow goes.")]
+        public Vector3 ElbowPole = new Vector3(-0.8f, -0.7f, 0.2f);
+        [Tooltip("m/s at which the hand goes from one pose to another.")]
+        public float HandSpeed = 8f;
+
+        [Header("Drives (as the sword arm's)")]
+        public float ShoulderSpring = 1000f;
+        public float ShoulderDamper = 45f;
+        public float ElbowSpring = 700f;
+        public float ElbowDamper = 30f;
+
+        public ShieldTuning Clone() => (ShieldTuning)MemberwiseClone();
+    }
+
+    /// <summary>
     /// Committed swings and the automatic parry. Poses are in the sword arm's aim frame (origin
     /// at the right shoulder, +Z ahead, +X right); cuts are drawn in its aim square (see
     /// SwordArmController.AttackPose: x -1 left .. 1 right, y -1 down .. 1 up).
@@ -196,6 +274,8 @@ namespace Phazeless.Combat
         [Tooltip("After a feint, times 1 (called off at once) to 3 (at FeintUntil).")]
         public float FeintLockSeconds = 0.1f;
         public float FeintLockPerRecovery = 0.1f;
+        [Tooltip("After taking another weapon or shield in hand.")]
+        public float SwapLockSeconds = 0.8f;
 
         [Header("Turning (degrees per second)")]
         public float IdleTurnRate = 200f;

@@ -27,6 +27,8 @@ namespace Phazeless.Net
         public byte Slot;
         /// <summary>Has a sword in the right hand.</summary>
         public bool Armed;
+        /// <summary>What it holds, if armed. The host changes it when the character takes something else in hand.</summary>
+        public Loadout Loadout;
         /// <summary>
         /// The dungeon: which floor (the session's count of floors built) this character belongs
         /// to, set by the host when it spawns it. A client does not show a character of a floor
@@ -39,12 +41,13 @@ namespace Phazeless.Net
             serializer.SerializeValue(ref Kind);
             serializer.SerializeValue(ref Slot);
             serializer.SerializeValue(ref Armed);
+            serializer.SerializeValue(ref Loadout);
             serializer.SerializeValue(ref Epoch);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Epoch == other.Epoch;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Epoch == other.Epoch;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
-        public override int GetHashCode() => ((int)Kind << 16) ^ (Slot << 1) ^ (Armed ? 1 : 0);
+        public override int GetHashCode() => ((int)Kind << 16) ^ ((int)Loadout << 12) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
 
     /// <summary>Health as the host has it, for the clients' copies.</summary>
@@ -104,7 +107,7 @@ namespace Phazeless.Net
         };
         public static readonly Color DummyColor = new Color(0.55f, 0.18f, 0.16f);
 
-        const int IntentBytes = 29;
+        const int IntentBytes = 30;
 
         NetworkVariable<NetCharacterInfo> _info = new NetworkVariable<NetCharacterInfo>();
         readonly NetworkVariable<NetHealthState> _health = new NetworkVariable<NetHealthState>();
@@ -127,6 +130,9 @@ namespace Phazeless.Net
         public ICharacterIntentSource CustomControl { get; private set; }
         /// <summary>Host: what drives a skeleton; null for other kinds and on clients.</summary>
         public SkeletonBrain Brain { get; private set; }
+
+        /// <summary>Owning client: what it asks the host for, if not <see cref="Loadouts.Choice"/> (tests with several peers in one process).</summary>
+        public Loadout? WantedLoadout { get; set; }
 
         /// <summary>The side a character of this kind is on. Every peer knows it from the kind: it does not travel separately.</summary>
         public static Faction FactionOf(NetCharacterKind kind)
@@ -242,6 +248,7 @@ namespace Phazeless.Net
         internal static NetCharacter Spawn(NetworkManager manager, GameObject prefab, NetCharacterInfo info,
             ulong ownerClientId, bool isPlayerObject, Vector3 position, Quaternion rotation)
         {
+            info.Loadout = Loadouts.InMode(info.Loadout, CombatSettings.CurrentMode); // the host's mode is the session's
             s_spawnInfo = info;
             try
             {
@@ -279,6 +286,8 @@ namespace Phazeless.Net
         public override void OnNetworkDespawn()
         {
             _health.OnValueChanged -= OnHealthChanged;
+            _info.OnValueChanged -= OnInfoChanged;
+            if (SwordArm != null) SwordArm.Rearmed -= OnHostRearmed;
             if (Health != null) Health.Damaged -= OnHostDamaged;
             if (Session != null) Session.OnCharacterDespawned(this);
             // Netcode destroys the object next, but Destroy only acts at the end of the frame, and
@@ -312,7 +321,9 @@ namespace Phazeless.Net
                 if (info.Armed)
                 {
                     SwordArm = Body.AddComponent<SwordArmController>();
-                    SwordArm.EnsureInitialized(); // builds the sword now
+                    SwordArm.Equip(info.Loadout);
+                    SwordArm.EnsureInitialized(); // builds the weapon now
+                    SwordArm.Rearmed += OnHostRearmed;
                 }
                 if (info.Kind == NetCharacterKind.Player)
                 {
@@ -337,8 +348,9 @@ namespace Phazeless.Net
                 Health.Faction = FactionOf(info.Kind);
                 if (info.Armed)
                 {
-                    // Only for the sword it builds; a puppet's arm is not driven.
+                    // Only for the weapon it builds; a puppet's arm is not driven.
                     SwordArm = Body.AddComponent<SwordArmController>();
+                    SwordArm.Equip(info.Loadout, asTold: true);
                     SwordArm.EnsureInitialized();
                     SwordArm.enabled = false;
                     if (SwordArm.Sword != null) SwordArm.Sword.AppliesDamage = false;
@@ -346,13 +358,10 @@ namespace Phazeless.Net
                 Ragdoll.SetPuppet(true);
                 OnHealthChanged(default, _health.Value);
                 _health.OnValueChanged += OnHealthChanged;
+                _info.OnValueChanged += OnInfoChanged;
             }
 
-            var sword = SwordArm != null ? SwordArm.Sword : null;
-            int bones = Ragdoll.Parts.Length;
-            _bodies = new Rigidbody[bones + (sword != null ? 1 : 0)];
-            for (int i = 0; i < bones; i++) _bodies[i] = Ragdoll.Parts[i].Body;
-            if (sword != null) _bodies[bones] = sword.Body;
+            ListBodies();
 
             if (!IsServer)
             {
@@ -371,6 +380,36 @@ namespace Phazeless.Net
             {
                 AttachLocalControl();
             }
+        }
+
+        void ListBodies()
+        {
+            var sword = SwordArm != null ? SwordArm.Sword : null;
+            int bones = Ragdoll.Parts.Length;
+            _bodies = new Rigidbody[bones + (sword != null ? 1 : 0)];
+            for (int i = 0; i < bones; i++) _bodies[i] = Ragdoll.Parts[i].Body;
+            if (sword != null) _bodies[bones] = sword.Body;
+        }
+
+        /// <summary>Host: the character has taken something else in hand; every peer is told.</summary>
+        void OnHostRearmed()
+        {
+            ListBodies();
+            if (!IsSpawned) return;
+            var info = _info.Value;
+            info.Loadout = SwordArm.Loadout;
+            _info.Value = info;
+        }
+
+        /// <summary>Client: what the host's character holds has changed. (As many bodies as before: the snapshots go on.)</summary>
+        void OnInfoChanged(NetCharacterInfo previous, NetCharacterInfo current)
+        {
+            if (SwordArm == null || Body == null || SwordArm.Loadout == current.Loadout) return;
+            SwordArm.Equip(current.Loadout, asTold: true);
+            SwordArm.Sword.AppliesDamage = false;
+            ListBodies();
+            _renderers = Body.GetComponentsInChildren<Renderer>();
+            if (!HasPose) SetVisible(false);
         }
 
         /// <summary>Input for the character this peer owns: the devices, or the session's bot script.</summary>
@@ -625,6 +664,7 @@ namespace Phazeless.Net
                 writer.WriteValueSafe(SwingUnits(_sentSwingY));
                 writer.WriteValueSafe(_sentLimpCount);
                 writer.WriteValueSafe(_sentShoveCount);
+                writer.WriteValueSafe((byte)(WantedLoadout ?? Loadouts.Choice));
                 if (Session.SendIntent(writer)) IntentsSent++;
             }
         }
@@ -652,6 +692,7 @@ namespace Phazeless.Net
             reader.ReadValueSafe(out int swingY);
             reader.ReadValueSafe(out byte limpCount);
             reader.ReadValueSafe(out byte shoveCount);
+            reader.ReadValueSafe(out byte loadout);
 
             if (_intentAny && unchecked((short)(seq - _lastSeq)) <= 0)
             {
@@ -682,6 +723,7 @@ namespace Phazeless.Net
             if (shoveCount != _lastShoveCount) _pendingShove = true;
             _lastLimpCount = limpCount;
             _lastShoveCount = shoveCount;
+            if (SwordArm != null && Loadouts.IsKnown(loadout)) SwordArm.Want((Loadout)loadout);
 
             bool hasAim = (flags & NetProtocol.IntentHasAim) != 0 && NetProtocol.IsFinite(aim) &&
                           Mathf.Abs(aim.x) <= NetProtocol.MaxAimCoordinate &&

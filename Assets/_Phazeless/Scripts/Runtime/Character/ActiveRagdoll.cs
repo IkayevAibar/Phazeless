@@ -324,6 +324,16 @@ namespace Phazeless.Character
             if (body != null) IgnoreBoneCollisions(body, false); // a destroyed body has no colliders left
         }
 
+        /// <summary>
+        /// Something strapped to a bone (a shield on the forearm): the bone is that much heavier
+        /// and the support force carries it. Negative takes it off again.
+        /// </summary>
+        public void AddWeight(BodyPart bone, float kilograms)
+        {
+            bone.Body.mass += kilograms;
+            TotalMass += kilograms;
+        }
+
         void IgnoreBoneCollisions(Rigidbody body, bool ignore)
         {
             var theirs = body.GetComponentsInChildren<Collider>();

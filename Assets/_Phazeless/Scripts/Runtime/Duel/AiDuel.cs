@@ -33,6 +33,7 @@ namespace Phazeless.Duel
     public sealed class DuelSide
     {
         public DuelFighter Kind;
+        public Loadout Loadout;
         public GameObject Body;
         public ActiveRagdoll Ragdoll;
         public Health Health;
@@ -101,7 +102,8 @@ namespace Phazeless.Duel
         static string F(float v, string format = "F1") => v.ToString(format, CultureInfo.InvariantCulture);
 
         /// <summary>The arena, around this transform's position, and the two fighters in it. The fight begins at once.</summary>
-        public static AiDuel Create(Vector3 center, DuelFighter left, DuelFighter right, int seed, float timeLimit = DefaultTimeLimit)
+        public static AiDuel Create(Vector3 center, DuelFighter left, DuelFighter right, int seed, float timeLimit = DefaultTimeLimit,
+            Loadout leftLoadout = Loadout.Sword, Loadout rightLoadout = Loadout.Sword)
         {
             var go = new GameObject($"Duel {left} vs {right}, seed {seed}");
             go.transform.position = center;
@@ -117,8 +119,8 @@ namespace Phazeless.Duel
             float half = Next(1.6f, 2.4f);
             var leftAt = new Vector3(-half, 0f, Next(-0.5f, 0.5f));
             var rightAt = new Vector3(half, 0f, Next(-0.5f, 0.5f));
-            duel.Left = duel.BuildFighter(left, Faction.Players, leftAt, 90f + Next(-25f, 25f), dice.Next(1, 1 << 20), false);
-            duel.Right = duel.BuildFighter(right, Faction.Undead, rightAt, -90f + Next(-25f, 25f), dice.Next(1, 1 << 20), true);
+            duel.Left = duel.BuildFighter(left, leftLoadout, Faction.Players, leftAt, 90f + Next(-25f, 25f), dice.Next(1, 1 << 20), false);
+            duel.Right = duel.BuildFighter(right, rightLoadout, Faction.Undead, rightAt, -90f + Next(-25f, 25f), dice.Next(1, 1 << 20), true);
             Physics.SyncTransforms();
             return duel;
         }
@@ -145,7 +147,7 @@ namespace Phazeless.Duel
             box.GetComponent<Renderer>().sharedMaterial = material;
         }
 
-        DuelSide BuildFighter(DuelFighter kind, Faction faction, Vector3 at, float yaw, int seed, bool second)
+        DuelSide BuildFighter(DuelFighter kind, Loadout loadout, Faction faction, Vector3 at, float yaw, int seed, bool second)
         {
             var go = new GameObject($"{(second ? "Right" : "Left")} {kind}");
             go.transform.SetParent(transform, false);
@@ -154,7 +156,7 @@ namespace Phazeless.Duel
             if (kind == DuelFighter.Skeleton)
             {
                 // The second one darker, to tell them apart.
-                side.Brain = SkeletonBuilder.Build(go, seed, look: second ? new Color(0.55f, 0.30f, 0.26f) : SkeletonBuilder.BoneColor);
+                side.Brain = SkeletonBuilder.Build(go, seed, look: second ? new Color(0.55f, 0.30f, 0.26f) : SkeletonBuilder.BoneColor, loadout: loadout);
                 side.Health = go.GetComponent<Health>();
                 side.Arm = go.GetComponent<SwordArmController>();
             }
@@ -168,6 +170,7 @@ namespace Phazeless.Duel
                 go.AddComponent<ProceduralGait>();
                 side.Health = go.AddComponent<Health>();
                 side.Arm = go.AddComponent<SwordArmController>();
+                side.Arm.Equip(loadout);
                 go.AddComponent<CharacterIntentDriver>();
                 go.AddComponent<DungeonAutopilot>().OpenField = true;
             }
@@ -175,6 +178,7 @@ namespace Phazeless.Duel
             side.Health.RespawnDelay = 0f;
             side.Ragdoll = go.GetComponent<ActiveRagdoll>();
             side.Arm.EnsureInitialized();
+            side.Loadout = side.Arm.Loadout; // in the FreeAim mode always the sword
             side.Arm.Sword.Hit += (hit, target, final) =>
             {
                 side.Hits++;
@@ -245,11 +249,13 @@ namespace Phazeless.Duel
             string swings = s.Arm.Mode == CombatMode.Committed
                 ? $" (forehand {s.Swings[(int)SwingKind.Forehand]}, backhand {s.Swings[(int)SwingKind.Backhand]}, thrust {s.Swings[(int)SwingKind.Thrust]}, heavy {s.Swings[(int)SwingKind.Heavy]})"
                 : "";
-            return $"{s.Kind} health {F(s.Health.Wounds, "F0")}{(s.Health.HasTwoPools ? "/" + F(s.Health.Daze, "F0") : "")} of {F(s.Health.MaxHealth, "F0")}, " +
+            return $"{s.Kind}{Holding(s)} health {F(s.Health.Wounds, "F0")}{(s.Health.HasTwoPools ? "/" + F(s.Health.Daze, "F0") : "")} of {F(s.Health.MaxHealth, "F0")}, " +
                    $"attacks {s.Attacks}{swings}, hits {s.Hits} for {F(s.Damage, "F0")}, parries {s.Parries}, blocked {s.Blocked}, knocked down {s.Knockdowns}";
         }
 
+        static string Holding(DuelSide s) => s.Loadout == Loadout.Sword ? "" : $" ({s.Loadout.Name()})";
+
         public string Summary() =>
-            $"{Left.Kind} vs {Right.Kind} seed {Seed}: {Outcome} after {F(Seconds)} s; left {Describe(Left)}; right {Describe(Right)}; longest lull {F(LongestLull)} s";
+            $"{Left.Kind}{Holding(Left)} vs {Right.Kind}{Holding(Right)} seed {Seed}: {Outcome} after {F(Seconds)} s; left {Describe(Left)}; right {Describe(Right)}; longest lull {F(LongestLull)} s";
     }
 }

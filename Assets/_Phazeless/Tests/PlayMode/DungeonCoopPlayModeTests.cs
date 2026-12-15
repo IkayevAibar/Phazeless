@@ -316,6 +316,13 @@ namespace Phazeless.Tests
             Assert.AreEqual(host.Run.Layout.Signature, client.Net.HostSignature);
             Assert.IsTrue(client.Run.FollowsHost);
             Assert.AreEqual(enemies, Kind(client, NetCharacterKind.Skeleton).Count);
+            foreach (var skeleton in Kind(host, NetCharacterKind.Skeleton))
+            {
+                var shown = client.Session.FindCharacter(skeleton.NetworkObjectId);
+                Assert.AreEqual(Loadouts.InMode(Loadouts.FromSeed(skeleton.Brain.Seed), CombatSettings.CurrentMode), skeleton.SwordArm.Loadout);
+                Assert.AreEqual(skeleton.SwordArm.Loadout, shown.SwordArm.Loadout, "what a skeleton holds");
+                Assert.AreEqual(skeleton.SwordArm.Shield != null, shown.SwordArm.Shield != null);
+            }
             // The client's own skeletons, player and floor of before are gone.
             foreach (var list in client.Run.Skeletons) Assert.IsEmpty(list, "the client's run made skeletons of its own");
             Assert.AreEqual(0, Object.FindObjectsByType<Phazeless.AI.SkeletonBrain>().Length - Kind(host, NetCharacterKind.Skeleton).Count,

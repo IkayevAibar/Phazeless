@@ -89,6 +89,8 @@ namespace Phazeless.Dungeon
         /// a child of the floor. A co-op host makes networked ones.
         /// </summary>
         public System.Func<RoomLayout, int, Vector3, Quaternion, int, SkeletonBrain> SkeletonFactory;
+        /// <summary>What the skeleton with this brain seed holds. By default any loadout, decided by the seed; tests may pin it.</summary>
+        public System.Func<int, Loadout> SkeletonLoadout = Loadouts.FromSeed;
         /// <summary>Takes away a skeleton the factory made when its floor goes (it is not the floor's child). Null: nothing to do.</summary>
         public System.Action<SkeletonBrain> SkeletonRemover;
 
@@ -256,7 +258,7 @@ namespace Phazeless.Dungeon
                 var go = new GameObject($"Skeleton {room.Index}.{index + 1}");
                 go.transform.SetParent(World.transform, false);
                 go.transform.SetPositionAndRotation(feet, rotation);
-                brain = SkeletonBuilder.Build(go, seed, SkeletonHealth);
+                brain = SkeletonBuilder.Build(go, seed, SkeletonHealth, loadout: SkeletonLoadout(seed));
             }
             brain.AggroRange = SkeletonRange;
             brain.LeashRange = SkeletonRange;

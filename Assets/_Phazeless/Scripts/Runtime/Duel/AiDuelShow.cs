@@ -12,7 +12,9 @@ namespace Phazeless.Duel
     /// each with the next seed. Put it on an empty GameObject in an empty scene and press Play,
     /// or start the built game with
     ///
-    ///   -phazelessDuel left,right        skeleton or autopilot on either side
+    ///   -phazelessDuel left,right        skeleton or autopilot on either side, each with what it
+    ///                                    holds after a colon if not the sword:
+    ///                                    skeleton:mace+shield,autopilot:sword+shield
     ///   -phazelessDuelSeed N             seed of the first duel (default 1)
     ///   -phazelessDuelRounds N           quit a few seconds after the N-th (default: go on for ever)
     ///   -phazelessDuelTimeLimit seconds  a draw after this long (default 120)
@@ -25,6 +27,9 @@ namespace Phazeless.Duel
     {
         public DuelFighter LeftFighter = DuelFighter.Skeleton;
         public DuelFighter RightFighter = DuelFighter.Skeleton;
+        [Tooltip("The FreeAim combat mode has the sword only.")]
+        public Loadout LeftLoadout = Loadout.Sword;
+        public Loadout RightLoadout = Loadout.Sword;
         public int Seed = 1;
         [Tooltip("0: one duel after another without end. Otherwise the built game quits after this many.")]
         public int Rounds = 0;
@@ -104,9 +109,9 @@ namespace Phazeless.Duel
                 Destroy(Duel.gameObject);
             }
             _overFor = 0f;
-            Duel = AiDuel.Create(Vector3.zero, LeftFighter, RightFighter, Seed + _round, TimeLimit);
+            Duel = AiDuel.Create(Vector3.zero, LeftFighter, RightFighter, Seed + _round, TimeLimit, LeftLoadout, RightLoadout);
             _round++;
-            Log($"begins: {LeftFighter} vs {RightFighter} seed={Duel.Seed} combat={CombatSettings.CurrentMode}");
+            Log($"begins: {LeftFighter} ({Duel.Left.Loadout.Name()}) vs {RightFighter} ({Duel.Right.Loadout.Name()}) seed={Duel.Seed} combat={CombatSettings.CurrentMode}");
         }
 
         void Update()
@@ -171,7 +176,7 @@ namespace Phazeless.Duel
                 _shadow = new GUIStyle(_style);
                 _shadow.normal.textColor = Color.black;
             }
-            string text = $"{LeftFighter} vs {RightFighter}   seed {Duel.Seed}   combat: {(CombatSettings.CurrentMode == CombatMode.Committed ? "committed" : "free aim")}   " +
+            string text = $"{LeftFighter} ({Duel.Left.Loadout.Name()}) vs {RightFighter} ({Duel.Right.Loadout.Name()})   seed {Duel.Seed}   combat: {(CombatSettings.CurrentMode == CombatMode.Committed ? "committed" : "free aim")}   " +
                           $"{Duel.Seconds.ToString("F1", CultureInfo.InvariantCulture)} s   score {LeftWins} : {RightWins}{(Draws > 0 ? $", draws {Draws}" : "")}\n" +
                           (Duel.IsOver ? Duel.Outcome.ToString() : $"left: {Doing(Duel.Left)}     right: {Doing(Duel.Right)}");
             var rect = new Rect(12f, 8f, Screen.width - 24f, _style.fontSize * 3.5f);

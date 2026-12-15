@@ -190,6 +190,52 @@ namespace Phazeless.Tests
             return list;
         }
 
+        // ------------------------------------------------------------------ what the skeletons hold
+
+        static List<Loadout> HeldOnFloor(int seed)
+        {
+            var run = MakeRun($"Dungeon {seed}");
+            run.Seed = seed;
+            run.StartFloor(0);
+            var held = new List<Loadout>();
+            foreach (var room in run.Skeletons)
+                foreach (var brain in room)
+                {
+                    var arm = brain.GetComponent<SwordArmController>();
+                    Assert.IsTrue(arm.EnsureInitialized());
+                    if (CombatSettings.CurrentMode == CombatMode.Committed) Assert.AreEqual(Loadouts.FromSeed(brain.Seed), arm.Loadout);
+                    Assert.AreEqual(arm.Loadout.HasShield(), arm.Shield != null);
+                    held.Add(arm.Loadout);
+                }
+            run.gameObject.SetActive(false);
+            Object.Destroy(run.gameObject);
+            return held;
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Skeletons_HoldWhatTheirSeedsSay_TheSameEveryTime_AndEveryLoadoutOccurs()
+        {
+            var all = new HashSet<Loadout>();
+            foreach (int seed in new[] { 5, 12, 31 })
+            {
+                var first = HeldOnFloor(seed);
+                yield return null;
+                var again = HeldOnFloor(seed);
+                yield return null;
+                Assert.That(first.Count, Is.GreaterThan(5));
+                CollectionAssert.AreEqual(first, again, $"seed {seed}");
+                all.UnionWith(first);
+            }
+            Assert.AreEqual(Loadouts.Count, all.Count, string.Join(", ", all));
+        }
+
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
+        public IEnumerator Skeletons_InTheFreeAimMode_AllHoldTheSword()
+        {
+            foreach (var held in HeldOnFloor(12)) Assert.AreEqual(Loadout.Sword, held);
+            yield return null;
+        }
+
         // ------------------------------------------------------------------ the generator (pure)
 
         [Test]
