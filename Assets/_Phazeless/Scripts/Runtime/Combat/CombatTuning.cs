@@ -210,12 +210,11 @@ namespace Phazeless.Combat
         public Vector2 BackhandEnd = new Vector2(1f, -0.1f);
         public Vector2 HeavyStart = new Vector2(0.2f, 1f);
         public Vector2 HeavyEnd = new Vector2(0f, -0.8f);
-        [Tooltip("A cut's wind-up first draws the sword off whatever it rests on: metres the hand goes back ...")]
-        public float DrawBack = 0.2f;
-        [Tooltip("... and how far the point comes up meanwhile (0: not at all, 1: half way to upright).")]
-        public float DrawUp = 0.6f;
+        [Tooltip("A cut's wind-up first draws the sword off whatever it rests on: metres the hand goes back. (Raising the " +
+                 "point as well frees more blades, but then whoever of two equals was built second wins 3 fights of 5.)")]
+        public float DrawBack = 0.25f;
         [Tooltip("When in the wind-up it is furthest back: 1 half way through, less is earlier.")]
-        [Range(0.2f, 1f)] public float DrawBackEarly = 0.6f;
+        [Range(0.2f, 1f)] public float DrawBackEarly = 0.5f;
         public Vector3 ThrustBackHand = new Vector3(0.05f, -0.15f, 0.05f);
         public Vector3 ThrustOutHand = new Vector3(-0.1f, 0f, 0.58f);
         [Tooltip("Share of the live part in which the arm is asked to be fully out: less is a sharper thrust.")]
