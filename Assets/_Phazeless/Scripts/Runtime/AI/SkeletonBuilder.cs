@@ -22,10 +22,12 @@ namespace Phazeless.AI
         /// (add the ActiveRagdoll to an inactive object, call this, activate it): the bones and
         /// the sword hand take their colours when they are built.
         /// </summary>
-        public static void ApplyLook(ActiveRagdoll ragdoll)
+        public static void ApplyLook(ActiveRagdoll ragdoll) => ApplyLook(ragdoll, BoneColor);
+
+        static void ApplyLook(ActiveRagdoll ragdoll, Color color)
         {
-            ragdoll.ClothesColor = BoneColor;
-            ragdoll.SkinColor = BoneColor;
+            ragdoll.ClothesColor = color;
+            ragdoll.SkinColor = color;
         }
 
         /// <summary>
@@ -33,13 +35,13 @@ namespace Phazeless.AI
         /// should face) into a complete, simulated skeleton with a sword: the same components an
         /// offline player has, with <see cref="SkeletonBrain"/> in the place of PlayerController.
         /// </summary>
-        public static SkeletonBrain Build(GameObject go, int seed = 1, float maxHealth = DefaultMaxHealth)
+        public static SkeletonBrain Build(GameObject go, int seed = 1, float maxHealth = DefaultMaxHealth, Color? look = null)
         {
             // Inactive while the ragdoll is added, so that its colours are there before its Awake.
             bool wasActive = go.activeSelf;
             go.SetActive(false);
             var ragdoll = go.AddComponent<ActiveRagdoll>();
-            ApplyLook(ragdoll);
+            ApplyLook(ragdoll, look ?? BoneColor);
             go.SetActive(wasActive);
 
             go.AddComponent<ProceduralGait>();

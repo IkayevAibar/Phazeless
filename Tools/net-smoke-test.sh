@@ -520,11 +520,17 @@ if [ -n "$host_dead" ] && [ "$host_dead" = "$client_dead" ]; then pass "client E
 # Real blows: every loss of a skeleton's health on the host was a blow of a player's sword.
 skel_ids=$(facts "$DH" "\[PhazelessNet\] spawned Skeleton net=" | value x net | sort -u)
 player_ids=$(facts "$DH" "\[PhazelessNet\] spawned player net=" | value x net | sort -u | tr '\n' '|' | sed 's/|$//')
-hurt=0; cut=0
+hurt=0
 for id in $skel_ids; do
   hurt=$((hurt + $(count "$DH" "\[PhazelessNet\] damaged net=$id kind=Skeleton")))
-  cut=$((cut + $(count "$DH" "\[PhazelessNet\] sword net=($player_ids) hit=$id ")))
 done
+# The players' blows on skeletons. An id is used again after a floor is gone, so it may be a player's on one
+# floor and a skeleton's on the next, and players can hit each other: the line "damaged net=<id> kind=<kind>"
+# that comes before a blow's own line says whose it was.
+cut=$(tr -d '\r' < "$DH" | awk -v players="^net=($player_ids)\$" '
+  /\[PhazelessNet\] damaged net=/ { for (i = 1; i < NF; i++) if ($i == "damaged") { id = $(i + 1); sub(/net=/, "", id); kind[id] = $(i + 2) } }
+  /\[PhazelessNet\] sword net=/ { for (i = 1; i < NF; i++) if ($i == "sword" && $(i + 1) ~ players) { id = $(i + 2); sub(/hit=/, "", id); if (kind[id] == "kind=Skeleton") n++ } }
+  END { print n + 0 }')
 # (A skeleton that fell out of the dungeon is killed with one hit that is no blow: logged as "lost skeleton".)
 lost=$(count "$DH" "\[PhazelessDungeon\] lost skeleton=")
 if [ "$hurt" -ge 2 ] && [ "$hurt" -eq $((cut + lost)) ]; then pass "dungeon host: the skeletons lost health $hurt time(s): $cut sword blow(s), $lost fall(s) out of the dungeon"; else fail "dungeon host: skeletons hurt $hurt time(s), sword blows on them $cut, lost $lost"; fi

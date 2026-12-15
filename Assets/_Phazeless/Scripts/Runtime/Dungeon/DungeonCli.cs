@@ -3,6 +3,7 @@ using System.Globalization;
 using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
+using Phazeless.Duel;
 using UnityEngine;
 
 namespace Phazeless.Dungeon
@@ -32,6 +33,9 @@ namespace Phazeless.Dungeon
     ///   -phazelessCombat free|committed  the combat mode, in either scene (read by CombatSettings);
     ///                                    without it the one in Resources/Combat/CombatSettings
     ///
+    /// And -phazelessDuel left,right with its own options: no dungeon at all but two AI fighters
+    /// in an arena (see <see cref="Phazeless.Duel.AiDuelShow"/>).
+    ///
     /// Everything that happens is logged as one "[PhazelessDungeon] ..." line (floors, rooms
     /// woken and cleared, doors, deaths; with any of these options also a "tick" line a second).
     /// </summary>
@@ -44,6 +48,10 @@ namespace Phazeless.Dungeon
         public const string ScreenshotEveryOption = "-phazelessScreenshotEvery";
         public const string QuitOption = "-phazelessQuitAfter";
         public const string AutopilotOption = "-phazelessAutopilot";
+        public const string DuelOption = "-phazelessDuel";
+        public const string DuelSeedOption = "-phazelessDuelSeed";
+        public const string DuelRoundsOption = "-phazelessDuelRounds";
+        public const string DuelTimeLimitOption = "-phazelessDuelTimeLimit";
         public const string PlayerHealthOption = "-phazelessPlayerHealth";
         // Options only the sandbox has: they mean the sandbox.
         static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents" };
@@ -62,6 +70,10 @@ namespace Phazeless.Dungeon
         public float ScreenshotEvery;
         public float QuitAfter = -1f;
         public bool Autopilot;
+        /// <summary>Two AI fighters in an arena instead of any of the game's scenes.</summary>
+        public (DuelFighter Left, DuelFighter Right)? Duel;
+        public int DuelSeed = 1, DuelRounds;
+        public float DuelTimeLimit = AiDuel.DefaultTimeLimit;
         /// <summary>Set by the network side when it takes over -phazelessQuitAfter (it says goodbye to the session first).</summary>
         public bool QuitHandledElsewhere;
         public readonly List<string> Problems = new List<string>();
@@ -72,6 +84,21 @@ namespace Phazeless.Dungeon
         static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-' && char.IsLetter(arg[1]);
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
         static bool TryInt(string s, out int v) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out v);
+
+        static bool TryFighters(string s, out (DuelFighter, DuelFighter) pair)
+        {
+            pair = default;
+            var parts = (s ?? "").Split(',');
+            if (parts.Length != 2 || !TryFighter(parts[0], out var left) || !TryFighter(parts[1], out var right)) return false;
+            pair = (left, right);
+            return true;
+        }
+
+        static bool TryFighter(string s, out DuelFighter fighter)
+        {
+            fighter = s == "autopilot" ? DuelFighter.Autopilot : DuelFighter.Skeleton;
+            return s == "autopilot" || s == "skeleton";
+        }
 
         public static DungeonCommandLine Parse(string[] args)
         {
@@ -118,6 +145,22 @@ namespace Phazeless.Dungeon
                     case QuitOption:
                         if (next != null && TryFloat(next, out float q)) { o.QuitAfter = q; i++; }
                         else o.Problems.Add($"{QuitOption} wants seconds");
+                        break;
+                    case DuelOption:
+                        if (TryFighters(next, out var pair)) { o.Duel = pair; i++; }
+                        else o.Problems.Add($"{DuelOption} wants two of skeleton, autopilot with a comma between");
+                        break;
+                    case DuelSeedOption:
+                        if (next != null && TryInt(next, out int duelSeed)) { o.DuelSeed = duelSeed; i++; }
+                        else o.Problems.Add($"{DuelSeedOption} wants a whole number");
+                        break;
+                    case DuelRoundsOption:
+                        if (next != null && TryInt(next, out int rounds)) { o.DuelRounds = Mathf.Max(0, rounds); i++; }
+                        else o.Problems.Add($"{DuelRoundsOption} wants a whole number");
+                        break;
+                    case DuelTimeLimitOption:
+                        if (next != null && TryFloat(next, out float limit) && limit > 0f) { o.DuelTimeLimit = limit; i++; }
+                        else o.Problems.Add($"{DuelTimeLimitOption} wants seconds");
                         break;
                     case AutopilotOption:
                         o.Autopilot = true;

@@ -73,6 +73,20 @@ namespace Phazeless.Dungeon
         void Awake()
         {
             CommandLine = ReadCommandLine ? DungeonCommandLine.Parse(System.Environment.GetCommandLineArgs()) : new DungeonCommandLine();
+            if (CommandLine.Duel.HasValue)
+            {
+                enabled = false;
+                var show = Phazeless.Duel.AiDuelShow.OpenInstead(gameObject);
+                (show.LeftFighter, show.RightFighter) = CommandLine.Duel.Value;
+                show.Seed = CommandLine.DuelSeed;
+                show.Rounds = CommandLine.DuelRounds;
+                show.TimeLimit = CommandLine.DuelTimeLimit;
+                show.ScreenshotDir = CommandLine.ScreenshotDir;
+                show.ScreenshotEvery = CommandLine.ScreenshotEvery;
+                show.QuitAfter = CommandLine.QuitAfter;
+                show.gameObject.SetActive(true);
+                return;
+            }
             if (ReadCommandLine) Debug.Log("[PhazelessDungeon] scene=" + (CommandLine.GoToSandbox ? "Sandbox" : "Dungeon") + " because " + CommandLine.SceneReason);
             if (CommandLine.GoToSandbox)
             {

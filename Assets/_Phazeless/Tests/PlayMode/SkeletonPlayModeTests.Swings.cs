@@ -404,6 +404,91 @@ namespace Phazeless.Tests
             Debug.Log("[TEST] committed parry: " + string.Join("; ", lines));
         }
 
+        /// <summary>Sits on a sword and keeps, for every physics step, the strongest contact with a body and whether the blade met a sword.</summary>
+        sealed class ContactSpy : MonoBehaviour
+        {
+            public Sword Sword;
+            public readonly Dictionary<float, (float Strongest, int Bodies, bool Clash)> Steps = new Dictionary<float, (float, int, bool)>();
+
+            void OnCollisionEnter(Collision c) => Look(c);
+            void OnCollisionStay(Collision c) => Look(c);
+
+            void Look(Collision c)
+            {
+                if (!Sword.CanDamage || Sword.IsRebounding || c.impulse.magnitude < Sword.MinHitImpulse) return;
+                var other = c.rigidbody != null ? c.rigidbody.GetComponent<Sword>() : null;
+                Steps.TryGetValue(Time.fixedTime, out var step);
+                float best = 0f;
+                for (int i = 0; i < c.contactCount; i++)
+                {
+                    var contact = c.GetContact(i);
+                    bool first = contact.thisCollider.attachedRigidbody == Sword.Body;
+                    var mine = first ? contact.thisCollider : contact.otherCollider;
+                    var theirs = first ? contact.otherCollider : contact.thisCollider;
+                    if (mine != Sword.Blade) continue;
+                    if (other != null)
+                    {
+                        if ((Sword.PointVelocityBeforeStep(contact.point) - other.PointVelocityBeforeStep(contact.point)).magnitude >= Sword.MinHitSpeed) step.Clash = true;
+                        continue;
+                    }
+                    if (!Health.TryFind(theirs, out _, out var part)) continue;
+                    best = Mathf.Max(best, Sword.SplitDamageFor(Sword.PointVelocityBeforeStep(contact.point) - part.PointVelocityBeforeStep(contact.point), contact.point, out _, out _));
+                }
+                if (best > 0f)
+                {
+                    step.Strongest = Mathf.Max(step.Strongest, best);
+                    step.Bodies++;
+                }
+                Steps[Time.fixedTime] = step;
+            }
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Committed_TheBlowThatLands_IsTheStrongestContactOfItsStep_AndNoneLandsInAStepInWhichTheBladeMetASword()
+        {
+            // Unity reports the contacts of a step one pair of colliders after another, in an order that
+            // depends on which body was made first. It decided which bone was hit, and with it who won.
+            int hits = 0, choices = 0, clashes = 0;
+            foreach (bool parry in new[] { false, true })
+                foreach (var kind in new[] { SwingKind.Forehand, SwingKind.Backhand, SwingKind.Heavy })
+                    for (int i = 0; i < 8; i++)
+                    {
+                        bool attackerFirst = i % 2 == 0;
+                        Fighter d = null;
+                        Vector3 at = new Vector3((i % 4 - 1.5f) * 0.1f, 0f, 1.15f + 0.1f * (i / 2));
+                        if (!attackerFirst) d = MakeCharacter("Defender", at, 180f, Faction.Players);
+                        var a = MakeCharacter("Attacker", Vector3.zero, 0f, Faction.Undead);
+                        if (attackerFirst) d = MakeCharacter("Defender", at, 180f, Faction.Players);
+                        d.Health.MaxHealth = 10000f;
+                        d.Arm.AutoParry = parry;
+                        d.Feed.Source = _ => new CharacterIntent { HasAim = true, AimPoint = a.Position };
+                        yield return Run(0.6f);
+                        var spy = a.Arm.Sword.gameObject.AddComponent<ContactSpy>();
+                        spy.Sword = a.Arm.Sword;
+                        var landed = new List<(float At, float Damage)>();
+                        a.Arm.Sword.Hit += (h, t, final) => landed.Add((Time.fixedTime, h.Damage));
+                        a.Feed.Source = OneSwing(a, () => d.Position, kind);
+                        yield return RunUntil(() => a.Arm.Swing.Count > 0 && !a.Arm.IsSwinging, 3f);
+                        foreach (var blow in landed)
+                        {
+                            Assert.IsTrue(spy.Steps.TryGetValue(blow.At, out var step), $"{kind} {i}: a blow without a contact");
+                            hits++;
+                            if (step.Bodies > 1) choices++;
+                            Assert.That(blow.Damage, Is.EqualTo(step.Strongest).Within(1e-3f), $"{kind} {i}: a weaker contact of the step landed");
+                            Assert.IsFalse(step.Clash, $"{kind} {i}: a blow landed in the step in which the blade met a sword");
+                        }
+                        foreach (var step in spy.Steps.Values)
+                            if (step.Clash) clashes++;
+                        Object.Destroy(a.Go);
+                        Object.Destroy(d.Go);
+                        yield return null;
+                    }
+            Debug.Log($"[TEST] committed contacts: {hits} blows landed, {choices} of them with more than one bone in the step; {clashes} steps with a clash");
+            Assert.That(hits, Is.GreaterThan(5));
+            Assert.That(choices, Is.GreaterThan(0), "no step with a choice: the test shows nothing");
+            Assert.That(clashes, Is.GreaterThan(5));
+        }
+
         // ------------------------------------------------------------------ the skeleton
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
