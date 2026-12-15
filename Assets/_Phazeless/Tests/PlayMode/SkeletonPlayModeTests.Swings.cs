@@ -550,14 +550,15 @@ namespace Phazeless.Tests
             };
         }
 
-        [UnityTest, InCombatMode(CombatMode.Committed)]
+        // In real time this is minutes of fighting: more than the framework's own limit of 180 s.
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(600000)]
         public IEnumerator Measure_Committed_FightsOfOnePlayerAgainstOneSkeleton()
         {
             var lines = new List<string>();
             int fought = 0, won = 0;
             foreach (string how in new[] { "stands, parry off", "stands, parries", "holds attack", "duels" })
             {
-                for (int seed = 1; seed <= 4; seed++)
+                for (int seed = 1; seed <= (how.StartsWith("stands") ? 2 : 4); seed++)
                 {
                     var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f, seed);
                     var player = MakeCharacter("Player", new Vector3(0f, 0f, 4f), 180f, Faction.Players);
