@@ -371,6 +371,7 @@ namespace Phazeless.Tests
         {
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
             var player = MakeCharacter("Player", new Vector3(0f, 0f, 9f), 180f, Faction.Players);
+            player.Arm.AutoParry = false; // it does nothing at all: when the first blow lands is the skeleton's doing alone
             var ledger = new Ledger(skeleton, player);
             var brain = skeleton.Brain;
             Assert.That(Flat(skeleton.Position, player.Position), Is.GreaterThan(brain.AggroRange + 2f));
