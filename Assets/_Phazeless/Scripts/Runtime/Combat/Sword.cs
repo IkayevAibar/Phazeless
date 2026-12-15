@@ -111,6 +111,21 @@ namespace Phazeless.Combat
         Quaternion _startLocalRotation = Quaternion.identity;
         Health _wielderHealth;
         Vector3 _stepVelocity, _stepAngularVelocity, _stepCenterOfMass;
+        Vector3 _stepPosition;
+        Quaternion _stepRotation = Quaternion.identity;
+
+        // Committed mode: what the blade met in the physics step under way. Unity reports every pair of
+        // colliders on its own and in an order of its own; what the blow was is decided once, when all
+        // of them are in (DecideStep).
+        struct Blow
+        {
+            public Health Target;
+            public HitInfo Hit;
+        }
+        readonly List<Blow> _blows = new List<Blow>();
+        Sword _clash;
+        float _clashSpeed;
+        static readonly WaitForFixedUpdate s_afterTheStep = new WaitForFixedUpdate();
 
         void Awake()
         {
@@ -119,6 +134,54 @@ namespace Phazeless.Combat
             Stats = settings.Sword.Clone();
             DamageRules = settings.Damage.Clone();
             GuardRules = settings.Guard.Clone();
+        }
+
+        void OnEnable()
+        {
+            _blows.Clear();
+            _clash = null;
+            StartCoroutine(AfterEveryStep());
+        }
+
+        // WaitForFixedUpdate goes on after the step's collision callbacks, before the next step.
+        System.Collections.IEnumerator AfterEveryStep()
+        {
+            while (true)
+            {
+                yield return s_afterTheStep;
+                if (_clash != null || _blows.Count > 0) DecideStep();
+            }
+        }
+
+        /// <summary>
+        /// Committed mode: a blade that met a weapon in this step was stopped by it, whatever else
+        /// it touched; otherwise every character it met takes the contact that does the most.
+        /// </summary>
+        void DecideStep()
+        {
+            var clash = _clash;
+            _clash = null;
+            if (clash != null && StartRebound(clash, _clashSpeed))
+            {
+                _blows.Clear();
+                return;
+            }
+            for (int i = 0; i < _blows.Count; i++) {
+                var blow = _blows[i];
+                if (blow.Target != null) Land(in blow.Hit, blow.Target);
+            }
+            _blows.Clear();
+        }
+
+        void Collect(Health target, in HitInfo hit)
+        {
+            for (int i = 0; i < _blows.Count; i++)
+            {
+                if (_blows[i].Target != target) continue;
+                if (hit.Damage > _blows[i].Hit.Damage) _blows[i] = new Blow { Target = target, Hit = hit };
+                return;
+            }
+            _blows.Add(new Blow { Target = target, Hit = hit });
         }
 
         /// <summary>Called once by the builder after the joint exists.</summary>
@@ -183,6 +246,8 @@ namespace Phazeless.Combat
             _stepVelocity = Body.linearVelocity;
             _stepAngularVelocity = Body.angularVelocity;
             _stepCenterOfMass = Body.worldCenterOfMass;
+            _stepPosition = Body.position;
+            _stepRotation = Body.rotation;
         }
 
         /// <summary>The side of whoever holds the sword; a wielder without Health is on none.</summary>
@@ -208,8 +273,20 @@ namespace Phazeless.Combat
             // Not the contact separation: a speculative contact reports the gap from before the step
             // even when the blade closes it within the step. The impulse says whether it really landed.
             if (collision.impulse.sqrMagnitude < MinHitImpulse * MinHitImpulse) return;
-            if (TryRebound(collision)) return;
             bool committed = Mode == CombatMode.Committed;
+            if (MeetsASword(collision, out var sword, out float clashSpeed))
+            {
+                if (!committed)
+                {
+                    if (StartRebound(sword, clashSpeed)) return;
+                }
+                else if (_clash == null || clashSpeed > _clashSpeed)
+                {
+                    _clash = sword;
+                    _clashSpeed = clashSpeed;
+                    return;
+                }
+            }
             float best = 0f; // committed: the damage of the contact chosen so far
             float bluntPart = 0f, penetratingPart = 0f;
 
@@ -265,6 +342,12 @@ namespace Phazeless.Combat
                 Penetrating = penetratingPart,
                 Attacker = Wielder != null ? Wielder.gameObject : null,
             };
+            if (committed) Collect(target, in hit);
+            else Land(in hit, target);
+        }
+
+        void Land(in HitInfo hit, Health target)
+        {
             float final = target.ApplyHit(in hit);
             if (final <= 0f) return;
 
@@ -276,18 +359,20 @@ namespace Phazeless.Combat
         /// <summary>
         /// A live blow of this blade on another character's sword (any of its colliders: blade or
         /// crossguard), as fast as a blow that would hurt (MinHitSpeed, relative to the other sword):
-        /// the blade is stopped by a weapon instead of a body. Starts the rebound and returns true.
+        /// the blade is stopped by a weapon instead of a body.
         /// Not for walls, floor, crates or bodies (no Sword there), not for this wielder's own
         /// sword, not for the sword of a side this wielder may not hurt (skeletons do not parry
         /// each other) and not for the sword of a limp or dead wielder, which is lying about, not
         /// held in the way. Two swords merely resting against each other are too slow.
         /// </summary>
-        bool TryRebound(Collision collision)
+        bool MeetsASword(Collision collision, out Sword other, out float speed)
         {
+            other = null;
+            speed = 0f;
             if (ReboundMaxSeconds <= 0f) return false;
             var otherBody = collision.rigidbody;
             if (otherBody == null || otherBody == Body) return false;
-            var other = otherBody.GetComponent<Sword>();
+            other = otherBody.GetComponent<Sword>();
             if (other == null || other == this) return false;
             var holder = other.Wielder;
             if (holder != null && Wielder != null && holder.gameObject == Wielder.gameObject) return false;
@@ -296,7 +381,6 @@ namespace Phazeless.Combat
             if (holderHealth != null && holderHealth.IsDead) return false;
             if (!Factions.CanDamage(WielderFaction, other.WielderFaction)) return false;
 
-            float speed = 0f;
             int count = collision.contactCount;
             for (int i = 0; i < count; i++)
             {
@@ -309,8 +393,12 @@ namespace Phazeless.Combat
                 float s = (PointVelocityBeforeStep(contact.point) - other.PointVelocityBeforeStep(contact.point)).magnitude;
                 if (s > speed) speed = s;
             }
-            if (speed < MinHitSpeed) return false;
+            return speed >= MinHitSpeed;
+        }
 
+        /// <summary>Throws this blade back from another sword. False if the rebound is off.</summary>
+        bool StartRebound(Sword other, float speed)
+        {
             float seconds = ReboundSecondsFor(speed);
             if (seconds <= 0f) return false;
             ReboundTimeLeft = Mathf.Max(ReboundTimeLeft, seconds);
@@ -343,9 +431,14 @@ namespace Phazeless.Combat
             return damage * Mathf.Lerp(1f, FlatDamageFactor, flat * flat);
         }
 
-        /// <summary>0 at the guard, 1 at the tip: where along the blade a world point lies.</summary>
-        public float BladeFraction(Vector3 worldPoint) =>
-            Mathf.InverseLerp(BladeStart, Length, transform.InverseTransformPoint(worldPoint).z);
+        /// <summary>
+        /// A contact point in the sword's own frame. Contacts are found with the bodies where they
+        /// were before the step; a blade at cutting speed is 20 cm further on when they are reported.
+        /// </summary>
+        public Vector3 ContactInSword(Vector3 worldPoint) => Quaternion.Inverse(_stepRotation) * (worldPoint - _stepPosition);
+
+        /// <summary>0 at the guard, 1 at the tip: where along the blade a contact of this step lies.</summary>
+        public float BladeFraction(Vector3 worldPoint) => Mathf.InverseLerp(BladeStart, Length, ContactInSword(worldPoint).z);
 
         /// <summary>
         /// Committed mode: base damage (both parts together) of the blade at
@@ -360,7 +453,7 @@ namespace Phazeless.Combat
             float whole = DamageRules.Impact(speed) * DamageRules.DamagePerSpeed * StrikeMultiplier
                           * Stats.PositionFactor(BladeFraction(point), StrikeIsThrust, DamageRules.TipLoss);
             float share = StrikeIsThrust ? Stats.ThrustPenetratingShare : Stats.CutPenetratingShare;
-            float flat = Vector3.Dot(relativeVelocity, transform.right) / speed; // local X = flat normal
+            float flat = Vector3.Dot(relativeVelocity, _stepRotation * Vector3.right) / speed; // local X = flat normal
             penetrating = whole * share * Mathf.Lerp(1f, DamageRules.FlatPenetration, flat * flat);
             blunt = whole * (1f - share);
             return blunt + penetrating;
