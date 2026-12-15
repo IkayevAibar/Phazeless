@@ -178,6 +178,85 @@ namespace Phazeless.Tests
             LogErrorsSeen("coop blow on a player");
         }
 
+        /// <summary>
+        /// The Committed combat mode in co-op: what the client holds (the thrust modifier, the
+        /// double-click) reaches the host's body through intent packets, the swing is the host's,
+        /// and both of the victim's health pools are the same on both sides.
+        /// </summary>
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_Committed_AClientsThrustAndHeavySwing_AreMadeByTheHost_AndBothPoolsReachTheClient()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
+            yield return StartHost(host);
+            yield return Join(host, client);
+            var mine = client.Session.LocalPlayer;
+            var body = On(host, mine);
+            var dummy = DummyOf(host);
+            var shown = On(client, dummy);
+            dummy.Health.MaxHealth = 1000f;
+            Assert.IsNull(body.Bot, "the host has nothing but packets to go by");
+            foreach (var kind in new[] { SwingKind.Thrust, SwingKind.Heavy })
+            {
+                int hits = 0;
+                var kinds = new HashSet<SwingKind>();
+                System.Action<HitInfo, Health, float> onHit = (hit, target, final) => { if (target == dummy.Health) hits++; };
+                body.SwordArm.Sword.Hit += onHit;
+                var at = dummy.Ragdoll.Pelvis.position;
+                mine.Bot.Script = new BotScript
+                {
+                    Hunt = true, Target = new Vector2(at.x, at.z), Reach = 1.35f, StartDelay = mine.Bot.Elapsed,
+                    Thrust = kind == SwingKind.Thrust, Heavy = kind == SwingKind.Heavy,
+                };
+                yield return RunUntil(() => hits > 0 && kinds.Contains(kind), 20f, () => { if (body.SwordArm.IsSwinging) kinds.Add(body.SwordArm.Swing.Kind); });
+                mine.Bot.Script = new BotScript();
+                body.SwordArm.Sword.Hit -= onHit;
+                Debug.Log($"[TEST] coop committed, {kind}: {hits} hit(s), swings seen on the host: {string.Join(", ", kinds)}; dummy {N(dummy.Health.Wounds, "F1")} / {N(dummy.Health.Daze, "F1")}");
+                Assert.IsTrue(kinds.Contains(kind), $"the client held {kind}; the host's arm made {string.Join(", ", kinds)}");
+                Assert.That(hits, Is.GreaterThan(0), $"{kind}: no blow landed in 20 s");
+                Assert.IsFalse(mine.SwordArm.IsSwinging, "the client's own copy of the arm swings");
+                yield return Run(1.5f);
+                Assert.AreEqual(SwordArmState.Guard, body.SwordArm.State, "the attack was not let go");
+            }
+            Assert.That(dummy.Health.Wounds, Is.LessThan(1000f));
+            Assert.That(dummy.Health.Daze, Is.LessThan(1000f));
+            yield return WaitUntil(() => shown.Health.Wounds == dummy.Health.Wounds && shown.Health.Daze == dummy.Health.Daze, 5f, "both pools to reach the client");
+            Assert.IsTrue(shown.Health.HasTwoPools);
+            Assert.AreEqual(dummy.Health.Current, shown.Health.Current);
+            LogErrorsSeen("coop committed swings");
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_Committed_TheHostsSkeleton_KillsAClientsIdlePlayer_TheSameBlowsOnBothSides()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
+            SetSkeletons(host, 1);
+            yield return Run(0.5f);
+            yield return StartHost(host);
+            yield return Join(host, client);
+            yield return null;
+            var skeleton = SkeletonOf(host);
+            var mine = client.Session.LocalPlayer;
+            var body = On(host, mine);
+            var onHost = new List<float>();
+            var onClient = new List<float>();
+            body.Health.Damaged += (hit, final) => onHost.Add(final);
+            mine.Health.Damaged += (hit, final) => onClient.Add(final);
+            int byBlade = 0, clientDeaths = 0;
+            skeleton.SwordArm.Sword.Hit += (hit, target, final) => { if (target == body.Health) byBlade++; };
+            mine.Health.Died += () => clientDeaths++;
+            yield return WalkPlayerTo(mine, body, new Vector3(1.5f, 0f, 5.5f), 0.5f, 15f);
+            double began = Time.timeAsDouble;
+            yield return RunUntil(() => body.Health.IsDead, 90f);
+            Debug.Log($"[TEST] coop committed, the skeleton against the client's idle player: dead {body.Health.IsDead} after {N(Time.timeAsDouble - began)} s, {onHost.Count} blow(s), parries {body.SwordArm.Parries}");
+            Assert.IsTrue(body.Health.IsDead, "standing idle, parrying by itself, the player should wear down in the end");
+            yield return WaitUntil(() => clientDeaths == 1 && onClient.Count == onHost.Count, 5f, "the death and the blows to reach the client");
+            CollectionAssert.AreEqual(onHost, onClient);
+            Assert.AreEqual(byBlade, onHost.Count, "damage that was not the skeleton's blade");
+            LogErrorsSeen("coop committed skeleton");
+        }
+
         // ------------------------------------------------------------------ who may announce a hit
 
         const BindingFlags AnyMember = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;

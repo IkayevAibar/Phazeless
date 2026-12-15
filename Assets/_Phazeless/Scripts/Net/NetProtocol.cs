@@ -68,7 +68,7 @@ namespace Phazeless.Net
     /// Versions: 1 - players and the training dummy. 2 - a third kind of character, the
     /// skeleton (NetCharacterKind.Skeleton); a version 1 peer would not know how to build it.
     /// 3 - the dungeon: phz.dstate and phz.dready. 4 - the Committed combat mode: the second
-    /// health pool in a character's health. The combat mode itself is not on the wire: only the
+    /// health pool in a character's health, and the intent flags Thrust and Heavy. The combat mode itself is not on the wire: only the
     /// host simulates, so its mode is the session's.
     /// </summary>
     public static class NetProtocol
@@ -117,6 +117,8 @@ namespace Phazeless.Net
         public const byte IntentAttack = 4;
         public const byte IntentBlock = 8;
         public const byte IntentSwingIsWorld = 16;
+        public const byte IntentThrust = 32;
+        public const byte IntentHeavy = 64;
 
         const float Sqrt2 = 1.41421356f;
         const uint IdentityRotation = 3u << 30 | 512u << 20 | 512u << 10 | 512u; // largest = w, the others about 0

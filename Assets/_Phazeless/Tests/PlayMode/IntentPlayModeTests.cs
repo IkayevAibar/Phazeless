@@ -253,6 +253,20 @@ namespace Phazeless.Tests
             Assert.That((c2.SwingDelta - new Vector2(0.05f, 0.1f)).magnitude, Is.LessThan(1e-6f), $"Pre-attack delta carried into the attack: {c2.SwingDelta}");
         }
 
+        [Test]
+        public void IntentAccumulator_ThrustAndHeavy_AreHeldStateLikeTheButtons()
+        {
+            var acc = new CharacterIntentAccumulator();
+            acc.Add(new CharacterIntent { Attack = true });
+            acc.Add(new CharacterIntent { Attack = true, Thrust = true, Heavy = true });
+            var c = acc.Consume();
+            Assert.IsTrue(c.Attack && c.Thrust && c.Heavy);
+            Assert.IsTrue(acc.Consume().Heavy, "held: still there with nothing added");
+            acc.Add(new CharacterIntent());
+            c = acc.Consume();
+            Assert.IsFalse(c.Attack || c.Thrust || c.Heavy);
+        }
+
         [UnityTest]
         public IEnumerator PlayerController_CaptureOnly_LeavesBodyUntouched()
         {

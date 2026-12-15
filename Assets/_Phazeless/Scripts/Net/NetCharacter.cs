@@ -610,6 +610,8 @@ namespace Phazeless.Net
             if (intent.Attack) flags |= NetProtocol.IntentAttack;
             if (intent.Block) flags |= NetProtocol.IntentBlock;
             if (intent.SwingIsWorld) flags |= NetProtocol.IntentSwingIsWorld;
+            if (intent.Thrust) flags |= NetProtocol.IntentThrust;
+            if (intent.Heavy) flags |= NetProtocol.IntentHeavy;
             var move = Vector2.ClampMagnitude(intent.Move, 1f);
 
             using (var writer = new FastBufferWriter(IntentBytes, Unity.Collections.Allocator.Temp))
@@ -694,6 +696,8 @@ namespace Phazeless.Net
                 Attack = (flags & NetProtocol.IntentAttack) != 0,
                 Block = (flags & NetProtocol.IntentBlock) != 0,
                 SwingIsWorld = (flags & NetProtocol.IntentSwingIsWorld) != 0,
+                Thrust = (flags & NetProtocol.IntentThrust) != 0,
+                Heavy = (flags & NetProtocol.IntentHeavy) != 0,
             };
         }
 

@@ -410,6 +410,63 @@ namespace Phazeless.Tests
             Assert.That(skeleton.Brain.CutsMade, Is.GreaterThan(cuts), "it attacks again when it is steady");
         }
 
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Committed_ATargetThatStepsBackWhenTheSwordGoesUp_IsHitLessOften_ThanOneThatStands()
+        {
+            var hits = new int[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
+                var target = MakeCharacter("Target", new Vector3(0f, 0f, 2.5f), 180f, Faction.Players, false);
+                target.Health.MaxHealth = 100000f;
+                bool stepsBack = i == 1;
+                target.Feed.Source = _ =>
+                {
+                    var intent = new CharacterIntent { HasAim = true, AimPoint = skeleton.Position, Run = true };
+                    var away = target.Position - skeleton.Position;
+                    away.y = 0f;
+                    if (stepsBack && skeleton.Arm.IsSwinging && away.magnitude < 2.2f) intent.Move = new Vector2(away.normalized.x, away.normalized.z);
+                    return intent;
+                };
+                var ledger = new Ledger(skeleton, target);
+                yield return RunUntil(() => skeleton.Brain.CutsMade >= 6, 40f);
+                yield return Run(0.5f);
+                Assert.That(skeleton.Brain.CutsMade, Is.GreaterThanOrEqualTo(6));
+                hits[i] = ledger.Count(skeleton, target);
+                Object.Destroy(skeleton.Go);
+                Object.Destroy(target.Go);
+                yield return null;
+            }
+            Debug.Log($"[TEST] committed, six swings: {hits[0]} hit a target that stands, {hits[1]} one that steps back");
+            Assert.That(hits[0], Is.GreaterThanOrEqualTo(4));
+            Assert.That(hits[1], Is.LessThanOrEqualTo(2));
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Measure_Committed_ATargetThatHugsTheSkeleton()
+        {
+            // Body to body no swing has room. The FreeAim mode's tests ask for a number of hits here;
+            // this one only writes down what happens, in the open and against a wall.
+            var lines = new List<string>();
+            foreach (bool wall in new[] { false, true })
+            {
+                if (wall) MakeBox("Wall", new Vector3(0f, 1.25f, -0.85f), new Vector3(24f, 2.5f, 0.5f), loose: false);
+                Physics.SyncTransforms();
+                var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0f, -0.2f), 0f);
+                var hugger = MakeCharacter("Hugger", new Vector3(0f, 0f, 2f), 180f, Faction.Players, false);
+                hugger.Health.MaxHealth = 100000f;
+                hugger.Feed.Source = WalkInto(hugger, skeleton);
+                var ledger = new Ledger(skeleton, hugger);
+                yield return Run(30f);
+                lines.Add($"{(wall ? "against a wall" : "in the open")}: {skeleton.Brain.CutsMade} swings, {ledger.Count(skeleton, hugger)} hit for {N(ledger.Sum(skeleton, hugger), "F0")} in 30 s");
+                Assert.That(skeleton.Brain.CutsMade, Is.GreaterThan(3), "it gave up attacking");
+                Object.Destroy(skeleton.Go);
+                Object.Destroy(hugger.Go);
+                yield return null;
+            }
+            Debug.Log("[TEST] committed, a target that hugs the skeleton: " + string.Join("; ", lines));
+        }
+
         // ------------------------------------------------------------------ whole fights
 
         /// <summary>
