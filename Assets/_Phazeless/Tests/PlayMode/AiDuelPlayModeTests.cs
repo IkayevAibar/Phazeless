@@ -139,6 +139,66 @@ namespace Phazeless.Tests
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(900000)]
         public IEnumerator AiDuel_AutopilotAgainstAutopilot_Committed_AlwaysEnds() => Pairing(DuelFighter.Autopilot, DuelFighter.Autopilot, 4, 120f);
 
+        /// <summary>Follows one side's cuts: was the blade where the swing wants it when it came live, or still caught on the opponent?</summary>
+        sealed class WindUps
+        {
+            /// <summary>Degrees between blade and swing from which on it counts as caught. In the open it trails by 7 to 16.</summary>
+            const float Caught = 40f;
+            readonly DuelSide _side;
+            int _judged;
+            public int Cuts, Jammed;
+
+            public WindUps(DuelSide side) => _side = side;
+
+            public void Look()
+            {
+                var swing = _side.Arm.Swing;
+                if (!swing.IsLive || swing.Count == _judged) return;
+                _judged = swing.Count;
+                if (swing.Kind != SwingKind.Forehand && swing.Kind != SwingKind.Backhand) return;
+                Cuts++;
+                if (Vector3.Angle(_side.Arm.Sword.transform.forward, _side.Arm.BladeTarget) > Caught) Jammed++;
+            }
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(1800000)]
+        public IEnumerator AiDuel_FewCutsComeLiveStillCaughtOnTheOpponent_WithoutTheDrawBackManyDo()
+        {
+            const float bound = 0.12f;
+            var share = new float[2];
+            var lines = new List<string>();
+            for (int i = 0; i < 2; i++)
+            {
+                int cuts = 0, jammed = 0;
+                foreach (var kind in new[] { DuelFighter.Skeleton, DuelFighter.Autopilot })
+                    for (int seed = 1; seed <= 6; seed++)
+                    {
+                        yield return Clear();
+                        _duel = AiDuel.Create(Vector3.zero, kind, kind, seed, 60f);
+                        var sides = new[] { new WindUps(_duel.Left), new WindUps(_duel.Right) };
+                        foreach (var side in new[] { _duel.Left, _duel.Right })
+                            if (i == 1) side.Arm.SwingRules.DrawBack = side.Arm.SwingRules.DrawUp = 0f;
+                        while (!_duel.IsOver)
+                        {
+                            yield return new WaitForFixedUpdate();
+                            foreach (var side in sides) side.Look();
+                        }
+                        foreach (var side in sides)
+                        {
+                            cuts += side.Cuts;
+                            jammed += side.Jammed;
+                        }
+                    }
+                share[i] = jammed / (float)Mathf.Max(1, cuts);
+                lines.Add($"{(i == 0 ? "with" : "without")} the draw-back {jammed} of {cuts} cuts caught ({N(100f * share[i], "F0")} %)");
+                Assert.That(cuts, Is.GreaterThan(50), lines[i]);
+            }
+            string all = string.Join(", ", lines);
+            Debug.Log("[TEST] AI duels, wind-ups: " + all);
+            Assert.That(share[0], Is.LessThan(bound), all);
+            Assert.That(share[1], Is.GreaterThan(share[0]), "the draw-back makes no difference: " + all);
+        }
+
         /// <summary>The referee's other results: time up with both alive, and both dead in one step.</summary>
         [UnityTest, InCombatMode(CombatMode.Committed)]
         public IEnumerator AiDuel_TheReferee_CallsADrawWhenTheTimeIsUp_AndWhenBothDieAtOnce()
