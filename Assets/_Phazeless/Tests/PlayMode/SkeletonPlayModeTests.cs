@@ -1055,6 +1055,12 @@ namespace Phazeless.Tests
             // runner, which is back at once; the next is the hard one and throws it down. No
             // shove does any damage.
             MakeBox("Wall", new Vector3(0f, 1.25f, -0.85f), new Vector3(24f, 2.5f, 0.5f), loose: false);
+            // Closed at the sides, or the first shove may let the skeleton slip away along the wall:
+            // then the two run round the yard just out of each other's reach, nobody is pressed
+            // against anything and no second shove falls due. Which of the two happened hung on
+            // millimetres.
+            MakeBox("Side E", new Vector3(0.9f, 1.25f, 0f), new Vector3(0.5f, 2.5f, 2f), loose: false);
+            MakeBox("Side W", new Vector3(-0.9f, 1.25f, 0f), new Vector3(0.5f, 2.5f, 2f), loose: false);
             MakeBox("Yard N", new Vector3(0f, 1.25f, 15.25f), new Vector3(31f, 2.5f, 0.5f), loose: false);
             MakeBox("Yard S", new Vector3(0f, 1.25f, -15.25f), new Vector3(31f, 2.5f, 0.5f), loose: false);
             MakeBox("Yard E", new Vector3(15.25f, 1.25f, 0f), new Vector3(0.5f, 2.5f, 31f), loose: false);
