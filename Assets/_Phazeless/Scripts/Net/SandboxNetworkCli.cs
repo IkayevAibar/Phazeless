@@ -262,11 +262,12 @@ namespace Phazeless.Net
             health.Died += () => Log($"offline died who={who}");
             health.Revived += () => Log($"offline revived who={who}");
             var arm = character.GetComponent<SwordArmController>();
-            var sword = arm != null ? arm.Sword : null;
-            if (sword != null)
+            if (arm != null && arm.EnsureInitialized())
             {
-                sword.Hit += (hit, target, damage) =>
+                void Watch() => arm.Sword.Hit += (hit, target, damage) =>
                     Log($"offline sword who={who} hit={(target != null ? target.name : "?")} part={hit.Part} dmg={F(damage)}");
+                Watch();
+                arm.Rearmed += Watch; // another weapon in hand
             }
         }
 
@@ -435,14 +436,16 @@ namespace Phazeless.Net
             health.Died += () => Log($"died net={id}");
             health.Revived += () => Log($"revived net={id}");
             // Host: whose blade it was (a client's copies of the blades do no damage and report nothing).
-            var sword = character.SwordArm != null ? character.SwordArm.Sword : null;
-            if (sword != null)
+            var arm = character.SwordArm;
+            if (arm != null)
             {
-                sword.Hit += (hit, target, damage) =>
+                void Watch() => arm.Sword.Hit += (hit, target, damage) =>
                 {
                     var victim = target != null ? target.GetComponentInParent<NetCharacter>() : null;
                     Log($"sword net={id} hit={(victim != null ? victim.NetworkObjectId.ToString() : "?")} part={hit.Part} dmg={F(damage)}");
                 };
+                Watch();
+                arm.Rearmed += Watch; // another weapon in hand
             }
         }
 

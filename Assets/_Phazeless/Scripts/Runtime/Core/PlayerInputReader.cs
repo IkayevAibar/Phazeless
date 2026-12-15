@@ -20,6 +20,7 @@ namespace Phazeless.Core
         public bool AttackHeld;       // LMB: swing the sword with the mouse
         public bool BlockHeld;        // RMB: block
         public bool ThrustHeld;       // Left Alt: attack with a thrust (Committed combat mode)
+        public int LoadoutPressed;    // 1..4: take that loadout in hand (Committed combat mode); 0: no such key
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
     }
@@ -106,6 +107,7 @@ namespace Phazeless.Core
                 f.Orbit = 0f;
                 f.Run = false;
                 f.ThrustHeld = false;
+                f.LoadoutPressed = 0;
                 f.ToggleLimpPressed = false;
                 f.ShoveDebugPressed = false;
             }
@@ -130,6 +132,8 @@ namespace Phazeless.Core
                 f.Orbit = (kb.eKey.isPressed ? 1f : 0f) - (kb.qKey.isPressed ? 1f : 0f);
                 f.Run = kb.leftShiftKey.isPressed;
                 f.ThrustHeld = kb.leftAltKey.isPressed;
+                f.LoadoutPressed = kb.digit1Key.wasPressedThisFrame ? 1 : kb.digit2Key.wasPressedThisFrame ? 2
+                    : kb.digit3Key.wasPressedThisFrame ? 3 : kb.digit4Key.wasPressedThisFrame ? 4 : 0;
                 f.ToggleLimpPressed = kb.rKey.wasPressedThisFrame;
                 f.ShoveDebugPressed = kb.fKey.wasPressedThisFrame;
             }
@@ -148,6 +152,8 @@ namespace Phazeless.Core
             f.Orbit = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.Q) ? 1f : 0f);
             f.Run = Input.GetKey(KeyCode.LeftShift);
             f.ThrustHeld = Input.GetKey(KeyCode.LeftAlt);
+            f.LoadoutPressed = Input.GetKeyDown(KeyCode.Alpha1) ? 1 : Input.GetKeyDown(KeyCode.Alpha2) ? 2
+                : Input.GetKeyDown(KeyCode.Alpha3) ? 3 : Input.GetKeyDown(KeyCode.Alpha4) ? 4 : 0;
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
             f.MouseScreen = Input.mousePosition;

@@ -37,14 +37,10 @@ namespace Phazeless.Combat
         const float BladeColliderThickness = 0.04f;
         const float BladeColliderWidth = 0.06f;
 
-        public static Sword Build(ActiveRagdoll wielder)
+        /// <param name="rotation">How it points now; without one along the forearm's +Z, whatever pose the arm is in.</param>
+        public static Sword Build(ActiveRagdoll wielder, Quaternion? rotation = null)
         {
-            var forearm = wielder.Part(BodyPartId.LowerArmR);
-
-            var go = new GameObject("Sword");
-            go.transform.SetParent(wielder.transform, false);
-            // In the forearm's current frame, whatever pose the arm is in right now.
-            go.transform.SetPositionAndRotation(forearm.transform.TransformPoint(GripOnForearm), forearm.transform.rotation);
+            var go = InHand(wielder, "Sword", rotation);
 
             var steel = new Color(0.78f, 0.80f, 0.84f);
             var dark = new Color(0.20f, 0.15f, 0.11f);
@@ -56,19 +52,11 @@ namespace Phazeless.Combat
                 new Vector3(0.032f, GripLength * 0.5f, 0.032f), Quaternion.Euler(90f, 0f, 0f), dark, false);
             Visual(go.transform, "Pommel", PrimitiveType.Sphere, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength - 0.015f),
                 Vector3.one * 0.05f, Quaternion.identity, steel, false);
-            Visual(go.transform, "Hand", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.095f, Quaternion.identity,
-                wielder.SkinColor, false);
+            Hand(go.transform, wielder);
             var guard = Visual(go.transform, "Guard", PrimitiveType.Cube, new Vector3(0f, 0f, GuardZ),
                 new Vector3(0.03f, 0.20f, 0.03f), Quaternion.identity, dark, true).GetComponent<Collider>();
 
-            var material = new PhysicsMaterial("SwordSteel")
-            {
-                dynamicFriction = 0.25f,
-                staticFriction = 0.25f,
-                bounciness = 0f,
-                frictionCombine = PhysicsMaterialCombine.Minimum,
-                bounceCombine = PhysicsMaterialCombine.Minimum,
-            };
+            var material = Steel();
 
             // Colliders: the blade (deals damage) and the crossguard (catches things, no damage).
             var blade = go.AddComponent<BoxCollider>();
@@ -77,20 +65,49 @@ namespace Phazeless.Combat
             blade.sharedMaterial = material;
             guard.sharedMaterial = material;
 
+            // Balance point about 10 cm in front of the crossguard. About the centre of mass a real
+            // arming sword has roughly 0.09 kg*m^2 across the blade; around the blade's own axis it is
+            // almost nothing, which is raised here so the wrist drive stays well conditioned.
+            return Hold(go, wielder, blade, BladeStart + BladeLength, Mass, 0.20f, new Vector3(0.09f, 0.09f, 0.02f));
+        }
+
+        /// <summary>An empty object at the end of the right forearm, not yet a body.</summary>
+        internal static GameObject InHand(ActiveRagdoll wielder, string name, Quaternion? rotation)
+        {
+            var forearm = wielder.Part(BodyPartId.LowerArmR);
+            var go = new GameObject(name);
+            go.transform.SetParent(wielder.transform, false);
+            go.transform.SetPositionAndRotation(forearm.transform.TransformPoint(GripOnForearm), rotation ?? forearm.transform.rotation);
+            return go;
+        }
+
+        internal static void Hand(Transform weapon, ActiveRagdoll wielder) =>
+            Visual(weapon, "Hand", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.095f, Quaternion.identity, wielder.SkinColor, false);
+
+        internal static PhysicsMaterial Steel() => new PhysicsMaterial("SwordSteel")
+        {
+            dynamicFriction = 0.25f,
+            staticFriction = 0.25f,
+            bounciness = 0f,
+            frictionCombine = PhysicsMaterialCombine.Minimum,
+            bounceCombine = PhysicsMaterialCombine.Minimum,
+        };
+
+        /// <summary>Makes a weapon of what <see cref="InHand"/> began: its body, the wrist that holds it, its <see cref="Sword"/>.</summary>
+        internal static Sword Hold(GameObject go, ActiveRagdoll wielder, Collider blade, float length, float mass, float balance, Vector3 inertia)
+        {
+            var forearm = wielder.Part(BodyPartId.LowerArmR);
             var rb = go.AddComponent<Rigidbody>();
-            rb.mass = Mass;
+            rb.mass = mass;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             rb.solverIterations = 16;
             rb.solverVelocityIterations = 8;
             rb.maxAngularVelocity = 50f;
             rb.angularDamping = 0.05f;
-            // Balance point about 10 cm in front of the crossguard. About the centre of mass a real
-            // arming sword has roughly 0.09 kg*m^2 across the blade; around the blade's own axis it is
-            // almost nothing, which is raised here so the wrist drive stays well conditioned.
-            rb.centerOfMass = new Vector3(0f, 0f, 0.20f);
+            rb.centerOfMass = new Vector3(0f, 0f, balance);
             rb.inertiaTensorRotation = Quaternion.identity;
-            rb.inertiaTensor = new Vector3(0.09f, 0.09f, 0.02f);
+            rb.inertiaTensor = inertia;
 
             var joint = go.AddComponent<ConfigurableJoint>();
             joint.connectedBody = forearm.Body;
@@ -113,12 +130,12 @@ namespace Phazeless.Combat
             joint.enableCollision = false;
 
             var sword = go.AddComponent<Sword>();
-            sword.Bind(wielder, rb, blade, joint, BladeStart + BladeLength);
+            sword.Bind(wielder, rb, blade, joint, length);
             wielder.RegisterAttachment(rb);
             return sword;
         }
 
-        static GameObject Visual(Transform parent, string name, PrimitiveType shape, Vector3 position, Vector3 scale,
+        internal static GameObject Visual(Transform parent, string name, PrimitiveType shape, Vector3 position, Vector3 scale,
             Quaternion rotation, Color color, bool keepCollider)
         {
             var visual = GameObject.CreatePrimitive(shape);

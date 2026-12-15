@@ -165,14 +165,16 @@ namespace Phazeless.Net
                 c.Health.Damaged += (hit, damage) => Log($"damaged net={id} kind={kind} part={hit.Part} dmg={F(damage)}");
                 c.Health.Died += () => Log($"died net={id} kind={kind}");
                 c.Health.Revived += () => Log($"revived net={id} kind={kind}");
-                var sword = c.SwordArm != null ? c.SwordArm.Sword : null;
-                if (sword != null && session.IsHost)
+                var arm = c.SwordArm;
+                if (arm != null && session.IsHost)
                 {
-                    sword.Hit += (hit, target, damage) =>
+                    void Watch() => arm.Sword.Hit += (hit, target, damage) =>
                     {
                         var victim = target != null ? target.GetComponentInParent<NetCharacter>() : null;
                         Log($"sword net={id} hit={(victim != null ? victim.NetworkObjectId.ToString() : "?")} part={hit.Part} dmg={F(damage)}");
                     };
+                    Watch();
+                    arm.Rearmed += Watch; // another weapon in hand
                 }
             }
             _hookedCharacters.RemoveWhere(c => c == null);

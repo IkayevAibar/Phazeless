@@ -33,6 +33,9 @@ namespace Phazeless.Dungeon
     ///   -phazelessCombat free|committed  the combat mode, in either scene (read by CombatSettings);
     ///                                    without it the one in Resources/Combat/CombatSettings
     ///
+    ///   -phazelessLoadout sword|sword+shield|mace|mace+shield
+    ///                                    what the player holds, in either scene (Loadouts; keys 1 to 4 change it)
+    ///
     /// And -phazelessDuel left,right with its own options: no dungeon at all but two AI fighters
     /// in an arena (see <see cref="Phazeless.Duel.AiDuelShow"/>).
     ///
@@ -72,6 +75,7 @@ namespace Phazeless.Dungeon
         public bool Autopilot;
         /// <summary>Two AI fighters in an arena instead of any of the game's scenes.</summary>
         public (DuelFighter Left, DuelFighter Right)? Duel;
+        public (Loadout Left, Loadout Right) DuelLoadouts;
         public int DuelSeed = 1, DuelRounds;
         public float DuelTimeLimit = AiDuel.DefaultTimeLimit;
         /// <summary>Set by the network side when it takes over -phazelessQuitAfter (it says goodbye to the session first).</summary>
@@ -85,19 +89,25 @@ namespace Phazeless.Dungeon
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
         static bool TryInt(string s, out int v) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out v);
 
-        static bool TryFighters(string s, out (DuelFighter, DuelFighter) pair)
+        static bool TryFighters(string s, out (DuelFighter, DuelFighter) pair, out (Loadout, Loadout) loadouts)
         {
             pair = default;
+            loadouts = default;
             var parts = (s ?? "").Split(',');
-            if (parts.Length != 2 || !TryFighter(parts[0], out var left) || !TryFighter(parts[1], out var right)) return false;
+            if (parts.Length != 2 || !TryFighter(parts[0], out var left, out var holdsLeft) || !TryFighter(parts[1], out var right, out var holdsRight)) return false;
             pair = (left, right);
+            loadouts = (holdsLeft, holdsRight);
             return true;
         }
 
-        static bool TryFighter(string s, out DuelFighter fighter)
+        static bool TryFighter(string s, out DuelFighter fighter, out Loadout loadout)
         {
+            loadout = Loadout.Sword;
+            int colon = s.IndexOf(':');
+            bool known = colon < 0 || Loadouts.TryParse(s.Substring(colon + 1), out loadout);
+            if (colon >= 0) s = s.Substring(0, colon);
             fighter = s == "autopilot" ? DuelFighter.Autopilot : DuelFighter.Skeleton;
-            return s == "autopilot" || s == "skeleton";
+            return known && (s == "autopilot" || s == "skeleton");
         }
 
         public static DungeonCommandLine Parse(string[] args)
@@ -147,8 +157,8 @@ namespace Phazeless.Dungeon
                         else o.Problems.Add($"{QuitOption} wants seconds");
                         break;
                     case DuelOption:
-                        if (TryFighters(next, out var pair)) { o.Duel = pair; i++; }
-                        else o.Problems.Add($"{DuelOption} wants two of skeleton, autopilot with a comma between");
+                        if (TryFighters(next, out var pair, out var holds)) { o.Duel = pair; o.DuelLoadouts = holds; i++; }
+                        else o.Problems.Add($"{DuelOption} wants two of skeleton, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names})");
                         break;
                     case DuelSeedOption:
                         if (next != null && TryInt(next, out int duelSeed)) { o.DuelSeed = duelSeed; i++; }

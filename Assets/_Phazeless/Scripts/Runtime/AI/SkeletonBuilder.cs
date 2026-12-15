@@ -7,7 +7,7 @@ namespace Phazeless.AI
     /// <summary>
     /// What makes a character a skeleton: the look (bone white all over, where a player has
     /// skin and clothes), the side (<see cref="Faction.Undead"/>) and the mind
-    /// (<see cref="SkeletonBrain"/>). The body, its masses and its sword are a player's.
+    /// (<see cref="SkeletonBrain"/>). The body, its masses and what it may hold are a player's.
     /// </summary>
     public static class SkeletonBuilder
     {
@@ -35,7 +35,7 @@ namespace Phazeless.AI
         /// should face) into a complete, simulated skeleton with a sword: the same components an
         /// offline player has, with <see cref="SkeletonBrain"/> in the place of PlayerController.
         /// </summary>
-        public static SkeletonBrain Build(GameObject go, int seed = 1, float maxHealth = DefaultMaxHealth, Color? look = null)
+        public static SkeletonBrain Build(GameObject go, int seed = 1, float maxHealth = DefaultMaxHealth, Color? look = null, Loadout loadout = Loadout.Sword)
         {
             // Inactive while the ragdoll is added, so that its colours are there before its Awake.
             bool wasActive = go.activeSelf;
@@ -48,7 +48,8 @@ namespace Phazeless.AI
             var health = go.AddComponent<Health>();
             health.Faction = Faction.Undead;
             health.MaxHealth = maxHealth;
-            go.AddComponent<SwordArmController>(); // builds the sword in the right hand
+            // Builds what it holds when it starts. The brain need not know: it strikes from the same distance with either weapon.
+            go.AddComponent<SwordArmController>().Equip(loadout);
             go.AddComponent<CharacterIntentDriver>();
             var brain = go.AddComponent<SkeletonBrain>();
             brain.Seed = seed;

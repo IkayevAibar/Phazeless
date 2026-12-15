@@ -49,7 +49,7 @@ namespace Phazeless.Combat
     public sealed class CommittedSwing
     {
         readonly SwingTuning _rules;
-        readonly WeaponStats _weapon;
+        WeaponStats _weapon;
         bool _heavyHeld;        // in the last step
         bool _heavyDue;         // a double-click that has not become a swing yet
         bool _lockedByFeint;
@@ -58,6 +58,15 @@ namespace Phazeless.Combat
         {
             _rules = rules;
             _weapon = weapon;
+        }
+
+        /// <summary>Another weapon in hand: a swing under way is over, and the next may begin after this long.</summary>
+        public void Rearm(WeaponStats weapon, float lockSeconds)
+        {
+            Break();
+            _weapon = weapon;
+            LockLeft = Mathf.Max(LockLeft, lockSeconds);
+            _lockedByFeint = false;
         }
 
         /// <summary>The swing under way; None between swings.</summary>
@@ -91,7 +100,7 @@ namespace Phazeless.Combat
         /// <summary>Which swing a press makes.</summary>
         public SwingKind Choose(bool thrust, bool heavy, float cursorAngle) =>
             heavy ? SwingKind.Heavy
-            : thrust ? SwingKind.Thrust
+            : thrust && _weapon.CanThrust ? SwingKind.Thrust
             : cursorAngle > _rules.SideAngle ? SwingKind.Backhand
             : SwingKind.Forehand;
 

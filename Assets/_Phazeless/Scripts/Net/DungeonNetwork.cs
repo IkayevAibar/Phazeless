@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Phazeless.AI;
 using Phazeless.CameraRig;
 using Phazeless.Character;
+using Phazeless.Combat;
 using Phazeless.Dungeon;
 using Unity.Collections;
 using Unity.Netcode;
@@ -344,15 +345,15 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ host
 
-        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number)
+        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, Loadout loadout)
         {
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout };
             return Session != null ? Session.SpawnCharacter(info, feet, rotation) : null;
         }
 
         SkeletonBrain SpawnSkeleton(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed)
         {
-            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count);
+            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, Run.SkeletonLoadout(seed));
             if (character == null || character.Brain == null) return null;
             character.name = $"Net Skeleton {room.Index}.{index + 1}";
             _skeletons.Add(character);

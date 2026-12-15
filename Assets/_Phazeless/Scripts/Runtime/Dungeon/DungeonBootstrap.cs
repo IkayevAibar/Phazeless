@@ -78,6 +78,7 @@ namespace Phazeless.Dungeon
                 enabled = false;
                 var show = Phazeless.Duel.AiDuelShow.OpenInstead(gameObject);
                 (show.LeftFighter, show.RightFighter) = CommandLine.Duel.Value;
+                (show.LeftLoadout, show.RightLoadout) = CommandLine.DuelLoadouts;
                 show.Seed = CommandLine.DuelSeed;
                 show.Rounds = CommandLine.DuelRounds;
                 show.TimeLimit = CommandLine.DuelTimeLimit;
@@ -202,7 +203,7 @@ namespace Phazeless.Dungeon
             health.Faction = Faction.Players;
             health.MaxHealth = Mathf.Max(1f, PlayerHealth);
             health.RespawnDelay = PlayerRespawnDelay;
-            player.AddComponent<SwordArmController>(); // builds the sword in the right hand
+            player.AddComponent<SwordArmController>().Equip(Loadouts.Choice); // it builds that when it starts
             player.AddComponent<PlayerController>();
             Player = player;
             if (FollowCamera != null)

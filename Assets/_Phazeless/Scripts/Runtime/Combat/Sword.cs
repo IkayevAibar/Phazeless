@@ -26,7 +26,10 @@ namespace Phazeless.Combat
     /// contacts are found the same way, but <see cref="SplitDamageFor"/> makes the damage (speed
     /// with a cap and a soft entry, the place along the blade, a blunt and a penetrating part;
     /// numbers in <see cref="DamageRules"/> and <see cref="Stats"/>), and a blow on a sword also
-    /// costs its holder guard stability (SwordArmController.AbsorbBlow).
+    /// costs its holder guard stability (SwordArmController.AbsorbBlow). A shield counts as a weapon there.
+    ///
+    /// In that mode it may also be a mace (<see cref="Loadout"/>, built by <see cref="MaceBuilder"/>):
+    /// the same component with other <see cref="Stats"/>, another shape and a <see cref="Head"/>.
     /// </summary>
     [DisallowMultipleComponent]
     public class Sword : MonoBehaviour
@@ -70,6 +73,8 @@ namespace Phazeless.Combat
         public Rigidbody Body;
         [Tooltip("Only contacts on this collider can deal damage (not the crossguard).")]
         public Collider Blade;
+        [Tooltip("A mace's head; it strikes as well. Null for a sword.")]
+        public Collider Head;
         public ConfigurableJoint Wrist;
         public ActiveRagdoll Wielder;
         [Tooltip("Distance from the grip to the tip along local +Z.")]
@@ -125,6 +130,7 @@ namespace Phazeless.Combat
         readonly List<Blow> _blows = new List<Blow>();
         Sword _clash;
         float _clashSpeed;
+        bool _clashOnShield;
         static readonly WaitForFixedUpdate s_afterTheStep = new WaitForFixedUpdate();
 
         void Awake()
@@ -161,7 +167,7 @@ namespace Phazeless.Combat
         {
             var clash = _clash;
             _clash = null;
-            if (clash != null && StartRebound(clash, _clashSpeed))
+            if (clash != null && StartRebound(clash, _clashSpeed, _clashOnShield))
             {
                 _blows.Clear();
                 return;
@@ -274,16 +280,17 @@ namespace Phazeless.Combat
             // even when the blade closes it within the step. The impulse says whether it really landed.
             if (collision.impulse.sqrMagnitude < MinHitImpulse * MinHitImpulse) return;
             bool committed = Mode == CombatMode.Committed;
-            if (MeetsASword(collision, out var sword, out float clashSpeed))
+            if (MeetsASword(collision, out var sword, out float clashSpeed, out bool onShield))
             {
                 if (!committed)
                 {
-                    if (StartRebound(sword, clashSpeed)) return;
+                    if (StartRebound(sword, clashSpeed, onShield)) return;
                 }
                 else if (_clash == null || clashSpeed > _clashSpeed)
                 {
                     _clash = sword;
                     _clashSpeed = clashSpeed;
+                    _clashOnShield = onShield;
                     return;
                 }
             }
@@ -303,7 +310,7 @@ namespace Phazeless.Combat
                 var theirs = contact.otherCollider;
                 if (mine == null || theirs == null) continue;
                 if (mine.attachedRigidbody != Body) { var t = mine; mine = theirs; theirs = t; }
-                if (mine != Blade) continue;
+                if (!Strikes(mine)) continue;
                 if (!Health.TryFind(theirs, out var health, out var part)) continue;
                 if (Wielder != null && health.gameObject == Wielder.gameObject) continue;
                 // Not its own side either, where the side says so (skeletons do not cut each other down).
@@ -364,15 +371,27 @@ namespace Phazeless.Combat
         /// sword, not for the sword of a side this wielder may not hurt (skeletons do not parry
         /// each other) and not for the sword of a limp or dead wielder, which is lying about, not
         /// held in the way. Two swords merely resting against each other are too slow.
+        /// A shield is met in the same way; <paramref name="other"/> is then its holder's weapon.
         /// </summary>
-        bool MeetsASword(Collision collision, out Sword other, out float speed)
+        bool MeetsASword(Collision collision, out Sword other, out float speed, out bool onShield)
         {
             other = null;
             speed = 0f;
+            onShield = false;
             if (ReboundMaxSeconds <= 0f) return false;
             var otherBody = collision.rigidbody;
             if (otherBody == null || otherBody == Body) return false;
             other = otherBody.GetComponent<Sword>();
+            BodyPart bone = null;
+            if (other == null)
+            {
+                // Perhaps a shield: it is part of its holder's forearm.
+                var shield = ShieldIn(collision);
+                if (shield == null || shield.Arm == null) return false;
+                other = shield.Arm.Sword;
+                bone = otherBody.GetComponent<BodyPart>();
+                onShield = true;
+            }
             if (other == null || other == this) return false;
             var holder = other.Wielder;
             if (holder != null && Wielder != null && holder.gameObject == Wielder.gameObject) return false;
@@ -389,20 +408,37 @@ namespace Phazeless.Combat
                 var theirs = contact.otherCollider;
                 if (mine == null || theirs == null) continue;
                 if (mine.attachedRigidbody != Body) { var t = mine; mine = theirs; theirs = t; }
-                if (mine != Blade || theirs.attachedRigidbody != otherBody) continue;
-                float s = (PointVelocityBeforeStep(contact.point) - other.PointVelocityBeforeStep(contact.point)).magnitude;
+                if (!Strikes(mine) || theirs.attachedRigidbody != otherBody) continue;
+                if (onShield && Shield.Of(theirs) == null) continue; // the arm behind it
+                var theirVelocity = onShield ? bone.PointVelocityBeforeStep(contact.point) : other.PointVelocityBeforeStep(contact.point);
+                float s = (PointVelocityBeforeStep(contact.point) - theirVelocity).magnitude;
                 if (s > speed) speed = s;
             }
             return speed >= MinHitSpeed;
         }
 
-        /// <summary>Throws this blade back from another sword. False if the rebound is off.</summary>
-        bool StartRebound(Sword other, float speed)
+        bool Strikes(Collider mine) => mine == Blade || (Head != null && mine == Head);
+
+        static Shield ShieldIn(Collision collision)
+        {
+            int count = collision.contactCount;
+            for (int i = 0; i < count; i++)
+            {
+                var contact = collision.GetContact(i);
+                var shield = Shield.Of(contact.otherCollider);
+                if (shield == null) shield = Shield.Of(contact.thisCollider);
+                if (shield != null) return shield;
+            }
+            return null;
+        }
+
+        /// <summary>Throws this blade back from another sword or a shield. False if the rebound is off.</summary>
+        bool StartRebound(Sword other, float speed, bool onShield)
         {
             float seconds = ReboundSecondsFor(speed);
             if (seconds <= 0f) return false;
             ReboundTimeLeft = Mathf.Max(ReboundTimeLeft, seconds);
-            if (Mode == CombatMode.Committed && other.Arm != null) other.Arm.AbsorbBlow(DamageRules.Impact(speed) * StrikeMultiplier);
+            if (Mode == CombatMode.Committed && other.Arm != null) other.Arm.AbsorbBlow(DamageRules.Impact(speed) * StrikeMultiplier * Stats.GuardDamage, onShield);
             Rebounded?.Invoke(other, speed, seconds);
             return true;
         }
@@ -450,10 +486,10 @@ namespace Phazeless.Combat
             blunt = penetrating = 0f;
             float speed = relativeVelocity.magnitude;
             if (speed < 1e-3f) return 0f;
-            float whole = DamageRules.Impact(speed) * DamageRules.DamagePerSpeed * StrikeMultiplier
+            float whole = DamageRules.Impact(speed) * DamageRules.DamagePerSpeed * StrikeMultiplier * Stats.DamageFactor
                           * Stats.PositionFactor(BladeFraction(point), StrikeIsThrust, DamageRules.TipLoss);
             float share = StrikeIsThrust ? Stats.ThrustPenetratingShare : Stats.CutPenetratingShare;
-            float flat = Vector3.Dot(relativeVelocity, _stepRotation * Vector3.right) / speed; // local X = flat normal
+            float flat = Stats.HasEdge ? Vector3.Dot(relativeVelocity, _stepRotation * Vector3.right) / speed : 0f; // local X = flat normal
             penetrating = whole * share * Mathf.Lerp(1f, DamageRules.FlatPenetration, flat * flat);
             blunt = whole * (1f - share);
             return blunt + penetrating;

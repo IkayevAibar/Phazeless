@@ -129,6 +129,9 @@ namespace Phazeless.Combat
         [Tooltip("The share of opponents' swings it reacts to.")]
         [Range(0f, 1f)] public float ParryChance = 1f;
 
+        [Tooltip("The shield and the arm that carries it. This arm's own copy.")]
+        public ShieldTuning ShieldRules;
+
         [Header("Input")]
         [Tooltip("Seconds without a Submit after which Attack and Block count as released (0 = never). " +
                  "Covers a disabled controller or a dropped input stream. A single long frame never " +
@@ -137,6 +140,12 @@ namespace Phazeless.Combat
 
         public SwordArmState State { get; private set; } = SwordArmState.Disabled;
         public Sword Sword { get; private set; }
+        /// <summary>On the left arm; null without one.</summary>
+        public Shield Shield { get; private set; }
+        /// <summary>What it holds. Set with <see cref="Equip"/>.</summary>
+        public Loadout Loadout { get; private set; }
+        /// <summary>Raised after another weapon or shield was taken in hand: <see cref="Sword"/> and <see cref="Shield"/> are new.</summary>
+        public event System.Action Rearmed;
 
         /// <summary>
         /// True while Attack is held but not allowed: Strength is below <see cref="AttackMinStrength"/>
@@ -165,9 +174,10 @@ namespace Phazeless.Combat
         {
             get
             {
-                if (!IsSwinging) return SwingRules.IdleTurnRate;
+                float carried = Shield != null ? ShieldRules.TurnFactor : 1f;
+                if (!IsSwinging) return SwingRules.IdleTurnRate * carried;
                 if (Swing.SteeringLocked) return 0f;
-                return SwingRules.AttackTurnRate * (1f - SwingRules.AttackTurnFade * Swing.Progress) * Sword.Stats.TurnFactor;
+                return carried * SwingRules.AttackTurnRate * (1f - SwingRules.AttackTurnFade * Swing.Progress) * Sword.Stats.TurnFactor;
             }
         }
 
@@ -202,9 +212,12 @@ namespace Phazeless.Combat
         ActiveRagdoll _ragdoll;
         ProceduralGait _gait;
         Health _health;
-        BodyPart _chest, _upper, _fore;
+        BodyPart _chest, _upper, _fore, _upperLeft, _foreLeft;
         float _upperLength, _foreLength;
         float _upperSpring0, _upperDamper0, _foreSpring0, _foreDamper0;
+        float _upperLeftSpring0, _upperLeftDamper0, _foreLeftSpring0, _foreLeftDamper0;
+        Vector3 _shieldHand;        // in the shield arm's aim frame
+        Loadout _wanted;
         bool _initialized;
 
         bool _attack, _block;
@@ -241,13 +254,83 @@ namespace Phazeless.Combat
         {
             Mode = CombatSettings.CurrentMode;
             SwingRules = CombatSettings.Active.Swings.Clone();
+            ShieldRules = CombatSettings.Active.Shield.Clone();
         }
 
-        /// <summary>Committed mode: a blow of this impact (m/s, as DamageTuning.Impact) has landed on this arm's sword.</summary>
-        public void AbsorbBlow(float impact)
+        /// <summary>
+        /// Take this in hand, now. Before <see cref="EnsureInitialized"/>: what it will build.
+        /// The FreeAim mode has the sword only (<see cref="Loadouts.InMode"/>), unless
+        /// <paramref name="asTold"/>: a network client shows what the host's character holds,
+        /// whatever its own mode is.
+        /// </summary>
+        public void Equip(Loadout loadout, bool asTold = false)
+        {
+            if (!asTold) loadout = Loadouts.InMode(loadout, Mode);
+            _wanted = loadout;
+            if (loadout == Loadout) return;
+            Loadout = loadout;
+            if (_initialized) Rearm();
+        }
+
+        /// <summary>
+        /// As <see cref="Equip"/>, but as a person would: when it stands, is not in the middle of
+        /// a swing and has nothing to parry. May be called every frame. Afterwards it takes a
+        /// moment before it can attack (SwingTuning.SwapLockSeconds).
+        /// </summary>
+        public void Want(Loadout loadout) => _wanted = Loadouts.InMode(loadout, Mode);
+
+        void Rearm()
+        {
+            var old = Sword;
+            var pointing = old.Body.rotation;
+            _ragdoll.UnregisterAttachment(old.Body); // its weight is off at once, not when it is destroyed
+            old.Wielder = null;
+            old.gameObject.SetActive(false);
+            Destroy(old.gameObject);
+            if (Shield != null)
+            {
+                Shield.Remove();
+                Shield = null;
+                LetGoOfShieldArm();
+            }
+            TakeInHand(pointing);
+            Swing.Rearm(Sword.Stats, SwingRules.SwapLockSeconds);
+            Parrying = SwingKind.None;
+            _parryHold = 0f;
+            Rearmed?.Invoke();
+        }
+
+        /// <summary>The left arm is the gait's again, as strong as it was.</summary>
+        void LetGoOfShieldArm()
+        {
+            _upperLeft.BaseSpring = _upperLeftSpring0; _upperLeft.BaseDamper = _upperLeftDamper0;
+            _foreLeft.BaseSpring = _foreLeftSpring0; _foreLeft.BaseDamper = _foreLeftDamper0;
+            if (_gait != null) _gait.LeftArmOverridden = false;
+        }
+
+        /// <summary>Makes the weapon and the shield of <see cref="Loadout"/>. The shield first: the weapon then knows to pass it by.</summary>
+        void TakeInHand(Quaternion? pointing)
+        {
+            if (Loadout.HasShield())
+            {
+                // It is strapped on so that it looks straight ahead when the arm is up in the middle pose.
+                SolveArm(ShieldRules.LeftHand, ShieldRules.ElbowPole, _upperLength, _foreLength, out _, out var forearm);
+                var normal = Quaternion.Inverse(forearm) * Vector3.forward;
+                normal.y = 0f; // across the bone
+                Shield = Shield.Build(this, _ragdoll, ShieldRules, normal.normalized);
+                _shieldHand = HangingHand;
+            }
+            Sword = Loadout.HasMace() ? MaceBuilder.Build(_ragdoll, pointing) : SwordBuilder.Build(_ragdoll, pointing);
+            Sword.Arm = this;
+            Sword.Mode = Mode;
+        }
+
+        /// <summary>Committed mode: a blow of this impact (m/s, as DamageTuning.Impact) has landed on this arm's sword or shield.</summary>
+        public void AbsorbBlow(float impact, bool onShield = false)
         {
             if (!Committed || Sword == null) return;
             BlowsAbsorbed++;
+            if (onShield) impact *= ShieldRules.DrainFactor;
             GuardStability = Mathf.Max(0f, GuardStability - impact * Sword.GuardRules.DrainPerImpact);
             if (GuardStability <= Sword.GuardRules.BrokenAt) GuardBroken = true;
         }
@@ -299,13 +382,15 @@ namespace Phazeless.Combat
             _chest = _ragdoll.Part(BodyPartId.Chest);
             _upper = _ragdoll.Part(BodyPartId.UpperArmR);
             _fore = _ragdoll.Part(BodyPartId.LowerArmR);
+            _upperLeft = _ragdoll.Part(BodyPartId.UpperArmL);
+            _foreLeft = _ragdoll.Part(BodyPartId.LowerArmL);
 
             _upperLength = Vector3.Distance(_upper.transform.position, _fore.transform.position);
             _foreLength = SwordBuilder.GripOnForearm.magnitude;
 
-            Sword = SwordBuilder.Build(_ragdoll);
-            Sword.Arm = this;
-            Sword.Mode = Mode;
+            _upperLeftSpring0 = _upperLeft.BaseSpring; _upperLeftDamper0 = _upperLeft.BaseDamper;
+            _foreLeftSpring0 = _foreLeft.BaseSpring; _foreLeftDamper0 = _foreLeft.BaseDamper;
+            TakeInHand(null);
             Swing = new CommittedSwing(SwingRules, Sword.Stats);
 
             _upperSpring0 = _upper.BaseSpring; _upperDamper0 = _upper.BaseDamper;
@@ -329,6 +414,7 @@ namespace Phazeless.Combat
             _upper.BaseSpring = _upperSpring0; _upper.BaseDamper = _upperDamper0;
             _fore.BaseSpring = _foreSpring0; _fore.BaseDamper = _foreDamper0;
             if (_gait != null) _gait.RightArmOverridden = false;
+            if (Shield != null) LetGoOfShieldArm();
             if (Sword != null)
             {
                 Sword.CanDamage = false;
@@ -355,6 +441,8 @@ namespace Phazeless.Combat
             float dt = Time.fixedDeltaTime;
             float strength = _ragdoll.Strength;
             if (_gait == null) _gait = GetComponent<ProceduralGait>(); // may have been added later
+            if (_wanted != Loadout && !Swing.IsSwinging && Parrying == SwingKind.None && !_rehanging && !_ragdoll.IsLimp && strength >= AttackMinStrength)
+                Equip(_wanted);
 
             // Input that stopped arriving (controller disabled, control handed over, stream dropped)
             // must not hold the buttons forever. Simulated time alone is not enough: a long frame (a
@@ -396,6 +484,7 @@ namespace Phazeless.Combat
 
             bool active = !_ragdoll.IsLimp && strength > MinStrength;
             if (_gait != null) _gait.RightArmOverridden = active;
+            if (_gait != null && Shield != null) _gait.LeftArmOverridden = active;
 
             // Attack gate: too shaken to attack (a hit staggered it, or it is still getting up).
             // Attack held then means Guard; the attack begins afresh once Strength is back.
@@ -445,7 +534,14 @@ namespace Phazeless.Combat
                     hand = BlockHand;
                     blade = BlockBlade.normalized;
                     edgeHint = Vector3.forward; // edge towards the opponent
-                    if (Committed) ParryPose(Parrying, out hand, out blade);
+                    if (Committed && Shield != null)
+                    {
+                        // The shield parries; the weapon stays where it is.
+                        hand = GuardHand;
+                        blade = GuardBlade.normalized;
+                        edgeHint = Vector3.up;
+                    }
+                    else if (Committed) ParryPose(Parrying, out hand, out blade);
                     break;
                 default:
                     hand = GuardHand;
@@ -512,6 +608,7 @@ namespace Phazeless.Combat
             _ragdoll.SetTargetPose(BodyPartId.UpperArmR, upperLocal);
             _ragdoll.SetTargetPose(BodyPartId.LowerArmR, Quaternion.Euler(elbowGoal, 0f, 0f));
             Sword.SetWristTarget(Quaternion.Inverse(foreRot) * swordRot);
+            if (Shield != null) PoseShieldArm(frame, dt);
 
             if (_rehanging)
             {
@@ -539,6 +636,37 @@ namespace Phazeless.Combat
 
             HandTarget = shoulder + frame * _hand;
             BladeTarget = frame * _blade;
+        }
+
+        /// <summary>The shield arm, posed as the sword arm is: low at the side, or up against the swing it parries.</summary>
+        void PoseShieldArm(Quaternion frame, float dt)
+        {
+            var r = ShieldRules;
+            float drive = Mathf.Lerp(Sword.GuardRules.WeakestDrive, 1f, GuardStability);
+            _upperLeft.BaseSpring = r.ShoulderSpring * drive; _upperLeft.BaseDamper = r.ShoulderDamper * drive;
+            _foreLeft.BaseSpring = r.ElbowSpring * drive; _foreLeft.BaseDamper = r.ElbowDamper * drive;
+
+            // After a fall it hangs first, for the same reason as the other arm (see Rehang in FixedUpdate).
+            var goal = _rehanging ? HangingHand : ShieldHand(Parrying);
+            _shieldHand = _rehanging ? goal : Vector3.MoveTowards(_shieldHand, goal, r.HandSpeed * dt);
+            SolveArm(_shieldHand, r.ElbowPole, _upperLength, _foreLength, out var upperRot, out var foreRot);
+            float bend = Quaternion.Angle(upperRot, foreRot);
+            var foreNow = Quaternion.Inverse(_upperLeft.Body.rotation) * _foreLeft.Body.rotation * Vector3.down;
+            float elbowNow = Vector3.SignedAngle(Vector3.down, new Vector3(0f, foreNow.y, foreNow.z), Vector3.right);
+            _ragdoll.SetTargetPose(BodyPartId.UpperArmL, Quaternion.Inverse(_chest.Body.rotation) * (frame * upperRot));
+            _ragdoll.SetTargetPose(BodyPartId.LowerArmL, Quaternion.Euler(-Mathf.Min(bend, 170f - elbowNow), 0f, 0f));
+        }
+
+        Vector3 ShieldHand(SwingKind against)
+        {
+            switch (against)
+            {
+                case SwingKind.None: return ShieldRules.RestHand;
+                case SwingKind.Backhand: return ShieldRules.RightHand;
+                case SwingKind.Thrust: return ShieldRules.ThrustHand;
+                case SwingKind.Heavy: return ShieldRules.HighHand;
+                default: return ShieldRules.LeftHand;
+            }
         }
 
         void Enter(SwordArmState next, bool keepAimTarget)
@@ -594,7 +722,7 @@ namespace Phazeless.Combat
                 Poise = _health != null ? _health.Poise : 1f,
                 AttackPoise = _health != null ? _health.PoiseRules.AttackPoise : 0f,
             };
-            began = Swing.Step(in request, SwingSpeed, dt) == SwingEvent.Began;
+            began = Swing.Step(in request, Shield != null ? SwingSpeed * ShieldRules.SwingFactor : SwingSpeed, dt) == SwingEvent.Began;
             if (Swing.IsSwinging)
             {
                 Parrying = SwingKind.None;

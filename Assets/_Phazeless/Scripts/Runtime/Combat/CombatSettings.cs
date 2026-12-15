@@ -21,6 +21,8 @@ namespace Phazeless.Combat
         [Tooltip("Committed: swings, automatic parry, poise, two health pools. FreeAim: the mouse carries the blade, as before.")]
         public CombatMode Mode = CombatMode.Committed;
         public WeaponStats Sword = new WeaponStats();
+        public WeaponStats Mace = WeaponStats.NewMace();
+        public ShieldTuning Shield = new ShieldTuning();
         public DamageTuning Damage = new DamageTuning();
         public PoiseTuning Poise = new PoiseTuning();
         public GuardTuning Guard = new GuardTuning();
