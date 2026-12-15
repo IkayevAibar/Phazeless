@@ -93,6 +93,7 @@ namespace Phazeless.Duel
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
             NextRound();
+            _nextShot = Time.realtimeSinceStartup + 0.3f; // the very first frames are black
         }
 
         void NextRound()
