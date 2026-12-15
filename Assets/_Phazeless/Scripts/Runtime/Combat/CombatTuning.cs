@@ -241,9 +241,10 @@ namespace Phazeless.Combat
         public Vector3 ParryLeftBlade = new Vector3(-0.28f, 0.92f, 0.35f);
         public Vector3 ParryRightHand = new Vector3(0.08f, -0.25f, 0.4f);
         public Vector3 ParryRightBlade = new Vector3(0.2f, 0.95f, 0.25f);
-        [Tooltip("Against a thrust. (In the tests a thrust gets past it every time: it is too quick and too thin.)")]
-        public Vector3 ParryThrustHand = new Vector3(0f, -0.3f, 0.42f);
-        public Vector3 ParryThrustBlade = new Vector3(-0.6f, 0.75f, 0.2f);
+        [Tooltip("Against a thrust: low across the body, the point sweeping out to the left. The thrust comes in at chest height, " +
+                 "to the left of the middle; a blade that rises on its way over there passes above it.")]
+        public Vector3 ParryThrustHand = new Vector3(-0.32f, -0.42f, 0.3f);
+        public Vector3 ParryThrustBlade = new Vector3(-0.9f, 0.33f, 0.2f);
         public Vector3 ParryHighHand = new Vector3(0.1f, 0.15f, 0.4f);
         public Vector3 ParryHighBlade = new Vector3(-0.95f, 0.25f, 0.2f);
 
