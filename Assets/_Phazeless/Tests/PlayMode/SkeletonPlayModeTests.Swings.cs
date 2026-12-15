@@ -368,6 +368,42 @@ namespace Phazeless.Tests
             }
         }
 
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Measure_Committed_HowOftenTheParryStopsASwing()
+        {
+            // The parry is a real blade that has to be there in time: over distances, speeds and a little to either side.
+            var lines = new List<string>();
+            foreach (var kind in new[] { SwingKind.Forehand, SwingKind.Backhand, SwingKind.Heavy, SwingKind.Thrust })
+            {
+                int swings = 0, through = 0, stopped = 0;
+                foreach (float speed in new[] { 1f, 0.75f })
+                    foreach (float distance in new[] { 1.25f, 1.45f, 1.65f })
+                        foreach (float aside in new[] { -0.15f, 0f, 0.15f })
+                        {
+                            var a = MakeCharacter("Attacker", new Vector3(aside, 0f, 0f), 0f, Faction.Undead);
+                            var d = MakeCharacter("Defender", new Vector3(0f, 0f, distance), 180f, Faction.Players);
+                            d.Health.MaxHealth = 10000f;
+                            a.Arm.SwingSpeed = speed;
+                            d.Feed.Source = _ => new CharacterIntent { HasAim = true, AimPoint = a.Position };
+                            yield return Run(0.7f);
+                            int hits = 0, rebounds = 0;
+                            a.Arm.Sword.Hit += (h, t, final) => hits++;
+                            a.Arm.Sword.Rebounded += (o, v, s) => rebounds++;
+                            a.Feed.Source = OneSwing(a, () => d.Position, kind);
+                            yield return RunUntil(() => a.Arm.Swing.Count > 0 && !a.Arm.IsSwinging, 3f);
+                            swings++;
+                            if (hits > 0) through++;
+                            else if (rebounds > 0) stopped++;
+                            Object.Destroy(a.Go);
+                            Object.Destroy(d.Go);
+                            yield return null;
+                        }
+                lines.Add($"{kind}: of {swings} swings {stopped} stopped, {through} got through, {swings - stopped - through} missed");
+                if (kind != SwingKind.Thrust) Assert.That(through, Is.LessThanOrEqualTo(swings / 5), lines[lines.Count - 1]);
+            }
+            Debug.Log("[TEST] committed parry: " + string.Join("; ", lines));
+        }
+
         // ------------------------------------------------------------------ the skeleton
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
