@@ -21,6 +21,12 @@ namespace Phazeless.Combat
     /// Rebound: a live blade that strikes another character's sword at the speed of a blow is
     /// stopped by a weapon, not a body: it deals nothing for ReboundMinSeconds..ReboundMaxSeconds
     /// (more for a faster blow) and SwordArmController holds the arm weak meanwhile.
+    ///
+    /// All that is <see cref="CombatMode.FreeAim"/>. In <see cref="CombatMode.Committed"/> the
+    /// contacts are found the same way, but <see cref="SplitDamageFor"/> makes the damage (speed
+    /// with a cap and a soft entry, the place along the blade, a blunt and a penetrating part;
+    /// numbers in <see cref="DamageRules"/> and <see cref="Stats"/>), and a blow on a sword also
+    /// costs its holder guard stability (SwordArmController.AbsorbBlow).
     /// </summary>
     [DisallowMultipleComponent]
     public class Sword : MonoBehaviour
@@ -52,6 +58,14 @@ namespace Phazeless.Combat
                  "a blow on a sword then costs the attacker nothing, as before the rebound existed.")]
         public float ReboundMaxSeconds = 0.5f;
 
+        [Header("Committed combat")]
+        [Tooltip("Taken from CombatSettings when the sword is built.")]
+        public CombatMode Mode;
+        [Tooltip("This weapon's numbers. Its own copy.")]
+        public WeaponStats Stats;
+        public DamageTuning DamageRules;
+        public GuardTuning GuardRules;
+
         [Header("Built by SwordBuilder")]
         public Rigidbody Body;
         [Tooltip("Only contacts on this collider can deal damage (not the crossguard).")]
@@ -60,6 +74,13 @@ namespace Phazeless.Combat
         public ActiveRagdoll Wielder;
         [Tooltip("Distance from the grip to the tip along local +Z.")]
         public float Length = 0.97f;
+        [Tooltip("Distance from the grip to where the blade begins (the guard) along local +Z.")]
+        public float BladeStart = 0.12f;
+        /// <summary>The arm that swings it (set by SwordArmController); null for a sword without one.</summary>
+        public SwordArmController Arm { get; set; }
+        /// <summary>Committed mode: what the swing under way multiplies damage by, and whether it is a thrust. Set by the arm.</summary>
+        public float StrikeMultiplier { get; set; } = 1f;
+        public bool StrikeIsThrust { get; set; }
 
         /// <summary>
         /// Set every step by SwordArmController: false while the wielder is limp or dead, and outside
@@ -90,6 +111,15 @@ namespace Phazeless.Combat
         Quaternion _startLocalRotation = Quaternion.identity;
         Health _wielderHealth;
         Vector3 _stepVelocity, _stepAngularVelocity, _stepCenterOfMass;
+
+        void Awake()
+        {
+            var settings = CombatSettings.Active;
+            Mode = CombatSettings.CurrentMode;
+            Stats = settings.Sword.Clone();
+            DamageRules = settings.Damage.Clone();
+            GuardRules = settings.Guard.Clone();
+        }
 
         /// <summary>Called once by the builder after the joint exists.</summary>
         public void Bind(ActiveRagdoll wielder, Rigidbody body, Collider blade, ConfigurableJoint wrist, float length)
@@ -136,6 +166,8 @@ namespace Phazeless.Combat
         public float ReboundSecondsFor(float speed)
         {
             if (ReboundMaxSeconds <= 0f) return 0f;
+            if (Mode == CombatMode.Committed)
+                return (GuardRules.ReboundSeconds + GuardRules.ReboundSecondsPerImpact * DamageRules.Impact(speed)) * Stats.ReboundFactor;
             return Mathf.Lerp(Mathf.Clamp(ReboundMinSeconds, 0f, ReboundMaxSeconds), ReboundMaxSeconds, Mathf.InverseLerp(MinHitSpeed, FullDamageSpeed, speed));
         }
 
@@ -177,6 +209,9 @@ namespace Phazeless.Combat
             // even when the blade closes it within the step. The impulse says whether it really landed.
             if (collision.impulse.sqrMagnitude < MinHitImpulse * MinHitImpulse) return;
             if (TryRebound(collision)) return;
+            bool committed = Mode == CombatMode.Committed;
+            float best = 0f; // committed: the damage of the contact chosen so far
+            float bluntPart = 0f, penetratingPart = 0f;
 
             Health target = null;
             BodyPart targetPart = null;
@@ -199,7 +234,16 @@ namespace Phazeless.Combat
 
                 var v = PointVelocityBeforeStep(contact.point) - part.PointVelocityBeforeStep(contact.point);
                 float s = v.magnitude;
-                if (s <= speed) continue;
+                if (committed)
+                {
+                    // Not the fastest contact: the one that does most, which depends on where on the blade it is.
+                    float d = SplitDamageFor(v, contact.point, out float blunt, out float penetrating);
+                    if (d <= best) continue;
+                    best = d;
+                    bluntPart = blunt;
+                    penetratingPart = penetrating;
+                }
+                else if (s <= speed) continue;
                 speed = s;
                 relative = v;
                 point = contact.point;
@@ -207,7 +251,8 @@ namespace Phazeless.Combat
                 targetPart = part;
             }
 
-            if (target == null || speed < MinHitSpeed || target.IsDead) return;
+            if (target == null || target.IsDead) return;
+            if (committed ? best < DamageRules.MinCountedDamage : speed < MinHitSpeed) return;
             if (_lastHitTime.TryGetValue(target, out float last) && Time.time - last < HitCooldown) return;
 
             var hit = new HitInfo
@@ -215,7 +260,9 @@ namespace Phazeless.Combat
                 Part = targetPart.Id,
                 Point = point,
                 Velocity = relative,
-                Damage = DamageFor(relative),
+                Damage = committed ? best : DamageFor(relative),
+                Blunt = bluntPart,
+                Penetrating = penetratingPart,
                 Attacker = Wielder != null ? Wielder.gameObject : null,
             };
             float final = target.ApplyHit(in hit);
@@ -267,6 +314,7 @@ namespace Phazeless.Combat
             float seconds = ReboundSecondsFor(speed);
             if (seconds <= 0f) return false;
             ReboundTimeLeft = Mathf.Max(ReboundTimeLeft, seconds);
+            if (Mode == CombatMode.Committed && other.Arm != null) other.Arm.AbsorbBlow(DamageRules.Impact(speed) * StrikeMultiplier);
             Rebounded?.Invoke(other, speed, seconds);
             return true;
         }
@@ -293,6 +341,29 @@ namespace Phazeless.Combat
             float damage = Mathf.Lerp(MinDamage, MaxDamage, Mathf.InverseLerp(MinHitSpeed, FullDamageSpeed, speed));
             float flat = Vector3.Dot(relativeVelocity, transform.right) / speed; // local X = flat normal
             return damage * Mathf.Lerp(1f, FlatDamageFactor, flat * flat);
+        }
+
+        /// <summary>0 at the guard, 1 at the tip: where along the blade a world point lies.</summary>
+        public float BladeFraction(Vector3 worldPoint) =>
+            Mathf.InverseLerp(BladeStart, Length, transform.InverseTransformPoint(worldPoint).z);
+
+        /// <summary>
+        /// Committed mode: base damage (both parts together) of the blade at
+        /// <paramref name="point"/> meeting something at <paramref name="relativeVelocity"/>.
+        /// Landing flat costs the penetrating part only.
+        /// </summary>
+        public float SplitDamageFor(Vector3 relativeVelocity, Vector3 point, out float blunt, out float penetrating)
+        {
+            blunt = penetrating = 0f;
+            float speed = relativeVelocity.magnitude;
+            if (speed < 1e-3f) return 0f;
+            float whole = DamageRules.Impact(speed) * DamageRules.DamagePerSpeed * StrikeMultiplier
+                          * Stats.PositionFactor(BladeFraction(point), StrikeIsThrust, DamageRules.TipLoss);
+            float share = StrikeIsThrust ? Stats.ThrustPenetratingShare : Stats.CutPenetratingShare;
+            float flat = Vector3.Dot(relativeVelocity, transform.right) / speed; // local X = flat normal
+            penetrating = whole * share * Mathf.Lerp(1f, DamageRules.FlatPenetration, flat * flat);
+            blunt = whole * (1f - share);
+            return blunt + penetrating;
         }
     }
 }

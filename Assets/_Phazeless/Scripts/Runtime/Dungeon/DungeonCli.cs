@@ -29,6 +29,8 @@ namespace Phazeless.Dungeon
     ///                                    it can reach, walks on into the next room once a door
     ///                                    opens, and down the exit (for screenshots and checks)
     ///   -phazelessPlayerHealth N         the player's health (default 100)
+    ///   -phazelessCombat free|committed  the combat mode, in either scene (read by CombatSettings);
+    ///                                    without it the one in Resources/Combat/CombatSettings
     ///
     /// Everything that happens is logged as one "[PhazelessDungeon] ..." line (floors, rooms
     /// woken and cleared, doors, deaths; with any of these options also a "tick" line a second).

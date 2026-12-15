@@ -18,7 +18,7 @@ namespace Phazeless.Character
         public float RunSpeed = 4.5f;
         [Tooltip("Cursor closer than this to the body does not change facing (prevents spinning).")]
         public float AimDeadZone = 0.4f;
-        [Tooltip("Degrees per second the body may still turn towards the cursor while attacking. 0 = facing frozen.")]
+        [Tooltip("FreeAim combat mode: degrees per second the body may still turn towards the cursor while attacking. 0 = facing frozen.")]
         public float AttackTurnRate = 90f;
 
         /// <summary>The intent most recently passed to <see cref="Apply"/> (for debugging).</summary>
@@ -31,7 +31,16 @@ namespace Phazeless.Character
 
         ActiveRagdoll Ragdoll => _ragdoll != null ? _ragdoll : (_ragdoll = GetComponent<ActiveRagdoll>());
 
-        void Awake() => _ragdoll = GetComponent<ActiveRagdoll>();
+        // Committed combat mode: the body turns at a limited rate also when it is not attacking.
+        bool _committed;
+        float _idleTurnRate;
+
+        void Awake()
+        {
+            _ragdoll = GetComponent<ActiveRagdoll>();
+            _committed = CombatSettings.CurrentMode == CombatMode.Committed;
+            _idleTurnRate = CombatSettings.Active.Swings.IdleTurnRate;
+        }
 
         /// <summary>
         /// Apply one frame of intent to the body. Order: DesiredVelocity, sword arm (its
@@ -67,6 +76,10 @@ namespace Phazeless.Character
                     Attack = intent.Attack,
                     Block = intent.Block,
                     AimDelta = aimDelta,
+                    Thrust = intent.Thrust,
+                    Heavy = intent.Heavy,
+                    HasAim = intent.HasAim,
+                    AimPoint = intent.AimPoint,
                 });
             }
             bool attacking = armed && intent.Attack && !intent.Block;
@@ -79,16 +92,16 @@ namespace Phazeless.Character
                 if (toAim.magnitude > AimDeadZone)
                 {
                     var wanted = toAim.normalized;
-                    if (attacking)
+                    if (_committed || attacking)
                     {
-                        // The mouse is busy swinging: only drift towards the cursor (as yaw, so the
+                        // FreeAim: the mouse is busy swinging: only drift towards the cursor (as yaw, so the
                         // direction stays on the ground plane even for a half turn).
                         var current = ragdoll.FacingDirection;
                         if (current.x * current.x + current.z * current.z < 1e-4f) current = wanted;
                         float yaw = Mathf.MoveTowardsAngle(
                             Mathf.Atan2(current.x, current.z) * Mathf.Rad2Deg,
                             Mathf.Atan2(wanted.x, wanted.z) * Mathf.Rad2Deg,
-                            AttackTurnRate * deltaTime);
+                            (!_committed ? AttackTurnRate : armed ? _swordArm.TurnRate : _idleTurnRate) * deltaTime);
                         wanted = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
                     }
                     ragdoll.FacingDirection = wanted;

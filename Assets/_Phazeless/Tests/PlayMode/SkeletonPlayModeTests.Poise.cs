@@ -115,6 +115,10 @@ namespace Phazeless.Tests
             public string Log;
         }
 
+        // What the mechanic promises for the weakest clash: ReboundMinSeconds (0.2) and then the harmless
+        // blend (TransitionTime, 0.25). It was 0.5, which a blow after a weak clash may rightly undercut.
+        const double SoonAfterAClash = 0.45;
+
         /// <summary>
         /// An attacker cuts from side to side across a dummy that stands in its reach (the cuts
         /// land). For six cuts it is hit at the start of every cut (a quarter of its health: a
@@ -177,7 +181,7 @@ namespace Phazeless.Tests
             AssertNoErrors("staggered cuts");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator AttackGate_AnAttackerHitAtTheStartOfEachCut_DealsNoDamageUntilItHasRecovered()
         {
             var r = new StaggeredCutsResult();
@@ -188,7 +192,7 @@ namespace Phazeless.Tests
             Assert.That(r.BlowsAfterwards, Is.GreaterThanOrEqualTo(1), "the attacker landed nothing once it had recovered: " + r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator AttackGate_Off_AnAttackerHitAtTheStartOfEachCut_StillDealsDamage()
         {
             // The control of the test above: without the gate (as before it existed) the same
@@ -214,7 +218,7 @@ namespace Phazeless.Tests
             result[slot + 1] = who.Ragdoll.Strength;
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator AttackGate_LockOut_IsShortAfterALightHit_LongerAfterAHeavyOne_AndNothingWithTheGateOff()
         {
             var on = MakeCharacter("Gated", Vector3.zero, 0f, Faction.Players);
@@ -274,7 +278,7 @@ namespace Phazeless.Tests
         /// in its reach and holds Block: the attacker's blade meets the blocking blade. Every
         /// time it does, the attacker at once cuts back the other way and low, at the body (the
         /// "following immediate blow"). Counts clashes, rebounds and blows on the body, and the
-        /// blows that land within 0.5 s of a clash.
+        /// blows that land within <see cref="SoonAfterAClash"/> of a clash.
         /// </summary>
         IEnumerator ClashCuts(bool rebound, ClashResult r)
         {
@@ -331,15 +335,15 @@ namespace Phazeless.Tests
             r.BlowsOnBody = ledger.Count(attacker, defender);
             foreach (var b in blowTimes)
                 foreach (var c in spy.SwordTimes)
-                    if (b >= c && b - c <= 0.5) { r.BlowsSoonAfterAClash++; break; }
+                    if (b >= c && b - c <= SoonAfterAClash) { r.BlowsSoonAfterAClash++; break; }
             r.Log = $"rebound {(rebound ? "on" : "off")}: {r.Cuts} cuts, {r.ClashSteps} step(s) with the blade on the blocking blade (up to {N(spy.MaxSwordSpeed, "F1")} m/s), " +
                     $"{r.Rebounds} rebound(s) of {N(r.ShortestRebound == float.MaxValue ? 0f : r.ShortestRebound)}-{N(r.LongestRebound)} s; blows on the defender {r.BlowsOnBody} for {N(ledger.Sum(attacker, defender), "F1")}, " +
-                    $"{r.BlowsSoonAfterAClash} of them within 0.5 s of a clash; blade live while rebounding: {!r.HarmlessThroughout}; blows:{ledger.Describe(attacker)}";
+                    $"{r.BlowsSoonAfterAClash} of them within {N(SoonAfterAClash)} s of a clash; blade live while rebounding: {!r.HarmlessThroughout}; blows:{ledger.Describe(attacker)}";
             Debug.Log("[TEST] blade on blade, " + r.Log);
             AssertNoErrors("blade on blade");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_ABlowOnABlockingBlade_LeavesTheAttackerHarmless_ItsNextBlowOnTheBodyDealsNothing()
         {
             var r = new ClashResult();
@@ -352,7 +356,7 @@ namespace Phazeless.Tests
             Assert.That(r.LongestRebound, Is.LessThanOrEqualTo(0.5f + 1e-4f));
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_Off_ABlowOnABlockingBlade_CostsNothing_TheNextBlowOnTheBodyHurts()
         {
             // The control of the test above: as before the rebound existed.
@@ -363,7 +367,7 @@ namespace Phazeless.Tests
             Assert.That(r.BlowsSoonAfterAClash, Is.GreaterThanOrEqualTo(1), "without the rebound no blow landed right after a blow on the blade: the test above shows nothing: " + r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_NotFromAWall_ACrate_TheFloor_OrABody()
         {
             // The attacker cuts across a wall, then a loose crate, then a dummy's body, hard
@@ -413,7 +417,7 @@ namespace Phazeless.Tests
             AssertNoErrors("rebound from things");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_NotFromTwoSwordsResting_OneAgainstTheOther()
         {
             // Two characters face to face, close, both in Block: their blades lie against each
@@ -498,7 +502,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton hit in its wind-up");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_HitInItsWindUp_DoesNotMakeThatCut()
         {
             // As it ships: the brain itself does nothing while staggered (MinStrength 0.8), and the arm is gated too.
@@ -508,7 +512,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(0, r.BlowsOfThatAttack, r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_HitInItsWindUp_DoesNotMakeThatCut_EvenWithABrainThatIgnoresTheStagger_ThanksToTheGate()
         {
             // The arm's gate alone: a brain that goes on attacking while staggered does not get the cut either.
@@ -518,7 +522,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(0, r.BlowsOfThatAttack, r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_HitInItsWindUp_WithNeitherTheBrainNorTheGateMinding_StillCuts()
         {
             // The control of the test above: with neither, the staggered skeleton cuts all the same.
@@ -535,7 +539,7 @@ namespace Phazeless.Tests
         /// Runs both fights with both mechanisms on and with both off, over three skeleton seeds,
         /// and logs what happened. Asserts only that every fight came to an end.
         /// </summary>
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Measure_NonStopAttackerAndStandingPlayer_AgainstOneSkeleton_WithAndWithoutTheGateAndTheRebound()
         {
             var lines = new List<string>();

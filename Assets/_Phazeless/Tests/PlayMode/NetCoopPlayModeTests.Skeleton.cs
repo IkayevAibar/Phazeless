@@ -86,17 +86,17 @@ namespace Phazeless.Tests
         }
 
         [Test]
-        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion3()
+        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion4()
         {
             Assert.AreEqual(Faction.Players, NetCharacter.FactionOf(NetCharacterKind.Player));
             Assert.AreEqual(Faction.Neutral, NetCharacter.FactionOf(NetCharacterKind.Dummy));
             Assert.AreEqual(Faction.Undead, NetCharacter.FactionOf(NetCharacterKind.Skeleton));
             Assert.AreEqual(2, (int)NetCharacterKind.Skeleton);
-            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5).
-            Assert.AreEqual(3, NetProtocol.Version, "a new kind of character on the wire needs a new protocol version");
+            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode.
+            Assert.AreEqual(4, NetProtocol.Version, "a new kind of character on the wire needs a new protocol version");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_TheHostsSkeleton_AttacksAClientsPlayer_TheSameBlowsOnTheHostAndTheClient()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
@@ -245,7 +245,7 @@ namespace Phazeless.Tests
             Assert.IsEmpty(_errors, "errors were logged");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_LateJoiner_SeesTheSkeleton_WhereItIsNow_AndTheFightGoesOnForIt()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
@@ -660,7 +660,7 @@ namespace Phazeless.Tests
             Assert.IsEmpty(_errors, "errors were logged");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_WithSkeletons_AClientsPlayerKnockedDown_IsLeftItsTimeOnItsFeet_BeforeTheNextBlow()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());

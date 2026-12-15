@@ -36,6 +36,12 @@ namespace Phazeless.Combat
     ///           straight arm-and-blade thrust at the centre line. The aim moves at most
     ///           MaxAimSpeed, which is what bounds the blade speed and the reaction on the body.
     ///
+    /// That is <see cref="CombatMode.FreeAim"/>. In <see cref="CombatMode.Committed"/> Attack
+    /// begins a swing that runs by itself (<see cref="Swing"/>; numbers in <see cref="SwingRules"/>):
+    /// the state is Attack while it lasts, the mouse only turns it within an arc until it is well
+    /// under way, and letting go early calls it off. Nobody blocks by hand: with Attack let go the
+    /// arm parries by itself (state Block) when an opponent's swing is coming (FindThreat).
+    ///
     /// Runs after ProceduralGait (50) and before ActiveRagdoll (100).
     /// </summary>
     [DefaultExecutionOrder(75)]
@@ -111,6 +117,18 @@ namespace Phazeless.Combat
                  "drives are multiplied by this. 1: the arm is not weakened (the blade is still harmless).")]
         [Range(0f, 1f)] public float ReboundDriveFactor = 0.25f;
 
+        [Header("Committed combat")]
+        [Tooltip("Taken from CombatSettings when the component awakes.")]
+        public CombatMode Mode;
+        [Tooltip("The swings, pauses, turning and parry. This arm's own copy.")]
+        public SwingTuning SwingRules;
+        [Tooltip("How fast this wielder swings (1: as SwingRules and the weapon say).")]
+        public float SwingSpeed = 1f;
+        [Tooltip("Parry opponents' swings while Attack is not held.")]
+        public bool AutoParry = true;
+        [Tooltip("The share of opponents' swings it reacts to.")]
+        [Range(0f, 1f)] public float ParryChance = 1f;
+
         [Header("Input")]
         [Tooltip("Seconds without a Submit after which Attack and Block count as released (0 = never). " +
                  "Covers a disabled controller or a dropped input stream. A single long frame never " +
@@ -125,6 +143,36 @@ namespace Phazeless.Combat
         /// (the arm is in Guard, or Block if that is held).
         /// </summary>
         public bool AttackGated { get; private set; }
+
+        /// <summary>
+        /// Committed mode: how much the guard can still take, 0..1. A blow on this arm's sword
+        /// takes some of it (<see cref="AbsorbBlow"/>), it weakens the arm in guard and block, and
+        /// comes back with time. At nearly nothing the guard is broken (<see cref="GuardBroken"/>).
+        /// </summary>
+        public float GuardStability { get; private set; } = 1f;
+        /// <summary>Committed mode: the swing under way and the pauses between swings. Null before <see cref="EnsureInitialized"/>.</summary>
+        public CommittedSwing Swing { get; private set; }
+        public bool IsSwinging => Swing != null && Swing.IsSwinging;
+        /// <summary>The automatic parry is up, against this kind of swing (None: it is not).</summary>
+        public SwingKind Parrying { get; private set; }
+        /// <summary>Committed mode: swings it has answered with a parry so far.</summary>
+        public int Parries { get; private set; }
+        /// <summary>Committed mode: blows on this arm's sword so far.</summary>
+        public int BlowsAbsorbed { get; private set; }
+
+        /// <summary>Committed mode: degrees per second the body may be turned right now. 0 once a swing can no longer be steered.</summary>
+        public float TurnRate
+        {
+            get
+            {
+                if (!IsSwinging) return SwingRules.IdleTurnRate;
+                if (Swing.SteeringLocked) return 0f;
+                return SwingRules.AttackTurnRate * (1f - SwingRules.AttackTurnFade * Swing.Progress) * Sword.Stats.TurnFactor;
+            }
+        }
+
+        /// <summary>No blocking until the stability is back (GuardTuning.RestoredAt).</summary>
+        public bool GuardBroken { get; private set; }
 
         /// <summary>The aim in use right now (follows <see cref="AimTarget"/> at MaxAimSpeed).</summary>
         public Vector2 Aim { get; private set; }
@@ -153,12 +201,21 @@ namespace Phazeless.Combat
 
         ActiveRagdoll _ragdoll;
         ProceduralGait _gait;
+        Health _health;
         BodyPart _chest, _upper, _fore;
         float _upperLength, _foreLength;
         float _upperSpring0, _upperDamper0, _foreSpring0, _foreDamper0;
         bool _initialized;
 
         bool _attack, _block;
+        bool _thrust, _heavy, _hasAim;
+        Vector3 _aimPoint;
+        float _swingYaw;            // world yaw the swing under way is aimed along
+        float _parryHold;           // seconds the parry stays up without a threat
+        SwordArmController _judged; // the opponent's swing it has decided about, and what
+        int _judgedSwing;
+        bool _judgedParry;
+        uint _parryRandom = 2463534242u;
         float _sinceSubmit = float.PositiveInfinity; // simulated seconds since the last Submit
         int _submitFrame = -2; // Time.frameCount at the last Submit from outside the fixed step (-2: none)
         Vector2 _pendingAimDelta;
@@ -178,6 +235,32 @@ namespace Phazeless.Combat
         float _rehangTime;
         bool _wasRebounding;
 
+        bool Committed => Mode == CombatMode.Committed;
+
+        void Awake()
+        {
+            Mode = CombatSettings.CurrentMode;
+            SwingRules = CombatSettings.Active.Swings.Clone();
+        }
+
+        /// <summary>Committed mode: a blow of this impact (m/s, as DamageTuning.Impact) has landed on this arm's sword.</summary>
+        public void AbsorbBlow(float impact)
+        {
+            if (!Committed || Sword == null) return;
+            BlowsAbsorbed++;
+            GuardStability = Mathf.Max(0f, GuardStability - impact * Sword.GuardRules.DrainPerImpact);
+            if (GuardStability <= Sword.GuardRules.BrokenAt) GuardBroken = true;
+        }
+
+        /// <summary>Committed mode, once per physics step. Returns the factor on the arm's drives.</summary>
+        float RecoverGuard(float dt)
+        {
+            var rules = Sword.GuardRules;
+            GuardStability = Mathf.MoveTowards(GuardStability, 1f, rules.RegenPerSecond * dt);
+            if (GuardBroken && GuardStability >= rules.RestoredAt) GuardBroken = false;
+            return State == SwordArmState.Attack ? 1f : Mathf.Lerp(rules.WeakestDrive, 1f, GuardStability);
+        }
+
         Vector3 HangingHand => new Vector3(0f, -(_upperLength + _foreLength) * 0.97f, 0.03f);
 
         /// <summary>
@@ -191,6 +274,10 @@ namespace Phazeless.Combat
         {
             _attack = input.Attack;
             _block = input.Block;
+            _thrust = input.Thrust;
+            _heavy = input.Heavy;
+            _hasAim = input.HasAim;
+            _aimPoint = input.AimPoint;
             if (input.Attack) _pendingAimDelta += input.AimDelta;
             _sinceSubmit = 0f;
             // Only a Submit from Update needs the frame guard below; one from the fixed step is
@@ -217,6 +304,9 @@ namespace Phazeless.Combat
             _foreLength = SwordBuilder.GripOnForearm.magnitude;
 
             Sword = SwordBuilder.Build(_ragdoll);
+            Sword.Arm = this;
+            Sword.Mode = Mode;
+            Swing = new CommittedSwing(SwingRules, Sword.Stats);
 
             _upperSpring0 = _upper.BaseSpring; _upperDamper0 = _upper.BaseDamper;
             _foreSpring0 = _fore.BaseSpring; _foreDamper0 = _fore.BaseDamper;
@@ -245,6 +335,8 @@ namespace Phazeless.Combat
                 Sword.SetWristDrive(0f, WristDamper * 0.08f);
             }
             State = SwordArmState.Disabled;
+            Swing.Break();
+            Parrying = SwingKind.None;
         }
 
         void OnDestroy()
@@ -273,7 +365,7 @@ namespace Phazeless.Combat
             _sinceSubmit += dt;
             if (InputTimeout > 0f && _sinceSubmit > InputTimeout && Time.frameCount > _submitFrame + 1)
             {
-                _attack = _block = false;
+                _attack = _block = _thrust = _heavy = false;
                 _pendingAimDelta = Vector2.zero;
             }
 
@@ -291,6 +383,9 @@ namespace Phazeless.Combat
                 _blend = 0f;
             }
             _wasRebounding = rebounding;
+            if (_health == null) _health = GetComponent<Health>(); // may have been added later
+            bool steady = _health == null || _health.PoiseAllowsAttack;
+            if (Committed) drive *= RecoverGuard(dt);
 
             // Stronger drives on the arm that carries the sword. (The reaction of a swing is taken by
             // the ragdoll's own facing hold, ActiveRagdoll.TurnFrequency; there is no separate brace.)
@@ -304,17 +399,26 @@ namespace Phazeless.Combat
 
             // Attack gate: too shaken to attack (a hit staggered it, or it is still getting up).
             // Attack held then means Guard; the attack begins afresh once Strength is back.
-            AttackGated = active && _attack && !_block && strength < AttackMinStrength;
+            bool block = _block && !GuardBroken;
+            AttackGated = active && _attack && !block && (strength < AttackMinStrength || !steady);
             var next = !active ? SwordArmState.Disabled
-                : _block ? SwordArmState.Block
+                : block ? SwordArmState.Block
                 : _attack && !AttackGated ? SwordArmState.Attack
                 : SwordArmState.Guard;
-            if (next != State) Enter(next, aimTargetSet);
+            bool began = false;
+            if (Committed) next = StepCommitted(active, rebounding, strength, dt, out began);
+            if (next != State || began) Enter(next, aimTargetSet);
             // Only a deliberate attack hurts: moving between poses (to guard, to block, getting up,
             // and from guard into the attack's start pose) swings the blade fast enough to count as
             // a hit otherwise. So in Attack the blade is harmless until that entry blend is done.
             Sword.CanDamage = active && !rebounding && strength >= AttackMinStrength
                 && (!DamageOnlyWhileAttacking || (State == SwordArmState.Attack && _blend >= 1f));
+            if (Committed)
+            {
+                Sword.CanDamage = active && !rebounding && Swing.IsLive;
+                Sword.StrikeMultiplier = Swing.DamageMultiplier;
+                Sword.StrikeIsThrust = Swing.Kind == SwingKind.Thrust;
+            }
 
             if (!active)
             {
@@ -326,20 +430,22 @@ namespace Phazeless.Combat
             // --- aim ---
             if (State == SwordArmState.Attack) _aimTarget = ClampAim(_aimTarget + _pendingAimDelta);
             _pendingAimDelta = Vector2.zero;
-            Aim = Vector2.MoveTowards(Aim, _aimTarget, MaxAimSpeed * dt);
+            if (!Committed) Aim = Vector2.MoveTowards(Aim, _aimTarget, MaxAimSpeed * dt);
 
             // --- where this state wants the hand and the blade (aim frame) ---
             Vector3 hand, blade, edgeHint;
             switch (State)
             {
                 case SwordArmState.Attack:
-                    AttackPose(Aim, out hand, out blade);
+                    if (Committed) SwingPose(out hand, out blade);
+                    else AttackPose(Aim, out hand, out blade);
                     edgeHint = _edge; // follows the motion, below
                     break;
                 case SwordArmState.Block:
                     hand = BlockHand;
                     blade = BlockBlade.normalized;
                     edgeHint = Vector3.forward; // edge towards the opponent
+                    if (Committed) ParryPose(Parrying, out hand, out blade);
                     break;
                 default:
                     hand = GuardHand;
@@ -361,7 +467,10 @@ namespace Phazeless.Combat
             }
             else
             {
-                _blend = Mathf.MoveTowards(_blend, 1f, dt / Mathf.Max(0.01f, TransitionTime));
+                float transition = Committed && State == SwordArmState.Block ? SwingRules.ParryBlendSeconds : TransitionTime;
+                _blend = Mathf.MoveTowards(_blend, 1f, dt / Mathf.Max(0.01f, transition));
+                // A swing's pose already begins where the arm was.
+                if (Committed && State == SwordArmState.Attack) _blend = 1f;
             }
             float t = Mathf.SmoothStep(0f, 1f, _blend);
             _hand = Vector3.Lerp(_fromHand, hand, t);
@@ -381,7 +490,9 @@ namespace Phazeless.Combat
             _edge = Vector3.Slerp(_edge, edgeHint, 1f - Mathf.Exp(-EdgeSharpness * dt)).normalized;
 
             // --- aim frame -> joint targets ---
-            var frame = AimFrame(dt);
+            var frame = IsSwinging
+                ? AimFrame(dt, Quaternion.Euler(0f, _swingYaw, 0f) * Vector3.forward, SwingRules.SteerArc)
+                : AimFrame(dt, _ragdoll.FacingDirection, MaxAimLead);
             // Rigidbody pose, not Transform: the bones interpolate, so their Transforms lag a step.
             var shoulder = _upper.Body.position;
 
@@ -450,6 +561,169 @@ namespace Phazeless.Combat
             State = next;
         }
 
+        // ------------------------------------------------------------------ committed swings
+
+        /// <summary>Degrees from where the pelvis points to the cursor, + right; 0 without a cursor.</summary>
+        float CursorAngle(out float bodyYaw)
+        {
+            var body = _ragdoll.Pelvis.rotation * Vector3.forward;
+            bodyYaw = Mathf.Atan2(body.x, body.z) * Mathf.Rad2Deg;
+            if (!_hasAim) return 0f;
+            var to = _aimPoint - _ragdoll.Pelvis.position;
+            if (to.x * to.x + to.z * to.z < 0.01f) return 0f;
+            return Mathf.DeltaAngle(bodyYaw, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg);
+        }
+
+        /// <summary>One step of the Committed mode: the swing, the parry, and the state they make.</summary>
+        SwordArmState StepCommitted(bool active, bool rebounding, float strength, float dt, out bool began)
+        {
+            began = false;
+            if (!active || rebounding)
+            {
+                Swing.Break();
+                _parryHold = 0f;
+                Parrying = SwingKind.None;
+                if (!active) return SwordArmState.Disabled;
+            }
+
+            float angle = CursorAngle(out float bodyYaw);
+            var request = new SwingRequest
+            {
+                Attack = _attack, Thrust = _thrust, Heavy = _heavy, CursorAngle = angle,
+                CanBegin = !rebounding && !_rehanging && strength >= AttackMinStrength,
+                Poise = _health != null ? _health.Poise : 1f,
+                AttackPoise = _health != null ? _health.PoiseRules.AttackPoise : 0f,
+            };
+            began = Swing.Step(in request, SwingSpeed, dt) == SwingEvent.Began;
+            if (Swing.IsSwinging)
+            {
+                Parrying = SwingKind.None;
+                _parryHold = 0f;
+                // Steered until it is well under way; from then on it goes where it was aimed.
+                if (!Swing.SteeringLocked)
+                    _swingYaw = bodyYaw + Mathf.Clamp(angle, -SwingRules.SteerArc, SwingRules.SteerArc);
+                return SwordArmState.Attack;
+            }
+
+            _parryHold = Mathf.Max(0f, _parryHold - dt);
+            if (AutoParry && !_attack && !rebounding && !GuardBroken && !_rehanging && Swing.SinceAttack >= SwingRules.ParryAfterOwnAttack)
+            {
+                var threat = FindThreat();
+                if (threat != null)
+                {
+                    if (Parrying == SwingKind.None) Parries++;
+                    Parrying = threat.Swing.Kind;
+                    _parryHold = SwingRules.ParryHoldSeconds;
+                }
+            }
+            else
+            {
+                _parryHold = 0f;
+            }
+            if (_parryHold > 0f) return SwordArmState.Block;
+            Parrying = SwingKind.None;
+            return SwordArmState.Guard;
+        }
+
+        /// <summary>
+        /// The nearest character whose swing has to be parried now: one that may hurt this one,
+        /// in front of it, in range, aiming at it, with its swing in the dangerous part; and one
+        /// this arm reacts to (<see cref="ParryChance"/>, decided once per swing).
+        /// </summary>
+        SwordArmController FindThreat()
+        {
+            if (_health == null) return null;
+            var self = _ragdoll.Pelvis.position;
+            var forward = _ragdoll.Pelvis.rotation * Vector3.forward;
+            SwordArmController nearest = null;
+            float best = SwingRules.ParryRange;
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var other = all[i];
+                if (other == null || other == _health || other.IsDead || other.IsReplica) continue;
+                if (other.gameObject.scene != gameObject.scene || !Factions.CanDamage(other.Faction, _health.Faction)) continue;
+                if (!other.TryGetComponent<SwordArmController>(out var arm) || !arm.IsSwinging) continue;
+                if (arm.Swing.Progress < SwingRules.ParryFrom || arm.Swing.Progress > SwingRules.ParryUntil) continue;
+                var to = other.Ragdoll.Pelvis.position - self;
+                to.y = 0f;
+                float d = to.magnitude;
+                if (d > best || d < 1e-3f || Vector3.Dot(forward, to) < 0f) continue;
+                if (Vector3.Angle(Quaternion.Euler(0f, arm._swingYaw, 0f) * Vector3.forward, -to) > SwingRules.ParryAimedAtMe) continue;
+                best = d;
+                nearest = arm;
+            }
+            if (nearest == null) return null;
+            if (nearest != _judged || nearest.Swing.Count != _judgedSwing)
+            {
+                _judged = nearest;
+                _judgedSwing = nearest.Swing.Count;
+                _judgedParry = NextParryRandom() < ParryChance;
+            }
+            return _judgedParry ? nearest : null;
+        }
+
+        // xorshift32: its own numbers, the same on every run.
+        float NextParryRandom()
+        {
+            _parryRandom ^= _parryRandom << 13;
+            _parryRandom ^= _parryRandom >> 17;
+            _parryRandom ^= _parryRandom << 5;
+            return (_parryRandom & 0xFFFFFF) / 16777216f;
+        }
+
+        /// <summary>Another sequence for the parry's dice (a skeleton's seed).</summary>
+        public void SeedParry(int seed) => _parryRandom = unchecked((uint)seed * 2654435761u + 0x9E3779B9u) | 1u;
+
+        /// <summary>
+        /// Where the swing under way wants the hand and the blade: from where the arm was to the
+        /// start of the swing, through the swing while the blade is live, then back to guard.
+        /// </summary>
+        void SwingPose(out Vector3 hand, out Vector3 blade)
+        {
+            var r = SwingRules;
+            float p = Swing.Progress, active = Swing.ActiveFrom(Swing.Kind);
+            float through = Mathf.InverseLerp(active, r.FollowThroughFrom, p);
+            if (Swing.Kind == SwingKind.Thrust)
+            {
+                Aim = Vector2.zero;
+                hand = Vector3.Lerp(r.ThrustBackHand, r.ThrustOutHand, through / Mathf.Max(r.ThrustExtension, 0.05f));
+                blade = r.ThrustBlade.normalized;
+            }
+            else
+            {
+                bool heavy = Swing.Kind == SwingKind.Heavy, back = Swing.Kind == SwingKind.Backhand;
+                Aim = Vector2.Lerp(heavy ? r.HeavyStart : back ? r.BackhandStart : r.ForehandStart,
+                    heavy ? r.HeavyEnd : back ? r.BackhandEnd : r.ForehandEnd, through);
+                AttackPose(Aim, out hand, out blade);
+            }
+            if (p < active)
+            {
+                float t = Mathf.SmoothStep(0f, 1f, p / Mathf.Max(active, 1e-3f));
+                hand = Vector3.Lerp(_fromHand, hand, t);
+                blade = Vector3.Slerp(_fromBlade, blade, t).normalized;
+            }
+            else if (p > r.FollowThroughFrom)
+            {
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(r.FollowThroughFrom, 1f, p));
+                hand = Vector3.Lerp(hand, GuardHand, t);
+                blade = Vector3.Slerp(blade, GuardBlade.normalized, t).normalized;
+            }
+        }
+
+        void ParryPose(SwingKind against, out Vector3 hand, out Vector3 blade)
+        {
+            var r = SwingRules;
+            switch (against)
+            {
+                // Its left is this one's right.
+                case SwingKind.Backhand: hand = r.ParryRightHand; blade = r.ParryRightBlade.normalized; break;
+                case SwingKind.Thrust: hand = r.ParryThrustHand; blade = r.ParryThrustBlade.normalized; break;
+                case SwingKind.Heavy: hand = r.ParryHighHand; blade = r.ParryHighBlade.normalized; break;
+                default: hand = r.ParryLeftHand; blade = r.ParryLeftBlade.normalized; break;
+            }
+        }
+
         /// <summary>Hand position and blade direction in the aim frame for an aim in [-1, 1]^2.</summary>
         public void AttackPose(Vector2 aim, out Vector3 hand, out Vector3 blade)
         {
@@ -516,13 +790,13 @@ namespace Phazeless.Combat
         }
 
         /// <summary>
-        /// Upright frame that looks along the ragdoll's FacingDirection, but at most MaxAimLead
+        /// Upright frame that looks along <paramref name="facing"/> (the ragdoll's FacingDirection,
+        /// or where a committed swing is aimed), but at most <paramref name="maxLead"/> degrees
         /// away from where the pelvis really points, so that the arm leads a turning body without
         /// being asked to reach behind its back. It turns at most AimTurnRate.
         /// </summary>
-        Quaternion AimFrame(float dt)
+        Quaternion AimFrame(float dt, Vector3 facing, float maxLead)
         {
-            var facing = _ragdoll.FacingDirection;
             facing.y = 0f;
             var body = _ragdoll.Pelvis.rotation * Vector3.forward; // Rigidbody, not the interpolated Transform
             body.y = 0f;
@@ -530,7 +804,7 @@ namespace Phazeless.Combat
             if (body.sqrMagnitude < 1e-4f) body = facing;
             if (facing.sqrMagnitude < 1e-4f) return Quaternion.Euler(0f, _frameYaw, 0f);
 
-            float lead = Mathf.Clamp(Vector3.SignedAngle(body, facing, Vector3.up), -MaxAimLead, MaxAimLead);
+            float lead = Mathf.Clamp(Vector3.SignedAngle(body, facing, Vector3.up), -maxLead, maxLead);
             float bodyYaw = Mathf.Atan2(body.x, body.z) * Mathf.Rad2Deg;
             if (!_frameValid)
             {

@@ -1,0 +1,246 @@
+using UnityEngine;
+
+namespace Phazeless.Combat
+{
+    /// <summary>Which rules a fight follows. One switch for the whole game: <see cref="CombatSettings.CurrentMode"/>.</summary>
+    public enum CombatMode
+    {
+        /// <summary>The first model: the mouse carries the blade, one health pool, a knockdown from one big blow.</summary>
+        FreeAim = 0,
+        /// <summary>The second model: committed swings, automatic parry, poise, blunt and penetrating damage.</summary>
+        Committed = 1,
+    }
+
+    /// <summary>
+    /// What makes one weapon different from another in <see cref="CombatMode.Committed"/>. There is
+    /// one weapon so far, the sword; another one is another set of these numbers.
+    /// </summary>
+    [System.Serializable]
+    public class WeaponStats
+    {
+        [Tooltip("How fast swings play: 1 is SwingTuning's durations, 2 is twice as fast.")]
+        public float SwingRate = 1f;
+        [Tooltip("0..1. How much slower a swing is at its ends than in its middle (a heavy head: more).")]
+        public float EndSlowdown = 0.5f;
+        [Tooltip("Larger: slower to recover. Lengthens the pause after an attack and the lock-out after a feint.")]
+        public float RecoveryFactor = 0.5f;
+        [Tooltip("Multiplies how long the weapon is thrown back by a blow on another weapon.")]
+        public float ReboundFactor = 1f;
+        [Tooltip("Multiplies how fast the wielder turns while attacking.")]
+        public float TurnFactor = 1f;
+        [Tooltip("0 = guard, 1 = tip. The stretch of the blade that deals full damage. Nearer the guard than SweetStart " +
+                 "damage falls to nothing at the guard; past SweetEnd it falls towards the tip.")]
+        [Range(0f, 1f)] public float SweetStart = 0.45f;
+        [Range(0f, 1f)] public float SweetEnd = 0.85f;
+        [Tooltip("Share of a cut's damage that penetrates; the rest is blunt.")]
+        [Range(0f, 1f)] public float CutPenetratingShare = 0.7f;
+        [Tooltip("Share of a thrust's damage that penetrates.")]
+        [Range(0f, 1f)] public float ThrustPenetratingShare = 0.9f;
+
+        public WeaponStats Clone() => (WeaponStats)MemberwiseClone();
+
+        /// <summary>
+        /// Damage factor for a hit at <paramref name="fraction"/> of the blade (0 guard, 1 tip).
+        /// A thrust lands with the tip by intention: no loss there.
+        /// </summary>
+        public float PositionFactor(float fraction, bool thrust, float tipLoss)
+        {
+            fraction = Mathf.Clamp01(fraction);
+            if (fraction < SweetStart) return fraction / Mathf.Max(SweetStart, 1e-4f);
+            if (thrust || fraction <= SweetEnd) return 1f;
+            float t = (fraction - SweetEnd) / Mathf.Max(1f - SweetEnd, 1e-4f);
+            return 1f - t * t * tipLoss;
+        }
+    }
+
+    /// <summary>From the speed of a contact to damage.</summary>
+    [System.Serializable]
+    public class DamageTuning
+    {
+        [Tooltip("m/s. Below this the blow enters along a smooth curve instead of counting fully.")]
+        public float LowSpeed = 4f;
+        [Tooltip("m/s. Faster than this counts as this.")]
+        public float SpeedCap = 20f;
+        [Tooltip("Damage per m/s of impact, before the place on the blade, the kind of swing and the bone.")]
+        public float DamagePerSpeed = 2f;
+        [Tooltip("Damage lost at the very tip of the blade (0.75: a quarter is left).")]
+        [Range(0f, 1f)] public float TipLoss = 0.75f;
+        [Tooltip("A contact worth less than this is a touch: no hit, and the swing can still land a real one.")]
+        public float MinCountedDamage = 3f;
+        [Tooltip("Penetrating damage left when the flat of the blade lands instead of the edge.")]
+        [Range(0f, 1f)] public float FlatPenetration = 0.3f;
+
+        public DamageTuning Clone() => (DamageTuning)MemberwiseClone();
+
+        /// <summary>
+        /// Speed that counts, in m/s: capped, and below LowSpeed bent down by (2 - x) x^2,
+        /// x = speed / LowSpeed, which joins the straight line with the same slope.
+        /// </summary>
+        public float Impact(float speed)
+        {
+            speed = Mathf.Clamp(speed, 0f, SpeedCap);
+            if (speed >= LowSpeed || LowSpeed <= 0f) return speed;
+            float x = speed / LowSpeed;
+            return (2f - x) * x * x * LowSpeed;
+        }
+    }
+
+    /// <summary>The two health pools, and poise: how steady a body is.</summary>
+    [System.Serializable]
+    public class PoiseTuning
+    {
+        [Header("Health pools (each as big as MaxHealth)")]
+        [Tooltip("Health the penetrating part of a blow takes from its pool, per point of damage.")]
+        public float PenetratingDrain = 1f;
+        [Tooltip("Health the blunt part takes from the other pool, per point of damage.")]
+        public float BluntDrain = 0.5f;
+
+        [Header("Poise (0..1)")]
+        [Tooltip("Share of the poise that is left which one point of blunt / penetrating damage takes.")]
+        public float LossPerBlunt = 0.03f;
+        public float LossPerPenetrating = 0.012f;
+        [Tooltip("One blow takes at most this share of the poise that is left.")]
+        [Range(0f, 1f)] public float MaxLossShare = 0.9f;
+        [Tooltip("Poise never falls below this.")]
+        [Range(0f, 1f)] public float Floor = 0.05f;
+        [Tooltip("Poise that comes back per second.")]
+        public float RegenPerSecond = 0.42f;
+        [Tooltip("An attack can only begin, and a swing only goes on, at this poise or more.")]
+        [Range(0f, 1f)] public float AttackPoise = 0.8f;
+
+        [Header("Knockdown")]
+        [Tooltip("A blow that leaves this much poise or less knocks the body down.")]
+        [Range(0f, 1f)] public float CollapsePoise = 0.16f;
+        [Tooltip("A body that is down starts to get up when its poise is back at this.")]
+        [Range(0f, 1f)] public float GetUpPoise = 0.65f;
+        [Tooltip("Blunt damage in one blow from which on the body is also pushed. 0: never.")]
+        public float PushMinBlunt = 9f;
+        [Tooltip("m/s given to the bone that was hit, per point of blunt damage.")]
+        public float PushSpeedPerBlunt = 0.12f;
+        [Tooltip("m/s. The push is never faster than this.")]
+        public float MaxPushSpeed = 3f;
+
+        public PoiseTuning Clone() => (PoiseTuning)MemberwiseClone();
+
+        /// <summary>Share of the remaining poise that a blow takes.</summary>
+        public float LossShare(float blunt, float penetrating) =>
+            Mathf.Clamp(blunt * LossPerBlunt + penetrating * LossPerPenetrating, 0f, MaxLossShare);
+
+        /// <summary>
+        /// The body strength that goes with this poise: its muscles follow the square root, so a
+        /// body that has lost half its poise still stands, and one near the floor barely.
+        /// </summary>
+        public static float StrengthFor(float poise) => poise >= 1f ? 1f : Mathf.Sqrt(Mathf.Clamp01(poise));
+    }
+
+    /// <summary>Blows on a weapon: what they cost the one who blocks and the one who struck.</summary>
+    [System.Serializable]
+    public class GuardTuning
+    {
+        [Tooltip("Guard stability (0..1) a blocked blow takes per m/s of impact.")]
+        public float DrainPerImpact = 0.035f;
+        [Tooltip("Guard stability that comes back per second.")]
+        public float RegenPerSecond = 0.08f;
+        [Tooltip("At this stability or less the guard is broken: no blocking until it is back at RestoredAt.")]
+        [Range(0f, 1f)] public float BrokenAt = 0.05f;
+        [Range(0f, 1f)] public float RestoredAt = 0.5f;
+        [Tooltip("The sword arm's drives at no stability at all (1 = as strong as ever).")]
+        [Range(0f, 1f)] public float WeakestDrive = 0.3f;
+        [Tooltip("Seconds the attacker is thrown back by any blow on a weapon ...")]
+        public float ReboundSeconds = 0.2f;
+        [Tooltip("... and this much more per m/s of impact.")]
+        public float ReboundSecondsPerImpact = 0.015f;
+
+        public GuardTuning Clone() => (GuardTuning)MemberwiseClone();
+    }
+
+    /// <summary>
+    /// Committed swings and the automatic parry. Poses are in the sword arm's aim frame (origin
+    /// at the right shoulder, +Z ahead, +X right); cuts are drawn in its aim square (see
+    /// SwordArmController.AttackPose: x -1 left .. 1 right, y -1 down .. 1 up).
+    /// </summary>
+    [System.Serializable]
+    public class SwingTuning
+    {
+        [Header("Length of a swing, from the press to the end of the follow-through (seconds)")]
+        public float CutSeconds = 0.8f;
+        public float ThrustSeconds = 0.7f;
+        public float HeavySeconds = 1.1f;
+
+        [Header("Progress 0..1")]
+        [Tooltip("The blade is live from here (a cut / a thrust / a heavy swing) to FollowThroughFrom.")]
+        [Range(0f, 1f)] public float ActiveFrom = 0.3f;
+        [Range(0f, 1f)] public float ThrustActiveFrom = 0.4f;
+        [Range(0f, 1f)] public float HeavyActiveFrom = 0.5f;
+        [Tooltip("The mouse steers the swing up to here.")]
+        [Range(0f, 1f)] public float SteerUntil = 0.4f;
+        [Tooltip("Letting go before this calls the swing off.")]
+        [Range(0f, 1f)] public float FeintUntil = 0.7f;
+        [Tooltip("From here the arm goes back to guard by itself, harmless.")]
+        [Range(0f, 1f)] public float FollowThroughFrom = 0.8f;
+
+        [Header("Choosing and steering")]
+        [Tooltip("Degrees. With the cursor further than this to the right of where the body points, a press makes a backhand; otherwise a forehand.")]
+        public float SideAngle = 20f;
+        [Tooltip("Degrees to either side of where the body points that the mouse can carry a swing.")]
+        public float SteerArc = 50f;
+        [Tooltip("Seconds between the two presses of a double-click.")]
+        public float DoubleClickSeconds = 0.3f;
+        public float HeavyMultiplier = 1.5f;
+        [Tooltip("A thrust is slower than a cut; this makes up for it.")]
+        public float ThrustMultiplier = 2.2f;
+
+        [Header("Pauses (seconds; PerRecovery is multiplied by the weapon's RecoveryFactor)")]
+        public float CooldownSeconds = 0.3f;
+        public float CooldownPerRecovery = 0.3f;
+        [Tooltip("After a feint, times 1 (called off at once) to 3 (at FeintUntil).")]
+        public float FeintLockSeconds = 0.1f;
+        public float FeintLockPerRecovery = 0.1f;
+
+        [Header("Turning (degrees per second)")]
+        public float IdleTurnRate = 200f;
+        public float AttackTurnRate = 160f;
+        [Tooltip("Share of AttackTurnRate lost over a whole swing.")]
+        [Range(0f, 1f)] public float AttackTurnFade = 0.25f;
+
+        [Header("Poses of the swings")]
+        public Vector2 ForehandStart = new Vector2(1f, 0.45f);
+        public Vector2 ForehandEnd = new Vector2(-1f, -0.25f);
+        public Vector2 BackhandStart = new Vector2(-1f, 0.4f);
+        public Vector2 BackhandEnd = new Vector2(1f, -0.1f);
+        public Vector2 HeavyStart = new Vector2(0.2f, 1f);
+        public Vector2 HeavyEnd = new Vector2(0f, -0.8f);
+        public Vector3 ThrustBackHand = new Vector3(0.05f, -0.15f, 0.05f);
+        public Vector3 ThrustOutHand = new Vector3(-0.1f, 0f, 0.58f);
+        [Tooltip("Share of the live part in which the arm is asked to be fully out: less is a sharper thrust.")]
+        [Range(0.05f, 1f)] public float ThrustExtension = 0.3f;
+        public Vector3 ThrustBlade = new Vector3(-0.15f, 0.12f, 1f);
+
+        [Header("Automatic parry (Attack not held)")]
+        [Tooltip("Seconds after the end of one's own attack before one parries again.")]
+        public float ParryAfterOwnAttack = 0.4f;
+        [Tooltip("The opponent's progress between which its swing is answered.")]
+        [Range(0f, 1f)] public float ParryFrom = 0.3f;
+        [Range(0f, 1f)] public float ParryUntil = 0.9f;
+        [Tooltip("Metres between the two bodies within which a swing is answered.")]
+        public float ParryRange = 2.2f;
+        [Tooltip("Degrees. An opponent whose swing is aimed further away from the parrying body than this is attacking somebody else.")]
+        public float ParryAimedAtMe = 60f;
+        [Tooltip("Seconds the parry is held after the danger is over.")]
+        public float ParryHoldSeconds = 0.2f;
+        [Tooltip("Seconds the arm takes into the parry.")]
+        public float ParryBlendSeconds = 0.12f;
+        [Tooltip("Against a blow from the left (an opponent's forehand), from the right, and from above.")]
+        public Vector3 ParryLeftHand = new Vector3(-0.45f, -0.3f, 0.3f);
+        public Vector3 ParryLeftBlade = new Vector3(-0.28f, 0.92f, 0.35f);
+        public Vector3 ParryRightHand = new Vector3(0.08f, -0.25f, 0.4f);
+        public Vector3 ParryRightBlade = new Vector3(0.2f, 0.95f, 0.25f);
+        [Tooltip("Against a thrust. (In the tests a thrust gets past it every time: it is too quick and too thin.)")]
+        public Vector3 ParryThrustHand = new Vector3(0f, -0.3f, 0.42f);
+        public Vector3 ParryThrustBlade = new Vector3(-0.6f, 0.75f, 0.2f);
+        public Vector3 ParryHighHand = new Vector3(0.1f, 0.15f, 0.4f);
+        public Vector3 ParryHighBlade = new Vector3(-0.95f, 0.25f, 0.2f);
+
+        public SwingTuning Clone() => (SwingTuning)MemberwiseClone();
+    }
+}

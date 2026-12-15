@@ -995,7 +995,7 @@ namespace Phazeless.Tests
             }
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_IntentsStop_TheBodyStopsAndLetsGo_AndTheHostTrustsNoPacket()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());

@@ -1,4 +1,5 @@
 using Phazeless.CameraRig;
+using Phazeless.Combat;
 using Phazeless.Core;
 using UnityEngine;
 
@@ -16,6 +17,12 @@ namespace Phazeless.Character
     ///    mouse moves is how fast the cut is. The body only drifts towards the cursor at
     ///    AttackTurnRate, so the hips follow a cut without the mouse doing two jobs at once.
     ///  - RMB held: block (wins over LMB); the body faces the cursor.
+    ///
+    /// That is the FreeAim combat mode. In the Committed one (CombatSettings) LMB held is a swing
+    /// that runs by itself: cursor well to the right of where the body points, a backhand, else a
+    /// forehand; with Left Alt a thrust; double-click, a heavy swing. Letting go early calls it
+    /// off; with LMB up the character parries by itself, and RMB does nothing. Everything both
+    /// modes need is captured whichever is on: who applies the intent (the host) decides.
     ///
     /// This component is the "capture" half: it reads input and uses the local camera to build a
     /// <see cref="CharacterIntent"/> (<see cref="Intent"/>). With <see cref="ApplyLocally"/> on
@@ -50,6 +57,7 @@ namespace Phazeless.Character
         ActiveRagdoll _ragdoll;
         CharacterIntentDriver _driver;
         Camera _cam;
+        DoubleClick _doubleClick;
         CharacterIntentAccumulator _pending; // frames since the last ConsumeIntent
 
         void Awake()
@@ -105,6 +113,8 @@ namespace Phazeless.Character
                 Run = input.Run,
                 Attack = input.AttackHeld,
                 Block = input.BlockHeld,
+                Thrust = input.ThrustHeld,
+                Heavy = _doubleClick.Step(input.AttackHeld, Time.unscaledTimeAsDouble, CombatSettings.Active.Swings.DoubleClickSeconds),
                 ToggleLimp = input.ToggleLimpPressed,
                 Shove = input.ShoveDebugPressed,
             };

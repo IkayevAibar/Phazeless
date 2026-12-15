@@ -22,5 +22,16 @@ namespace Phazeless.Combat
         /// so the swing does not depend on the caller's frame rate.
         /// </summary>
         public Vector2 AimDelta;
+
+        // The Committed combat mode (which uses neither Block nor AimDelta):
+
+        /// <summary>Held with <see cref="Attack"/>: thrust instead of cutting.</summary>
+        public bool Thrust;
+        /// <summary>Held with <see cref="Attack"/>: this press was the second of a double-click, a heavy swing.</summary>
+        public bool Heavy;
+        /// <summary>True when <see cref="AimPoint"/> is valid.</summary>
+        public bool HasAim;
+        /// <summary>World point (the cursor) that chooses the side of a swing and steers it.</summary>
+        public Vector3 AimPoint;
     }
 }

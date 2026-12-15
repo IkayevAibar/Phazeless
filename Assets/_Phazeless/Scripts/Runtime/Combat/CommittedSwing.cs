@@ -1,0 +1,205 @@
+using UnityEngine;
+
+namespace Phazeless.Combat
+{
+    public enum SwingKind
+    {
+        None,
+        /// <summary>From the wielder's right across to the left.</summary>
+        Forehand,
+        /// <summary>From the left across to the right.</summary>
+        Backhand,
+        Thrust,
+        /// <summary>Overhead, slower, hits harder.</summary>
+        Heavy,
+    }
+
+    public enum SwingEvent
+    {
+        None,
+        Began,
+        /// <summary>Let go early: the swing is called off.</summary>
+        Feinted,
+        /// <summary>Broken off by a blow (too little poise) or by <see cref="CommittedSwing.Break"/>.</summary>
+        Broken,
+        Finished,
+    }
+
+    /// <summary>What the wielder asks for and how it is doing, for one step of <see cref="CommittedSwing"/>.</summary>
+    public struct SwingRequest
+    {
+        /// <summary>Held state, not presses: Attack, and with it the thrust modifier and the double-click.</summary>
+        public bool Attack, Thrust, Heavy;
+        /// <summary>Degrees from where the body points to the cursor, + to the right.</summary>
+        public float CursorAngle;
+        /// <summary>Standing, armed, not thrown back: a swing may begin.</summary>
+        public bool CanBegin;
+        /// <summary>0..1.</summary>
+        public float Poise;
+        /// <summary>Poise below which no attack begins and a swing breaks off.</summary>
+        public float AttackPoise;
+    }
+
+    /// <summary>
+    /// The rules of a committed swing, without any body: which swing begins when, how far it is
+    /// (<see cref="Progress"/> 0..1), when its blade is live, when it can still be steered or
+    /// called off, and what it costs in time. SwordArmController steps it once per physics step
+    /// and turns the progress into a pose.
+    /// </summary>
+    public sealed class CommittedSwing
+    {
+        readonly SwingTuning _rules;
+        readonly WeaponStats _weapon;
+        bool _heavyHeld;        // in the last step
+        bool _heavyDue;         // a double-click that has not become a swing yet
+        bool _lockedByFeint;
+
+        public CommittedSwing(SwingTuning rules, WeaponStats weapon)
+        {
+            _rules = rules;
+            _weapon = weapon;
+        }
+
+        /// <summary>The swing under way; None between swings.</summary>
+        public SwingKind Kind { get; private set; }
+        public bool IsSwinging => Kind != SwingKind.None;
+        public float Progress { get; private set; }
+        /// <summary>Swings begun so far.</summary>
+        public int Count { get; private set; }
+        /// <summary>Seconds until the next attack may begin.</summary>
+        public float LockLeft { get; private set; }
+        /// <summary>Seconds since the last swing ended, however it ended.</summary>
+        public float SinceAttack { get; private set; } = float.PositiveInfinity;
+
+        public bool SteeringLocked => IsSwinging && Progress >= _rules.SteerUntil;
+        public bool IsLive => IsSwinging && Progress >= ActiveFrom(Kind) && Progress < _rules.FollowThroughFrom;
+        public float DamageMultiplier => Kind == SwingKind.Heavy ? _rules.HeavyMultiplier : Kind == SwingKind.Thrust ? _rules.ThrustMultiplier : 1f;
+
+        public float ActiveFrom(SwingKind kind) =>
+            kind == SwingKind.Thrust ? _rules.ThrustActiveFrom : kind == SwingKind.Heavy ? _rules.HeavyActiveFrom : _rules.ActiveFrom;
+
+        /// <summary>Seconds from the end of an attack to the next.</summary>
+        public float Cooldown => _rules.CooldownSeconds + _rules.CooldownPerRecovery * _weapon.RecoveryFactor;
+
+        /// <summary>Seconds without an attack after calling one off at this progress: one to three times the least.</summary>
+        public float FeintLock(float progress)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, progress / Mathf.Max(_rules.FeintUntil, 1e-3f));
+            return (1f + 2f * t) * (_rules.FeintLockSeconds + _rules.FeintLockPerRecovery * _weapon.RecoveryFactor);
+        }
+
+        /// <summary>Which swing a press makes.</summary>
+        public SwingKind Choose(bool thrust, bool heavy, float cursorAngle) =>
+            heavy ? SwingKind.Heavy
+            : thrust ? SwingKind.Thrust
+            : cursorAngle > _rules.SideAngle ? SwingKind.Backhand
+            : SwingKind.Forehand;
+
+        /// <summary>Progress per second at this progress, for a steady body.</summary>
+        public float RateAt(SwingKind kind, float progress)
+        {
+            float shape;
+            if (kind == SwingKind.Thrust)
+            {
+                shape = progress < 0.4f ? 1.2f * progress + 0.5f : 1.2f;
+            }
+            else
+            {
+                float d = Mathf.Abs(progress - 0.5f);
+                shape = 1f - _weapon.EndSlowdown * 0.833f * (d + d * d);
+            }
+            float seconds = kind == SwingKind.Thrust ? _rules.ThrustSeconds : kind == SwingKind.Heavy ? _rules.HeavySeconds : _rules.CutSeconds;
+            return _weapon.SwingRate * Mathf.Max(0.05f, shape) / Mathf.Max(0.05f, seconds);
+        }
+
+        /// <param name="request">See <see cref="SwingRequest"/>.</param>
+        /// <param name="speed">How fast this wielder swings (1 = as the rules say).</param>
+        /// <param name="dt">Seconds.</param>
+        public SwingEvent Step(in SwingRequest request, float speed, float dt)
+        {
+            if (request.Heavy && !_heavyHeld) _heavyDue = true;
+            else if (!request.Heavy || !request.Attack) _heavyDue = false;
+            _heavyHeld = request.Heavy;
+            LockLeft = Mathf.Max(0f, LockLeft - dt);
+
+            if (IsSwinging)
+            {
+                if (request.Poise < request.AttackPoise)
+                {
+                    Break();
+                    return SwingEvent.Broken;
+                }
+                // The second click of a double-click turns the swing the first one began into a heavy one.
+                if (_heavyDue && Kind != SwingKind.Heavy && Progress < _rules.FeintUntil && request.CanBegin) return Begin(SwingKind.Heavy);
+                if (!request.Attack && Progress < _rules.FeintUntil)
+                {
+                    End(FeintLock(Progress));
+                    _lockedByFeint = true;
+                    return SwingEvent.Feinted;
+                }
+                // A shaken body swings slower.
+                float steadiness = request.Poise < 1f ? request.Poise * request.Poise : 1f;
+                Progress += RateAt(Kind, Progress) * Mathf.Max(0.01f, speed) * steadiness * dt;
+                if (Progress < 1f) return SwingEvent.None;
+                End(Cooldown);
+                return SwingEvent.Finished;
+            }
+
+            SinceAttack += dt;
+            if (!request.Attack || !request.CanBegin || request.Poise < request.AttackPoise) return SwingEvent.None;
+            // The lock of the first click's feint does not hold up the second click of a double-click.
+            if (LockLeft > 0f && !(_heavyDue && _lockedByFeint)) return SwingEvent.None;
+            return Begin(Choose(request.Thrust, _heavyDue, request.CursorAngle));
+        }
+
+        /// <summary>The swing is stopped from outside (it met a weapon, the body went down).</summary>
+        public void Break()
+        {
+            if (IsSwinging) End(Cooldown);
+        }
+
+        SwingEvent Begin(SwingKind kind)
+        {
+            Kind = kind;
+            Progress = 0f;
+            LockLeft = 0f;
+            _lockedByFeint = false;
+            _heavyDue = false; // one heavy swing per double-click, however long the button stays down
+            Count++;
+            return SwingEvent.Began;
+        }
+
+        void End(float lockSeconds)
+        {
+            Kind = SwingKind.None;
+            Progress = 0f;
+            SinceAttack = 0f;
+            LockLeft = lockSeconds;
+            _lockedByFeint = false;
+        }
+    }
+
+    /// <summary>Tells the second click of a double-click, on the side where the clicks are made.</summary>
+    public struct DoubleClick
+    {
+        bool _held, _second, _armed;
+        double _pressedAt;
+
+        /// <summary>Call every frame. True from the second press until it is let go.</summary>
+        public bool Step(bool held, double now, float window)
+        {
+            if (held && !_held)
+            {
+                _second = _armed && now - _pressedAt <= window;
+                _armed = !_second; // a third click begins anew
+                _pressedAt = now;
+            }
+            else if (!held)
+            {
+                _second = false;
+            }
+            _held = held;
+            return _second;
+        }
+    }
+}

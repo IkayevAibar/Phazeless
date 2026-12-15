@@ -27,6 +27,8 @@
 # skeleton the Sandbox scene asks for, which must be back when the host has closed the session.
 # A fourth round has no network at all: one player process, offline, whose player (driven by
 # -phazelessBot) walks into range of the scene's skeleton, is killed by it and gets up again.
+# (In the Committed combat mode, the default, an idle player parries by itself until its guard is
+# worn down: the skeleton needs most of a minute for it, hence the long waits of these two rounds.)
 # Those four rounds are the sandbox's: every process there gets -phazelessSandbox (the built game
 # starts in the Dungeon scene).
 # A fifth round is the dungeon's (no -phazelessSandbox): a host and client E, both played by
@@ -328,7 +330,7 @@ fi
 echo
 echo "== third round: the host has a skeleton, on UDP port $((PORT + 2))"
 HOST3="$OUT/host3.log"; D="$OUT/clientD.log"
-launch host3 -phazelessHost "$((PORT + 2))" -phazelessSkeletons 1 -phazelessTrace -phazelessQuitAfter 75
+launch host3 -phazelessHost "$((PORT + 2))" -phazelessSkeletons 1 -phazelessTrace -phazelessQuitAfter 130
 HOST3_PID=$LAST_PID
 if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third host to listen"; then
   check "host: was told to have one skeleton" has "$HOST3" "\[PhazelessNet\] skeletons count=1"
@@ -345,7 +347,7 @@ if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third
   # cannot both keep 1.5 m from the dummy and end 1 m inside the skeleton's 6 m (every 0.01 of
   # drift east is 4 cm nearer the dummy and 9 cm further inside): with 0.07 it passes the dummy
   # at 1.3 m and stops 1.0 m inside the range. (0 gives 1.6 m and 0.4 m, 0.1 gives 1.16 m and 1.3 m.)
-  launch clientD -phazelessJoin "127.0.0.1:$((PORT + 2))" -phazelessBot 0.07,1,4 -phazelessTrace -phazelessQuitAfter 100
+  launch clientD -phazelessJoin "127.0.0.1:$((PORT + 2))" -phazelessBot 0.07,1,4 -phazelessTrace -phazelessQuitAfter 155
   D_PID=$LAST_PID
   if wait_for "$D" "\[PhazelessNet\] sees Player .* mine=1" 60 "client D to be in the session"; then
     D_NET=$(facts "$D" "sees Player .* mine=1" | head -1 | value x net)
@@ -365,7 +367,7 @@ if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third
     # An idle player has 100 health. From the side the skeleton's cut lands on the chest, for
     # about 40, and knocks the player down; it waits until the player is up before the next.
     D_DIED=""
-    if wait_for "$HOST3" "\[PhazelessNet\] died net=$D_NET" 45 "the skeleton to kill client D's idle player"; then
+    if wait_for "$HOST3" "\[PhazelessNet\] died net=$D_NET" 90 "the skeleton to kill client D's idle player"; then
       D_DIED=1   # (how many blows it took is counted below, when the logs are complete)
       wait_for "$D" "\[PhazelessNet\] died net=$D_NET" 5 "client D to see its player die" && pass "client D: saw its player die"
       if wait_for "$HOST3" "\[PhazelessNet\] revived net=$D_NET" 12 "client D's player to get up again on the host"; then
@@ -377,7 +379,7 @@ if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third
     check "client D: shows the skeleton as a character like the others" has "$D" "char net=$SKEL_NET kind=Skeleton .* poses=[0-9]+"
   fi
   echo "== waiting for the third host to close and client D to go back offline and quit"
-  wait_exit "$HOST3_PID" 100 "the third host"
+  wait_exit "$HOST3_PID" 150 "the third host"
   wait_exit "$D_PID" 60 "client D"
   # Who hit whom, counted now that the host and the client have stopped writing (a blow that
   # lands while a check reads the log is in one of its two counts and not in the other). And
@@ -433,7 +435,7 @@ fi
 echo
 echo "== fourth round: offline, the player walks into the skeleton's range"
 OFF="$OUT/offline.log"
-launch offline -phazelessBot 0.45,0.9,2.2 -phazelessTrace -phazelessQuitAfter 45
+launch offline -phazelessBot 0.45,0.9,2.2 -phazelessTrace -phazelessQuitAfter 115
 OFF_PID=$LAST_PID
 if wait_for "$OFF" "\[PhazelessNet\] offline bot who=Player" 90 "the offline player to be taken over by the script"; then
   wait_for "$OFF" "\[PhazelessNet\] offlineSkeleton who=Skeleton pos=(3\.9|4\.0)[0-9]*,[-0-9.]+,(7\.9|8\.0)[0-9]* " 10 "the offline scene to report its skeleton, standing at (4, 8)" \
@@ -443,12 +445,12 @@ if wait_for "$OFF" "\[PhazelessNet\] offline bot who=Player" 90 "the offline pla
     pass "offline: the skeleton's sword hit the player on $(echo "$blow" | value x part) for $(echo "$blow" | value x dmg)"
   fi
   OFF_DIED=""
-  if wait_for "$OFF" "\[PhazelessNet\] offline died who=Player" 40 "the skeleton to kill the idle offline player"; then
+  if wait_for "$OFF" "\[PhazelessNet\] offline died who=Player" 90 "the skeleton to kill the idle offline player"; then
     OFF_DIED=1
     wait_for "$OFF" "\[PhazelessNet\] offline revived who=Player" 12 "the offline player to get up again" && pass "offline: the player got up again"
   fi
 fi
-wait_exit "$OFF_PID" 80 "the offline player process"
+wait_exit "$OFF_PID" 150 "the offline player process"
 # Counted now that the process has stopped writing: the sword's line for a blow comes after the
 # blow's "damaged" line (and after "died", for the one that kills), and the skeleton goes on
 # fighting the player that got up.

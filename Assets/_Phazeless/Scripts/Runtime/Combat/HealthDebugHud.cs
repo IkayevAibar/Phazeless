@@ -146,7 +146,7 @@ namespace Phazeless.Combat
                 GUI.color = new Color(0f, 0f, 0f, 0.7f);
                 GUI.DrawTexture(new Rect(bg.x - 1f, bg.y - 1f, bg.width + 2f, bg.height + 2f), tex);
 
-                float frac = h.MaxHealth > 0f ? Mathf.Clamp01(h.Current / h.MaxHealth) : 0f;
+                float frac = h.MaxHealth > 0f ? Mathf.Clamp01(h.Wounds / h.MaxHealth) : 0f;
                 if (h.IsDead)
                 {
                     GUI.color = new Color(0.35f, 0.35f, 0.35f, 0.9f);
@@ -156,6 +156,15 @@ namespace Phazeless.Combat
                 {
                     GUI.color = Color.Lerp(Color.red, Color.green, frac);
                     GUI.DrawTexture(new Rect(bg.x, bg.y, bg.width * frac, bg.height), tex);
+                }
+                if (h.HasTwoPools && !h.IsDead)
+                {
+                    // Under the health bar, thinner: what blunt blows have left of it.
+                    var under = new Rect(bg.x, bg.yMax + 1f, bg.width, Mathf.Max(2f, BarSize.y * 0.5f));
+                    GUI.color = new Color(0f, 0f, 0f, 0.7f);
+                    GUI.DrawTexture(new Rect(under.x - 1f, under.y, under.width + 2f, under.height + 1f), tex);
+                    GUI.color = new Color(0.55f, 0.7f, 1f);
+                    GUI.DrawTexture(new Rect(under.x, under.y, under.width * (h.MaxHealth > 0f ? Mathf.Clamp01(h.Daze / h.MaxHealth) : 0f), under.height), tex);
                 }
             }
 

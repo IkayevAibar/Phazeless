@@ -50,20 +50,24 @@ namespace Phazeless.Net
     /// <summary>Health as the host has it, for the clients' copies.</summary>
     public struct NetHealthState : INetworkSerializable, IEquatable<NetHealthState>
     {
+        /// <summary>Health.Wounds.</summary>
         public float Current;
         public float Max;
         public bool Dead;
+        /// <summary>Health.Daze; below 0 if the host's character has one pool only (the FreeAim combat mode).</summary>
+        public float Daze;
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
             serializer.SerializeValue(ref Current);
             serializer.SerializeValue(ref Max);
             serializer.SerializeValue(ref Dead);
+            serializer.SerializeValue(ref Daze);
         }
 
-        public bool Equals(NetHealthState other) => Current == other.Current && Max == other.Max && Dead == other.Dead;
+        public bool Equals(NetHealthState other) => Current == other.Current && Max == other.Max && Dead == other.Dead && Daze == other.Daze;
         public override bool Equals(object obj) => obj is NetHealthState other && Equals(other);
-        public override int GetHashCode() => Current.GetHashCode() ^ (Max.GetHashCode() << 1) ^ (Dead ? 1 : 0);
+        public override int GetHashCode() => Current.GetHashCode() ^ (Max.GetHashCode() << 1) ^ (Daze.GetHashCode() << 2) ^ (Dead ? 1 : 0);
     }
 
     /// <summary>
@@ -421,7 +425,10 @@ namespace Phazeless.Net
         void PushHealth()
         {
             if (Health == null) return;
-            var state = new NetHealthState { Current = Health.Current, Max = Health.MaxHealth, Dead = Health.IsDead };
+            var state = new NetHealthState
+            {
+                Current = Health.Wounds, Max = Health.MaxHealth, Dead = Health.IsDead, Daze = Health.HasTwoPools ? Health.Daze : -1f,
+            };
             if (!state.Equals(_health.Value)) _health.Value = state;
         }
 
@@ -451,7 +458,7 @@ namespace Phazeless.Net
             if (Health == null || IsServer) return;
             // Before the host's first value arrives the variable is all zero: show a full bar instead.
             if (current.Max <= 0f) Health.SetReplicaState(Health.MaxHealth, Health.MaxHealth, false);
-            else Health.SetReplicaState(current.Current, current.Max, current.Dead);
+            else Health.SetReplicaState(current.Current, current.Max, current.Dead, current.Daze);
         }
 
         // ------------------------------------------------------------------ pose: host -> clients
@@ -603,6 +610,8 @@ namespace Phazeless.Net
             if (intent.Attack) flags |= NetProtocol.IntentAttack;
             if (intent.Block) flags |= NetProtocol.IntentBlock;
             if (intent.SwingIsWorld) flags |= NetProtocol.IntentSwingIsWorld;
+            if (intent.Thrust) flags |= NetProtocol.IntentThrust;
+            if (intent.Heavy) flags |= NetProtocol.IntentHeavy;
             var move = Vector2.ClampMagnitude(intent.Move, 1f);
 
             using (var writer = new FastBufferWriter(IntentBytes, Unity.Collections.Allocator.Temp))
@@ -687,6 +696,8 @@ namespace Phazeless.Net
                 Attack = (flags & NetProtocol.IntentAttack) != 0,
                 Block = (flags & NetProtocol.IntentBlock) != 0,
                 SwingIsWorld = (flags & NetProtocol.IntentSwingIsWorld) != 0,
+                Thrust = (flags & NetProtocol.IntentThrust) != 0,
+                Heavy = (flags & NetProtocol.IntentHeavy) != 0,
             };
         }
 

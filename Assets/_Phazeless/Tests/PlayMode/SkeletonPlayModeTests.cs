@@ -608,7 +608,7 @@ namespace Phazeless.Tests
             AssertNoErrors("two skeletons");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator ASkeletonsCut_GoesThroughTheSkeletonNextToItsTarget_WithoutHurtingIt_AndHurtsTheSameBodyOnceItIsAPlayers()
         {
             // The second skeleton stands shoulder to shoulder with the target, on the side the
@@ -665,7 +665,7 @@ namespace Phazeless.Tests
 
         // ------------------------------------------------------------------ down, and up again
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_KnockedDownInTheMiddleOfACut_DoesNoDamageWhileDown_AndFightsOnWhenItIsUp()
         {
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
@@ -727,7 +727,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton knocked down");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_WhoseBlowKnocksItsTargetDown_LeavesItTimeOnItsFeet_BeforeItsNextBlow()
         {
             // Side-on to the skeleton, as a player stands who looks elsewhere (it keeps looking
@@ -980,7 +980,7 @@ namespace Phazeless.Tests
         // With a wall in it the tests ask for what is true: no shove, it goes on attacking and
         // moving, and it lands real blows, far fewer than the worst that was measured.
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_FollowedByATargetThatWalksIntoIt_StillHitsIt()
         {
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
@@ -990,7 +990,7 @@ namespace Phazeless.Tests
                 new Hugged { MinBlows = 8, MinDamage = 150f, MinAttacks = 10, MinWalked = 25f, FirstBlowWithin = 8f, LongestGap = 8f });
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_PinnedAgainstAWall_ByATargetThatWalksIntoIt_StillHitsIt()
         {
             // The wall's face is 0.6 m behind the skeleton: it cannot give ground. It gets out
@@ -1002,7 +1002,7 @@ namespace Phazeless.Tests
                 new Hugged { MinBlows = 4, MinDamage = 90f, MinAttacks = 10, MinWalked = 25f }, at => at.z < -0.25f);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_PressedAgainstAWall_ByATargetThatWalksIntoIt_WithoutAShove_KeepsTrying_AndHitsItNowAndThen()
         {
             // A known limit of breaking away alone. Against the wall from the start (its face
@@ -1018,7 +1018,7 @@ namespace Phazeless.Tests
                 new Hugged { MinBlows = 2, MinDamage = 50f, MinAttacks = 10, MinWalked = 25f }, at => at.z < -0.2f);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_PressedAgainstAWall_ByATargetThatWalksIntoIt_ShovesItOff_AndHitsIt()
         {
             // The same place, and a skeleton that has been given the shove (it has none by default).
@@ -1047,7 +1047,7 @@ namespace Phazeless.Tests
                 new Hugged { ShoveSpeed = 4.5f, HardShoveSpeed = 7f, Shoves = 1, Running = true, MinBlows = 0, MinDamage = -1f, MinAttacks = 6, MinWalked = 50f }, at => at.z < -0.2f);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_WithAShove_ShovesOffARunnerThatPressesItAgainstAWall_AndThrowsItDownWhenItIsBackAtOnce_WithoutHurtingIt()
         {
             // The shove by itself: a skeleton that has been given one and never attacks
@@ -1151,7 +1151,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton, a shove due in the middle of an attack");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_PinnedInACorner_ByATargetThatWalksIntoIt_StillHitsIt()
         {
             // In a corner, 0.4 m from the wall behind it and from the one on its sword side, and
@@ -1273,7 +1273,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton back to a target that has just got up");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_CrowdedOnARaisedPlatform_DoesNotRunOffItsEdge()
         {
             // A platform as high as the open sides of the sandbox's ramp, the skeleton 0.6 m
@@ -1449,7 +1449,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton and a nearer enemy");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator ATargetThatStepsBackWhenTheSwordGoesUp_IsNotHit_TheCutGoesThroughTheAir()
         {
             // What an attentive player does: the moment the skeleton raises its sword (and a
@@ -1501,7 +1501,7 @@ namespace Phazeless.Tests
             AssertNoErrors("stepping back from the wind-up");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator ATargetInTheSamePlace_ThatDoesNotStepBack_IsHit()
         {
             // The control of the test above: the same two bodies in the same places, and a

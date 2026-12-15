@@ -7,7 +7,8 @@ namespace Phazeless.Net
     /// A fixed little routine instead of a keyboard and mouse. Either: wait, walk in a world
     /// direction for a while (optionally sweeping the sword from side to side), then stand
     /// still. Or (<see cref="Hunt"/>): wait, walk up to a point, stand in front of it and cut
-    /// at it until told otherwise. For running a player without a UI (-phazelessBot) and for tests.
+    /// at it until told otherwise. (In the Committed combat mode Attack held is one swing after
+    /// another; the sweeps of the aim do nothing there.) For running a player without a UI (-phazelessBot) and for tests.
     /// </summary>
     public struct BotScript
     {
@@ -20,6 +21,8 @@ namespace Phazeless.Net
         /// <summary>Hold Attack and sweep the aim from side to side while walking.</summary>
         public bool Swing;
         public bool Run;
+        /// <summary>Whenever it attacks: with the thrust modifier / as the second press of a double-click (Committed combat mode).</summary>
+        public bool Thrust, Heavy;
 
         /// <summary>
         /// Instead of the walk: go to within <see cref="Reach"/> of <see cref="Target"/>, facing
@@ -62,8 +65,14 @@ namespace Phazeless.Net
         /// </summary>
         public CharacterIntent Evaluate(float elapsed, float deltaTime, Vector3 position, ref State state)
         {
-            if (Hunt) return EvaluateHunt(elapsed, deltaTime, position, ref state);
+            var made = Hunt ? EvaluateHunt(elapsed, deltaTime, position, ref state) : EvaluateWalk(elapsed, deltaTime, position);
+            made.Thrust = made.Attack && Thrust;
+            made.Heavy = made.Attack && Heavy;
+            return made;
+        }
 
+        CharacterIntent EvaluateWalk(float elapsed, float deltaTime, Vector3 position)
+        {
             var intent = new CharacterIntent();
             float t = elapsed - StartDelay;
             if (t < 0f || t >= WalkSeconds || Direction.sqrMagnitude < 1e-6f) return intent;
