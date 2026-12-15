@@ -699,9 +699,17 @@ namespace Phazeless.Combat
             }
             if (p < active)
             {
-                float t = Mathf.SmoothStep(0f, 1f, p / Mathf.Max(active, 1e-3f));
+                float part = p / Mathf.Max(active, 1e-3f);
+                float t = Mathf.SmoothStep(0f, 1f, part);
                 hand = Vector3.Lerp(_fromHand, hand, t);
                 blade = Vector3.Slerp(_fromBlade, blade, t).normalized;
+                if (Swing.Kind == SwingKind.Forehand || Swing.Kind == SwingKind.Backhand)
+                {
+                    // In guard the blade often rests on the opponent. Straight to the side it would be
+                    // dragged across it and stay caught; drawn back it comes free first. When the blade
+                    // comes live the hand is asked to be where the cut begins, as it always was.
+                    hand += Vector3.back * (r.DrawBack * Mathf.Sin(Mathf.PI * Mathf.Pow(part, r.DrawBackEarly)));
+                }
             }
             else if (p > r.FollowThroughFrom)
             {

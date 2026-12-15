@@ -368,6 +368,73 @@ namespace Phazeless.Tests
             }
         }
 
+        /// <summary>
+        /// Thrusts at a defender that moves and is turned as asked: how many its sword stopped and
+        /// how many hit it. The rest missed.
+        /// </summary>
+        IEnumerator Thrusts(bool parry, Vector2 move, float turnedAway, System.Action<int, int, int> result)
+        {
+            int swings = 0, stopped = 0, through = 0;
+            foreach (float speed in new[] { 1f, 0.75f })
+                foreach (float distance in new[] { 1.45f, 1.65f })
+                    foreach (float aside in new[] { -0.15f, 0f, 0.15f })
+                    {
+                        var a = MakeCharacter("Attacker", new Vector3(aside, 0f, 0f), 0f, Faction.Undead);
+                        var d = MakeCharacter("Defender", new Vector3(0f, 0f, distance), 180f + turnedAway, Faction.Players);
+                        d.Health.MaxHealth = 10000f;
+                        d.Arm.AutoParry = parry;
+                        a.Arm.SwingSpeed = speed;
+                        var looks = Quaternion.Euler(0f, 180f + turnedAway, 0f) * Vector3.forward * 3f;
+                        d.Feed.Source = _ => new CharacterIntent
+                        {
+                            HasAim = true, AimPoint = turnedAway == 0f ? a.Position : d.Position + looks,
+                            Move = a.Arm.Swing.Count > 0 ? move : Vector2.zero,
+                        };
+                        yield return Run(0.7f);
+                        int hits = 0, rebounds = 0;
+                        a.Arm.Sword.Hit += (h, t, final) => hits++;
+                        a.Arm.Sword.Rebounded += (o, v, s) => rebounds++;
+                        a.Feed.Source = OneSwing(a, () => d.Position, SwingKind.Thrust);
+                        yield return RunUntil(() => a.Arm.Swing.Count > 0 && !a.Arm.IsSwinging, 3f);
+                        swings++;
+                        if (hits > 0) through++;
+                        else if (rebounds > 0) stopped++;
+                        Object.Destroy(a.Go);
+                        Object.Destroy(d.Go);
+                        yield return null;
+                    }
+            result(swings, stopped, through);
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(600000)]
+        public IEnumerator Committed_Parry_StopsMostThrusts_StandingAndSteppingAside_WithTheParryOffTheyLand()
+        {
+            foreach (var move in new[] { Vector2.zero, Vector2.right * 0.4f, Vector2.left * 0.4f })
+            {
+                int n = 0, stopped = 0, through = 0, openStopped = 0, openThrough = 0;
+                yield return Thrusts(true, move, 0f, (a, b, c) => (n, stopped, through) = (a, b, c));
+                yield return Thrusts(false, move, 0f, (a, b, c) => (openStopped, openThrough) = (b, c));
+                string what = $"{n} thrusts, the defender moving {N(move.x, "F1")}: {stopped} stopped, {through} got through; with the parry off {openStopped} and {openThrough}";
+                Debug.Log("[TEST] committed parry: " + what);
+                Assert.That(stopped, Is.GreaterThanOrEqualTo(n * 2 / 3), what);
+                Assert.That(openStopped, Is.LessThanOrEqualTo(n / 4), "the sword was in the way without a parry: the test shows nothing: " + what);
+                if (move == Vector2.zero) Assert.That(openThrough, Is.GreaterThanOrEqualTo(n * 2 / 3), "thrusts do not land even with no parry: the test shows nothing: " + what);
+            }
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(600000)]
+        public IEnumerator Committed_Parry_OfAThrust_IsNoGuarantee_FromTheSideItGetsThrough()
+        {
+            foreach (float turned in new[] { -80f, 80f })
+            {
+                int n = 0, stopped = 0, through = 0;
+                yield return Thrusts(true, Vector2.zero, turned, (a, b, c) => (n, stopped, through) = (a, b, c));
+                string what = $"{n} thrusts at a defender turned {N(turned, "F0")} degrees away: {stopped} stopped, {through} got through";
+                Debug.Log("[TEST] committed parry: " + what);
+                Assert.That(through, Is.GreaterThanOrEqualTo(n / 2), what);
+            }
+        }
+
         [UnityTest, InCombatMode(CombatMode.Committed)]
         public IEnumerator Measure_Committed_HowOftenTheParryStopsASwing()
         {
@@ -399,7 +466,7 @@ namespace Phazeless.Tests
                             yield return null;
                         }
                 lines.Add($"{kind}: of {swings} swings {stopped} stopped, {through} got through, {swings - stopped - through} missed");
-                if (kind != SwingKind.Thrust) Assert.That(through, Is.LessThanOrEqualTo(swings / 5), lines[lines.Count - 1]);
+                Assert.That(through, Is.LessThanOrEqualTo(kind == SwingKind.Thrust ? swings / 3 : swings / 5), lines[lines.Count - 1]);
             }
             Debug.Log("[TEST] committed parry: " + string.Join("; ", lines));
         }
