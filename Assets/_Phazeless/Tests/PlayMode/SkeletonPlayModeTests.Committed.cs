@@ -181,7 +181,7 @@ namespace Phazeless.Tests
             Assert.IsTrue(a.Arm.GuardBroken);
             yield return Run(0.2f);
             Assert.That(a.Ragdoll.Part(BodyPartId.UpperArmR).BaseSpring, Is.LessThan(0.5f * a.Arm.ShoulderSpring), "a broken guard is a weak arm");
-            yield return RunUntil(() => !a.Arm.GuardBroken, 5f);
+            yield return RunUntil(() => !a.Arm.GuardBroken, 10f);
             Assert.That(a.Arm.GuardStability, Is.EqualTo(rules.RestoredAt).Within(0.02f));
 
             float weak = a.Arm.Sword.ReboundSecondsFor(3f), strong = a.Arm.Sword.ReboundSecondsFor(12f);

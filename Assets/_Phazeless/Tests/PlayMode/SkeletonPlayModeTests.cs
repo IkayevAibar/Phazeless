@@ -665,7 +665,7 @@ namespace Phazeless.Tests
 
         // ------------------------------------------------------------------ down, and up again
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_KnockedDownInTheMiddleOfACut_DoesNoDamageWhileDown_AndFightsOnWhenItIsUp()
         {
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
@@ -1018,7 +1018,7 @@ namespace Phazeless.Tests
                 new Hugged { MinBlows = 2, MinDamage = 50f, MinAttacks = 10, MinWalked = 25f }, at => at.z < -0.2f);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_PressedAgainstAWall_ByATargetThatWalksIntoIt_ShovesItOff_AndHitsIt()
         {
             // The same place, and a skeleton that has been given the shove (it has none by default).
@@ -1151,7 +1151,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton, a shove due in the middle of an attack");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_PinnedInACorner_ByATargetThatWalksIntoIt_StillHitsIt()
         {
             // In a corner, 0.4 m from the wall behind it and from the one on its sword side, and
@@ -1449,7 +1449,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton and a nearer enemy");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator ATargetThatStepsBackWhenTheSwordGoesUp_IsNotHit_TheCutGoesThroughTheAir()
         {
             // What an attentive player does: the moment the skeleton raises its sword (and a
@@ -1501,7 +1501,7 @@ namespace Phazeless.Tests
             AssertNoErrors("stepping back from the wind-up");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator ATargetInTheSamePlace_ThatDoesNotStepBack_IsHit()
         {
             // The control of the test above: the same two bodies in the same places, and a

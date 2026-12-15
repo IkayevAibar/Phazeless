@@ -19,6 +19,7 @@ namespace Phazeless.Core
         public bool Run;              // Shift
         public bool AttackHeld;       // LMB: swing the sword with the mouse
         public bool BlockHeld;        // RMB: block
+        public bool ThrustHeld;       // Left Alt: attack with a thrust (Committed combat mode)
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
     }
@@ -104,6 +105,7 @@ namespace Phazeless.Core
                 f.Move = Vector2.zero;
                 f.Orbit = 0f;
                 f.Run = false;
+                f.ThrustHeld = false;
                 f.ToggleLimpPressed = false;
                 f.ShoveDebugPressed = false;
             }
@@ -127,6 +129,7 @@ namespace Phazeless.Core
                 f.Move = Vector2.ClampMagnitude(new Vector2(x, y), 1f);
                 f.Orbit = (kb.eKey.isPressed ? 1f : 0f) - (kb.qKey.isPressed ? 1f : 0f);
                 f.Run = kb.leftShiftKey.isPressed;
+                f.ThrustHeld = kb.leftAltKey.isPressed;
                 f.ToggleLimpPressed = kb.rKey.wasPressedThisFrame;
                 f.ShoveDebugPressed = kb.fKey.wasPressedThisFrame;
             }
@@ -144,6 +147,7 @@ namespace Phazeless.Core
             f.Move = Vector2.ClampMagnitude(new Vector2(x, y), 1f);
             f.Orbit = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.Q) ? 1f : 0f);
             f.Run = Input.GetKey(KeyCode.LeftShift);
+            f.ThrustHeld = Input.GetKey(KeyCode.LeftAlt);
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
             f.MouseScreen = Input.mousePosition;

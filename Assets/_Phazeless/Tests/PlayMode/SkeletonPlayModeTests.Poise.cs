@@ -352,7 +352,7 @@ namespace Phazeless.Tests
             Assert.That(r.LongestRebound, Is.LessThanOrEqualTo(0.5f + 1e-4f));
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_Off_ABlowOnABlockingBlade_CostsNothing_TheNextBlowOnTheBodyHurts()
         {
             // The control of the test above: as before the rebound existed.
@@ -363,7 +363,7 @@ namespace Phazeless.Tests
             Assert.That(r.BlowsSoonAfterAClash, Is.GreaterThanOrEqualTo(1), "without the rebound no blow landed right after a blow on the blade: the test above shows nothing: " + r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_NotFromAWall_ACrate_TheFloor_OrABody()
         {
             // The attacker cuts across a wall, then a loose crate, then a dummy's body, hard
@@ -413,7 +413,7 @@ namespace Phazeless.Tests
             AssertNoErrors("rebound from things");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_NotFromTwoSwordsResting_OneAgainstTheOther()
         {
             // Two characters face to face, close, both in Block: their blades lie against each
@@ -518,7 +518,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(0, r.BlowsOfThatAttack, r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_HitInItsWindUp_WithNeitherTheBrainNorTheGateMinding_StillCuts()
         {
             // The control of the test above: with neither, the staggered skeleton cuts all the same.
@@ -535,7 +535,7 @@ namespace Phazeless.Tests
         /// Runs both fights with both mechanisms on and with both off, over three skeleton seeds,
         /// and logs what happened. Asserts only that every fight came to an end.
         /// </summary>
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Measure_NonStopAttackerAndStandingPlayer_AgainstOneSkeleton_WithAndWithoutTheGateAndTheRebound()
         {
             var lines = new List<string>();

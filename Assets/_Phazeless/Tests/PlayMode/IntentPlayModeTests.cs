@@ -60,7 +60,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(Vector3.zero, r.DesiredVelocity, "No move -> stop");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Intent_AimPoint_TurnsFacing_WithDeadZone()
         {
             var go = MakeCharacter("Aimer", Vector3.zero, 0f, armed: false);
@@ -89,7 +89,7 @@ namespace Phazeless.Tests
             Assert.That(Vector3.Angle(r.FacingDirection, Vector3.left), Is.LessThan(0.01f), "Unarmed attack slowed the turn");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Intent_Attacking_LimitsTurnToAttackTurnRate_BlockWins()
         {
             var go = MakeCharacter("Attacker", Vector3.zero, 0f, armed: true);

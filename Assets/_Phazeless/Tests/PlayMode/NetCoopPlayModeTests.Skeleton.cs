@@ -245,7 +245,7 @@ namespace Phazeless.Tests
             Assert.IsEmpty(_errors, "errors were logged");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_LateJoiner_SeesTheSkeleton_WhereItIsNow_AndTheFightGoesOnForIt()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());

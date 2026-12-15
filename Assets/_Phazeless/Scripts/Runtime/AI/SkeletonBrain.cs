@@ -80,6 +80,13 @@ namespace Phazeless.AI
     /// the sword. (A player's attack begins low in front, a thrust: raised from there, the
     /// blade was found to catch on the target and whip free, live, before the cut.)
     ///
+    /// In the Committed combat mode (<see cref="CombatMode"/>) the movement, the rhythm and the
+    /// rules above are the same; the swing is one of the sword arm's own, begun and kept up
+    /// through the same intent as a player's: Attack held, the aim point to one side at the press
+    /// for a backhand, Thrust or Heavy now and then. WindUp and Cut then tell how far that swing
+    /// is, and between attacks the arm parries by itself, as a player's does, but only a share
+    /// of the swings (<see cref="ParryChance"/>).
+    ///
     /// Deterministic: no UnityEngine.Random. The little variety it has (the pause between
     /// attacks, which way to sidestep) comes from its own generator, seeded by <see cref="Seed"/>.
     /// </summary>
@@ -128,6 +135,16 @@ namespace Phazeless.AI
         public float GetUpGrace = 1.2f;
         [Tooltip("Body strength (0..1) below which it counts as staggered or getting up and does nothing.")]
         public float MinStrength = 0.8f;
+
+        [Header("Attack, in the Committed combat mode")]
+        [Tooltip("How fast it swings (a player: 1). Slower is easier to see coming.")]
+        public float SwingSpeed = 0.75f;
+        [Tooltip("Shares of its attacks; what is left over are forehands.")]
+        [Range(0f, 1f)] public float BackhandShare = 0.3f;
+        [Range(0f, 1f)] public float ThrustShare = 0.15f;
+        [Range(0f, 1f)] public float HeavyShare = 0.15f;
+        [Tooltip("The share of its opponents' swings it tries to parry.")]
+        [Range(0f, 1f)] public float ParryChance = 0.5f;
 
         [Header("Shove (off by default)")]
         [Tooltip("m/s. 0, the default: the skeleton does not shove, and the other values here do nothing. " +
@@ -240,6 +257,8 @@ namespace Phazeless.AI
         bool _seeded;
 
         float _phaseTime;       // seconds in WindUp / Cut
+        SwingKind _swing;       // Committed mode: the swing it has chosen for this attack
+        int _swingCount;        // ... and the arm's count of swings before it
         float _cooldown;        // seconds until the next attack may begin
         Vector2 _aim;           // where this attack's swing deltas have moved the aim to
         bool _holding;          // walked up and standing: stays put until the target leaves AttackRange
@@ -278,7 +297,16 @@ namespace Phazeless.AI
         {
             float dt = Time.deltaTime;
             if (_health == null) _health = GetComponent<Health>();
-            if (_arm == null) _arm = GetComponent<SwordArmController>(); // may be added later
+            if (_arm == null)
+            {
+                _arm = GetComponent<SwordArmController>(); // may be added later
+                if (_arm != null) _arm.SeedParry(Seed);
+            }
+            if (CommittedArm)
+            {
+                _arm.SwingSpeed = SwingSpeed;
+                _arm.ParryChance = ParryChance;
+            }
 
             var intent = Decide(dt);
             LastIntent = intent;
@@ -397,11 +425,76 @@ namespace Phazeless.AI
 
         // ------------------------------------------------------------------ the attack
 
+        bool CommittedArm => _arm != null && _arm.Mode == CombatMode.Committed;
+
+        SwingKind ChooseSwing()
+        {
+            float r = Random01();
+            if (r < BackhandShare) return SwingKind.Backhand;
+            if (r < BackhandShare + ThrustShare) return SwingKind.Thrust;
+            if (r < BackhandShare + ThrustShare + HeavyShare) return SwingKind.Heavy;
+            return SwingKind.Forehand;
+        }
+
+        /// <summary>The held buttons of the swing it has chosen; for a backhand the aim is off to the right until the arm has begun it.</summary>
+        void HoldSwing(ref CharacterIntent intent)
+        {
+            intent.Attack = true;
+            intent.Thrust = _swing == SwingKind.Thrust;
+            intent.Heavy = _swing == SwingKind.Heavy;
+            if (_swing != SwingKind.Backhand || _arm.Swing.Count != _swingCount) return;
+            var aside = Quaternion.Euler(0f, _arm.SwingRules.SideAngle + 15f, 0f) * Forward();
+            var self = _ragdoll.Pelvis.position;
+            intent.AimPoint = new Vector3(self.x + aside.x * 2f, self.y, self.z + aside.z * 2f);
+        }
+
+        void ContinueCommitted(ref CharacterIntent intent, Vector3 dir, float distance, float dt)
+        {
+            bool begun = _arm.Swing.Count != _swingCount;
+            bool swinging = begun && _arm.IsSwinging;
+            // Over: finished, broken off by a blow or on a sword, or never begun.
+            if ((begun && !swinging) || (!begun && _phaseTime > WindUpPatience))
+            {
+                bool cut = Phase == SkeletonPhase.Cut;
+                float pause = Mathf.Max(0.3f, AttackPeriod - WindUp - CutSeconds);
+                EndAttack(cut ? pause * (1f + PauseJitter * (2f * Random01() - 1f)) : RegainSeconds);
+                Phase = SkeletonPhase.Recover;
+                return;
+            }
+            float progress = swinging ? _arm.Swing.Progress : 0f;
+            if (Phase == SkeletonPhase.WindUp && swinging && progress >= _arm.Swing.ActiveFrom(_arm.Swing.Kind))
+            {
+                Phase = SkeletonPhase.Cut;
+                CutsMade++;
+            }
+            // Its target went down while the sword was still going up: called off.
+            if (Phase == SkeletonPhase.WindUp && !AttackDownedTargets && Target.Ragdoll.IsLimp)
+            {
+                EndAttack(RegainSeconds);
+                Phase = SkeletonPhase.Recover;
+                return;
+            }
+            // Let go once the swing can no longer be called off, or the next one would follow at once.
+            if (progress < _arm.SwingRules.FeintUntil) HoldSwing(ref intent);
+            if (_breakingCut && StillBackingOff(distance)) BreakAway(ref intent, dir, dt);
+        }
+
         void BeginAttack(ref CharacterIntent intent, bool breakingAway)
         {
             Phase = SkeletonPhase.WindUp;
             _phaseTime = 0f;
             AttacksStarted++;
+            if (CommittedArm)
+            {
+                _swing = ChooseSwing();
+                _swingCount = _arm.Swing.Count;
+                _circleTime = 0f;
+                _breakingCut = breakingAway;
+                _backingOff = false;
+                if (!breakingAway) intent.Move = Vector2.zero;
+                HoldSwing(ref intent);
+                return;
+            }
             // The press. This arm begins its attacks with the sword raised, not at the usual low
             // point in front: that point is a thrust, at fighting distance its tip reaches the
             // target's chest, catches there while the hand goes up and then whips free, live, at
@@ -420,6 +513,11 @@ namespace Phazeless.AI
         void ContinueAttack(ref CharacterIntent intent, Vector3 dir, float distance, float dt)
         {
             _phaseTime += dt;
+            if (CommittedArm)
+            {
+                ContinueCommitted(ref intent, dir, distance, dt);
+                return;
+            }
             // The arm fell out of the attack (it was too weak for a moment): the swing is lost.
             if (_phaseTime > 0.3f && (_arm == null || _arm.State != SwordArmState.Attack))
             {

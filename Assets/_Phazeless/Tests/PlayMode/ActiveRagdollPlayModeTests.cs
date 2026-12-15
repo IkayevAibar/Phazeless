@@ -257,7 +257,7 @@ namespace Phazeless.Tests
             Assert.That(maxChest, Is.LessThan(15f), "Walker chest leans (peak)");                                      // measured 5.8
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator ScriptedSwing_DamagesDummy()
         {
             var attackerGo = MakeCharacter("Attacker", Vector3.zero, 0f, armed: true);
@@ -361,7 +361,7 @@ namespace Phazeless.Tests
             Assert.That(highest, Is.LessThan(attacker.StandHeight + HeightTolerance), "Attacker rose while swinging");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator NoDamage_OutsideAttack()
         {
             var attackerGo = MakeCharacter("Attacker", Vector3.zero, 0f, armed: true);
@@ -567,7 +567,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(SwordArmState.Guard, arm.State, "Sword arm not back in Guard after Revive");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator HoldingAttack_WithoutAimChange_DoesNoDamage()
         {
             var attackerGo = MakeCharacter("Attacker", Vector3.zero, 0f, armed: true);
@@ -631,7 +631,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(dummy.MaxHealth, dummy.Current, "Dummy took damage from pressing Attack alone");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Attack_IsReleased_WhenSubmitStops()
         {
             var go = MakeCharacter("Abandoned", Vector3.zero, 0f, armed: true);
@@ -661,7 +661,7 @@ namespace Phazeless.Tests
             Assert.That(steps, Is.GreaterThanOrEqualTo(Steps(arm.InputTimeout) - 2), "Released well before InputTimeout");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator AimTarget_SetWithAttackPress_IsKept()
         {
             var go = MakeCharacter("Aimer", Vector3.zero, 0f, armed: true);

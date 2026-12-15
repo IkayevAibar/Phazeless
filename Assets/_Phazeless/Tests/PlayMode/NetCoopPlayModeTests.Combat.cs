@@ -352,7 +352,7 @@ namespace Phazeless.Tests
 
         // ------------------------------------------------------------------ the swing at the release
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_SwingThatArrivesWithTheReleaseOfAttack_IsAppliedBeforeTheHostLetsGo()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());

@@ -49,6 +49,19 @@ namespace Phazeless.Character
         /// </summary>
         public bool SwingIsWorld;
 
+        /// <summary>
+        /// Held with <see cref="Attack"/>, in the Committed combat mode: thrust instead of cutting
+        /// (the modifier key).
+        /// </summary>
+        public bool Thrust;
+
+        /// <summary>
+        /// Held with <see cref="Attack"/>, in the Committed combat mode: this press is the second of
+        /// a double-click, a heavy swing. Held state like the buttons, so that no lost packet and
+        /// no merging of frames can lose it.
+        /// </summary>
+        public bool Heavy;
+
         /// <summary>One-shot debug command: go limp / get up (R).</summary>
         public bool ToggleLimp;
 
