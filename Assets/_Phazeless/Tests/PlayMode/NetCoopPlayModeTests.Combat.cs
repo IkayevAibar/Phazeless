@@ -110,7 +110,7 @@ namespace Phazeless.Tests
             Debug.Log($"[TEST] coop blow, {what}: {hostDamage.Count} blow(s), health {N(before, "F1")} -> {N(victim.Health.Current, "F1")} on the host and {N(shownVictim.Health.Current, "F1")} on the client");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_AClientsSwordBlow_MadeOfIntentsAlone_HurtsTheDummy_OnTheHostAndTheClient()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
@@ -140,7 +140,7 @@ namespace Phazeless.Tests
             LogErrorsSeen("coop blow by a client");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_TheHostsOwnSwordBlow_HurtsTheDummy_OnTheHostAndTheClient()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
@@ -160,7 +160,7 @@ namespace Phazeless.Tests
             LogErrorsSeen("coop blow by the host");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_AClientsSwordBlow_HurtsAnotherPlayer_OnTheHostAndTheClient()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());

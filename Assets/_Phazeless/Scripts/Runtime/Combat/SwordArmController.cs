@@ -111,6 +111,10 @@ namespace Phazeless.Combat
                  "drives are multiplied by this. 1: the arm is not weakened (the blade is still harmless).")]
         [Range(0f, 1f)] public float ReboundDriveFactor = 0.25f;
 
+        [Header("Committed combat")]
+        [Tooltip("Taken from CombatSettings when the component awakes.")]
+        public CombatMode Mode;
+
         [Header("Input")]
         [Tooltip("Seconds without a Submit after which Attack and Block count as released (0 = never). " +
                  "Covers a disabled controller or a dropped input stream. A single long frame never " +
@@ -125,6 +129,15 @@ namespace Phazeless.Combat
         /// (the arm is in Guard, or Block if that is held).
         /// </summary>
         public bool AttackGated { get; private set; }
+
+        /// <summary>
+        /// Committed mode: how much the guard can still take, 0..1. A blow on this arm's sword
+        /// takes some of it (<see cref="AbsorbBlow"/>), it weakens the arm in guard and block, and
+        /// comes back with time. At nearly nothing the guard is broken (<see cref="GuardBroken"/>).
+        /// </summary>
+        public float GuardStability { get; private set; } = 1f;
+        /// <summary>No blocking until the stability is back (GuardTuning.RestoredAt).</summary>
+        public bool GuardBroken { get; private set; }
 
         /// <summary>The aim in use right now (follows <see cref="AimTarget"/> at MaxAimSpeed).</summary>
         public Vector2 Aim { get; private set; }
@@ -153,6 +166,7 @@ namespace Phazeless.Combat
 
         ActiveRagdoll _ragdoll;
         ProceduralGait _gait;
+        Health _health;
         BodyPart _chest, _upper, _fore;
         float _upperLength, _foreLength;
         float _upperSpring0, _upperDamper0, _foreSpring0, _foreDamper0;
@@ -177,6 +191,27 @@ namespace Phazeless.Combat
         bool _rehanging = true;
         float _rehangTime;
         bool _wasRebounding;
+
+        bool Committed => Mode == CombatMode.Committed;
+
+        void Awake() => Mode = CombatSettings.CurrentMode;
+
+        /// <summary>Committed mode: a blow of this impact (m/s, as DamageTuning.Impact) has landed on this arm's sword.</summary>
+        public void AbsorbBlow(float impact)
+        {
+            if (!Committed || Sword == null) return;
+            GuardStability = Mathf.Max(0f, GuardStability - impact * Sword.GuardRules.DrainPerImpact);
+            if (GuardStability <= Sword.GuardRules.BrokenAt) GuardBroken = true;
+        }
+
+        /// <summary>Committed mode, once per physics step. Returns the factor on the arm's drives.</summary>
+        float RecoverGuard(float dt)
+        {
+            var rules = Sword.GuardRules;
+            GuardStability = Mathf.MoveTowards(GuardStability, 1f, rules.RegenPerSecond * dt);
+            if (GuardBroken && GuardStability >= rules.RestoredAt) GuardBroken = false;
+            return State == SwordArmState.Attack ? 1f : Mathf.Lerp(rules.WeakestDrive, 1f, GuardStability);
+        }
 
         Vector3 HangingHand => new Vector3(0f, -(_upperLength + _foreLength) * 0.97f, 0.03f);
 
@@ -217,6 +252,8 @@ namespace Phazeless.Combat
             _foreLength = SwordBuilder.GripOnForearm.magnitude;
 
             Sword = SwordBuilder.Build(_ragdoll);
+            Sword.Arm = this;
+            Sword.Mode = Mode;
 
             _upperSpring0 = _upper.BaseSpring; _upperDamper0 = _upper.BaseDamper;
             _foreSpring0 = _fore.BaseSpring; _foreDamper0 = _fore.BaseDamper;
@@ -291,6 +328,9 @@ namespace Phazeless.Combat
                 _blend = 0f;
             }
             _wasRebounding = rebounding;
+            if (_health == null) _health = GetComponent<Health>(); // may have been added later
+            bool steady = _health == null || _health.PoiseAllowsAttack;
+            if (Committed) drive *= RecoverGuard(dt);
 
             // Stronger drives on the arm that carries the sword. (The reaction of a swing is taken by
             // the ragdoll's own facing hold, ActiveRagdoll.TurnFrequency; there is no separate brace.)
@@ -304,9 +344,10 @@ namespace Phazeless.Combat
 
             // Attack gate: too shaken to attack (a hit staggered it, or it is still getting up).
             // Attack held then means Guard; the attack begins afresh once Strength is back.
-            AttackGated = active && _attack && !_block && strength < AttackMinStrength;
+            bool block = _block && !GuardBroken;
+            AttackGated = active && _attack && !block && (strength < AttackMinStrength || !steady);
             var next = !active ? SwordArmState.Disabled
-                : _block ? SwordArmState.Block
+                : block ? SwordArmState.Block
                 : _attack && !AttackGated ? SwordArmState.Attack
                 : SwordArmState.Guard;
             if (next != State) Enter(next, aimTargetSet);

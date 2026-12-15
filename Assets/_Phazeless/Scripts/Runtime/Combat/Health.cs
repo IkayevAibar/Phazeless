@@ -9,6 +9,15 @@ namespace Phazeless.Combat
     /// Damage = hit.Damage x per-bone multiplier (fields below) x BodyPart.DamageMultiplier.
     /// Reactions only weaken the body (Stagger / SetLimp); this component never adds force,
     /// because the push already came from the physical blade collision.
+    ///
+    /// That is <see cref="CombatMode.FreeAim"/>. In <see cref="CombatMode.Committed"/> (numbers in
+    /// <see cref="PoiseRules"/>) a blow has a blunt and a penetrating part and there are two pools
+    /// of MaxHealth each: <see cref="Wounds"/>, which penetrating damage drains, and
+    /// <see cref="Daze"/>, which blunt damage drains at about half the rate. The character dies
+    /// when either is empty; <see cref="Current"/> is the lower of the two. A blow also takes a
+    /// share of the <see cref="Poise"/> that is left. Poise caps the body's strength and comes
+    /// back with time; only its collapse knocks the body down, however much damage was done. A
+    /// blow with a large blunt part pushes the bone it hit.
     /// </summary>
     [RequireComponent(typeof(ActiveRagdoll))]
     [DisallowMultipleComponent]
@@ -40,15 +49,36 @@ namespace Phazeless.Combat
         [Tooltip("Limp seconds for a hit of twice the knockdown threshold or more.")]
         public float KnockdownMaxSeconds = 2.5f;
 
+        [Header("Committed combat")]
+        [Tooltip("Taken from CombatSettings when the component awakes.")]
+        public CombatMode Mode;
+        [Tooltip("Pools, poise and knockdown in the Committed mode. This character's own copy.")]
+        public PoiseTuning PoiseRules;
+
         /// <summary>
         /// Hit points left, never above MaxHealth. At full health (before the first hit and after
         /// Revive) it follows MaxHealth, so MaxHealth can be set right after AddComponent.
+        /// With two pools (<see cref="HasTwoPools"/>): the lower one.
         /// </summary>
         public float Current
         {
-            get => _currentSet ? Mathf.Min(_current, MaxHealth) : MaxHealth;
+            get => HasTwoPools ? Mathf.Min(Wounds, Daze) : Wounds;
             private set { _current = value; _currentSet = true; }
         }
+
+        /// <summary>What penetrating damage has left (in the FreeAim mode: all damage, the only pool).</summary>
+        public float Wounds => _currentSet ? Mathf.Min(_current, MaxHealth) : MaxHealth;
+        /// <summary>What blunt damage has left. Only with <see cref="HasTwoPools"/>.</summary>
+        public float Daze => _currentSet ? Mathf.Min(_daze, MaxHealth) : MaxHealth;
+        /// <summary>The Committed mode's two pools; on a replica, whether the real character has them.</summary>
+        public bool HasTwoPools => IsReplica ? _replicaTwoPools : Mode == CombatMode.Committed;
+
+        /// <summary>How steady the body is, 0..1 (Committed mode; always 1 in the other).</summary>
+        public float Poise { get; private set; } = 1f;
+        /// <summary>Steady enough to begin an attack, or to go on with a swing.</summary>
+        public bool PoiseAllowsAttack => Mode != CombatMode.Committed || Poise >= PoiseRules.AttackPoise;
+        /// <summary>Times a blow took the last of its poise and knocked it down.</summary>
+        public int PoiseCollapses { get; private set; }
         public bool IsDead { get; private set; }
 
         /// <summary>
@@ -69,11 +99,15 @@ namespace Phazeless.Combat
         ActiveRagdoll _ragdoll;
         float _reviveTimer = -1f;
         float _current;
+        float _daze;
         bool _currentSet;
+        bool _replicaTwoPools;
 
         void Awake()
         {
             _ragdoll = GetComponent<ActiveRagdoll>();
+            Mode = CombatSettings.CurrentMode;
+            PoiseRules = CombatSettings.Active.Poise.Clone();
         }
 
         // Incapacitated is held only while this component is around to clear it again: a disabled
@@ -109,10 +143,19 @@ namespace Phazeless.Combat
             }
         }
 
+        // Before SwordArmController (75) and ActiveRagdoll (100), which read and restore Strength.
+        void FixedUpdate()
+        {
+            if (Mode != CombatMode.Committed || IsReplica || Poise >= 1f) return;
+            if (!IsDead) Poise = Mathf.MoveTowards(Poise, 1f, PoiseRules.RegenPerSecond * Time.fixedDeltaTime);
+            if (_ragdoll != null) _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
+        }
+
         /// <summary>Apply a hit. Returns the final damage (after multipliers), 0 if dead or ignored.</summary>
         public float ApplyHit(in HitInfo hit)
         {
             if (IsDead || IsReplica || !isActiveAndEnabled) return 0f;
+            if (Mode == CombatMode.Committed) return ApplySplitHit(in hit);
 
             float final = hit.Damage * PartMultiplier(hit.Part) * BodyPartMultiplier(hit.Part);
             if (!(final > 0f)) return 0f; // also rejects NaN
@@ -130,6 +173,53 @@ namespace Phazeless.Combat
             return final;
         }
 
+        /// <summary>
+        /// The Committed mode's hit. Returns what the two pools lost together. A hit that says
+        /// nothing about its parts (<see cref="HitInfo.Damage"/> alone) is all penetrating.
+        /// </summary>
+        float ApplySplitHit(in HitInfo hit)
+        {
+            float factor = PartMultiplier(hit.Part) * BodyPartMultiplier(hit.Part);
+            bool split = hit.Blunt > 0f || hit.Penetrating > 0f;
+            float blunt = split ? Mathf.Max(0f, hit.Blunt * factor) : 0f;
+            float penetrating = (split ? Mathf.Max(0f, hit.Penetrating) : hit.Damage) * factor;
+            float wound = penetrating * PoiseRules.PenetratingDrain, daze = blunt * PoiseRules.BluntDrain;
+            float final = wound + daze;
+            if (!(final > 0f)) return 0f; // also rejects NaN
+
+            float wounds = Mathf.Max(0f, Wounds - wound), dazed = Mathf.Max(0f, Daze - daze);
+            _current = wounds;
+            _daze = dazed;
+            _currentSet = true;
+            Poise = Mathf.Max(Mathf.Min(PoiseRules.Floor, Poise), Poise * (1f - PoiseRules.LossShare(blunt, penetrating)));
+            Damaged?.Invoke(hit, final);
+
+            Push(in hit, blunt);
+            if (Current <= 0f)
+            {
+                Die(); // no-op if a Damaged handler already killed with a re-entrant ApplyHit
+                return final;
+            }
+            if (_ragdoll == null) return final;
+            _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
+            if (Poise <= PoiseRules.CollapsePoise)
+            {
+                PoiseCollapses++;
+                // Down until it is steady enough to get up.
+                _ragdoll.SetLimp(true, Mathf.Max(0.1f, (PoiseRules.GetUpPoise - Poise) / Mathf.Max(PoiseRules.RegenPerSecond, 1e-3f)));
+            }
+            return final;
+        }
+
+        /// <summary>A heavy blunt blow shoves the bone it hit, the way the blade was going.</summary>
+        void Push(in HitInfo hit, float blunt)
+        {
+            if (_ragdoll == null || _ragdoll.IsPuppet || PoiseRules.PushMinBlunt <= 0f || blunt < PoiseRules.PushMinBlunt) return;
+            if (hit.Velocity.sqrMagnitude < 1e-4f) return;
+            float speed = Mathf.Min(blunt * PoiseRules.PushSpeedPerBlunt, PoiseRules.MaxPushSpeed);
+            _ragdoll.Part(hit.Part).Body.AddForce(hit.Velocity.normalized * speed, ForceMode.VelocityChange);
+        }
+
         /// <summary>Full health, strength comes back, raises Revived.</summary>
         public void Revive()
         {
@@ -137,6 +227,7 @@ namespace Phazeless.Combat
             _reviveTimer = -1f;
             _currentSet = false; // full health: follows MaxHealth again until the next hit
             IsDead = false;
+            Poise = 1f;
             if (_ragdoll != null)
             {
                 _ragdoll.Incapacitated = false;
@@ -149,13 +240,17 @@ namespace Phazeless.Combat
         /// Make this a replica (see <see cref="IsReplica"/>) and show the given state. Raises Died
         /// and Revived when <paramref name="dead"/> changes, and holds the body limp while dead,
         /// like the real thing; it never reacts to damage (no stagger, no knockdown, no timer).
+        /// <paramref name="current"/> is <see cref="Wounds"/>; <paramref name="daze"/> is
+        /// <see cref="Daze"/>, below 0 if the real character has only one pool.
         /// </summary>
-        public void SetReplicaState(float current, float maxHealth, bool dead)
+        public void SetReplicaState(float current, float maxHealth, bool dead, float daze = -1f)
         {
             IsReplica = true;
             _reviveTimer = -1f;
             MaxHealth = maxHealth;
             Current = Mathf.Max(0f, current);
+            _replicaTwoPools = daze >= 0f;
+            _daze = Mathf.Max(0f, daze);
             if (dead == IsDead) return;
             IsDead = dead;
             if (_ragdoll != null && isActiveAndEnabled) _ragdoll.Incapacitated = dead;

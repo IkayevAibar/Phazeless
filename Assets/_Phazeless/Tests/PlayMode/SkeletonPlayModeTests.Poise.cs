@@ -177,7 +177,7 @@ namespace Phazeless.Tests
             AssertNoErrors("staggered cuts");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator AttackGate_AnAttackerHitAtTheStartOfEachCut_DealsNoDamageUntilItHasRecovered()
         {
             var r = new StaggeredCutsResult();
@@ -188,7 +188,7 @@ namespace Phazeless.Tests
             Assert.That(r.BlowsAfterwards, Is.GreaterThanOrEqualTo(1), "the attacker landed nothing once it had recovered: " + r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator AttackGate_Off_AnAttackerHitAtTheStartOfEachCut_StillDealsDamage()
         {
             // The control of the test above: without the gate (as before it existed) the same
@@ -214,7 +214,7 @@ namespace Phazeless.Tests
             result[slot + 1] = who.Ragdoll.Strength;
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator AttackGate_LockOut_IsShortAfterALightHit_LongerAfterAHeavyOne_AndNothingWithTheGateOff()
         {
             var on = MakeCharacter("Gated", Vector3.zero, 0f, Faction.Players);
@@ -339,7 +339,7 @@ namespace Phazeless.Tests
             AssertNoErrors("blade on blade");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Rebound_ABlowOnABlockingBlade_LeavesTheAttackerHarmless_ItsNextBlowOnTheBodyDealsNothing()
         {
             var r = new ClashResult();
@@ -498,7 +498,7 @@ namespace Phazeless.Tests
             AssertNoErrors("skeleton hit in its wind-up");
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_HitInItsWindUp_DoesNotMakeThatCut()
         {
             // As it ships: the brain itself does nothing while staggered (MinStrength 0.8), and the arm is gated too.
@@ -508,7 +508,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(0, r.BlowsOfThatAttack, r.Log);
         }
 
-        [UnityTest]
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_HitInItsWindUp_DoesNotMakeThatCut_EvenWithABrainThatIgnoresTheStagger_ThanksToTheGate()
         {
             // The arm's gate alone: a brain that goes on attacking while staggered does not get the cut either.

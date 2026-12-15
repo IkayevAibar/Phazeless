@@ -67,12 +67,14 @@ namespace Phazeless.Net
     ///
     /// Versions: 1 - players and the training dummy. 2 - a third kind of character, the
     /// skeleton (NetCharacterKind.Skeleton); a version 1 peer would not know how to build it.
-    /// 3 - the dungeon: phz.dstate and phz.dready.
+    /// 3 - the dungeon: phz.dstate and phz.dready. 4 - the Committed combat mode: the second
+    /// health pool in a character's health. The combat mode itself is not on the wire: only the
+    /// host simulates, so its mode is the session's.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 3;
+        public const ushort Version = 4;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
