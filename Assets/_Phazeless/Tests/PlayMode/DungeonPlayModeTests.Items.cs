@@ -375,7 +375,11 @@ namespace Phazeless.Tests
             // In mid swing: not given while it lasts, however long it waits...
             yield return RunUntil(() => arm.IsSwinging, 2f, () => arm.Submit(new SwordArmInput { Attack = true }));
             Assert.IsTrue(arm.IsSwinging);
+            int swing = arm.Swing.Count;
             field.AskToTake(arm, mace.Id, 0f, Answer);
+            // (Taking something in hand would end the swing: so whether it goes on is what tells.)
+            yield return Run(0.15f, () => arm.Submit(new SwordArmInput { Attack = true }));
+            Assert.IsTrue(arm.IsSwinging && arm.Swing.Count == swing && arm.Loadout == Loadout.Sword, "it changed weapons in the middle of a swing");
             bool changedInSwing = false;
             yield return RunUntil(() => answer.HasValue, 3f, () =>
             {
