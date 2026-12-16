@@ -142,6 +142,7 @@ namespace Phazeless.AI
             ragdoll.ClothesColor = body ?? e.Body;
             ragdoll.SkinColor = body ?? e.Limbs;
             ragdoll.Shape = e.Shape;
+            ragdoll.Enemy = kind;
         }
 
         /// <summary>What it wears besides: once the bones are there.</summary>

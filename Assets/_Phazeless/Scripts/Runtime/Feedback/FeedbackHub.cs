@@ -1,0 +1,495 @@
+using System;
+using System.Collections.Generic;
+using Phazeless.AI;
+using Phazeless.CameraRig;
+using Phazeless.Character;
+using Phazeless.Combat;
+using Phazeless.Dungeon;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Phazeless.Feedback
+{
+    /// <summary>Something that happened, and what was made of it here.</summary>
+    public struct FeedbackEvent
+    {
+        public SoundKind Sound;
+        public Vector3 Point;
+        /// <summary>0 .. 1.</summary>
+        public float Strength;
+        /// <summary>It got a voice (not: muted, or no room).</summary>
+        public bool Heard;
+        public ParticleKind Particles;
+        public int Emitted;
+    }
+
+    /// <summary>
+    /// Makes what happens in one world (one scene) heard and seen. It watches and changes nothing:
+    /// the game does not know that it is there. It tells what happens in the same way offline, on a
+    /// co-op host and on a client, from what every peer has anyway:
+    ///
+    ///  - blows and deaths: <see cref="Health.Damaged"/>, <see cref="Health.Died"/>;
+    ///  - weapon on weapon or shield: <see cref="Sword.Clashed"/> (a client is told by a message
+    ///    of its own, it cannot see that from the poses);
+    ///  - swings, steps and falls: the movement of the bodies as they are shown;
+    ///  - items and doors: what the floor has of them, frame by frame.
+    ///
+    /// An event that comes in the middle of a physics step is only written down there; everything
+    /// is made in LateUpdate. Random numbers are its own (<see cref="Dice"/>).
+    /// </summary>
+    [DefaultExecutionOrder(500)]
+    public sealed class FeedbackHub : MonoBehaviour
+    {
+        /// <summary>
+        /// A client is told of a blow before it shows it (it shows the past by so many seconds,
+        /// NetProtocol.InterpolationDelay): the effects of what it is told wait for the picture.
+        /// </summary>
+        public const float ReplicaDelay = 0.1f;
+        /// <summary>Damage of a blow that is as loud as a blow gets.</summary>
+        public const float FullDamage = 35f;
+        /// <summary>Damage from which a blow kicks the camera.</summary>
+        public const float HardDamage = 10f;
+        /// <summary>Tip speed relative to the body (m/s) below which a weapon is done swinging.</summary>
+        public const float WhooshDone = 3.5f;
+        /// <summary>
+        /// And from which it is heard in the air: above most of what a guard, a parry or a wind-up
+        /// does, below most cuts (measured: half of all cuts pass 8 to 18 m/s). A fist never gets to 9, a ghoul's stab hardly.
+        /// </summary>
+        public static float WhooshFrom(float mass) => mass < 0.8f ? 7f : mass < 1.8f ? 8.5f : 7.5f;
+
+        /// <summary>Make sounds and particles in batch mode too, where nobody hears or sees them (tests).</summary>
+        public static bool PresentInBatchMode;
+
+        public FollowCamera Camera;
+        public DungeonRun Run;
+        /// <summary>Null: <see cref="FeedbackSettings.Active"/>.</summary>
+        public FeedbackSettings Settings;
+
+        public event System.Action<FeedbackEvent> Happened;
+        public FeedbackVoices Voices { get; private set; }
+        public FeedbackParticles Particles { get; private set; }
+        public CameraKick Kick { get; private set; }
+
+        FeedbackSettings Rules => Settings != null ? Settings : FeedbackSettings.Active;
+        static bool Presenting => PresentInBatchMode || !Application.isBatchMode;
+
+        /// <summary>One for this scene.</summary>
+        public static FeedbackHub Make(Scene scene, FollowCamera camera, DungeonRun run = null)
+        {
+            var go = new GameObject("Feedback");
+            if (scene.IsValid() && go.scene != scene) SceneManager.MoveGameObjectToScene(go, scene);
+            var hub = go.AddComponent<FeedbackHub>();
+            hub.Camera = camera;
+            hub.Run = run;
+            return hub;
+        }
+
+        // ------------------------------------------------------------------ what is watched
+
+        sealed class Watched
+        {
+            public Health Health;
+            public SwordArmController Arm;
+            public Sword Sword;
+            public Loadout Loadout;
+            public System.Action<HitInfo, float> OnDamaged;
+            public System.Action OnDied;
+            public System.Action<ClashInfo> OnClashed;
+            public bool Seen, Placed;
+            public Vector3 Pelvis, Tip;
+            public readonly Vector3[] Foot = new Vector3[2];
+            public readonly bool[] Stepping = new bool[2];
+            public readonly float[] SinceStep = new float[2];
+            public bool SwingHeard, SwingReady = true, Up;
+            public float SwingFastest, SwingFor, DownSpeed;
+        }
+
+        sealed class Falling
+        {
+            public bool Landed, Seen;
+            public float Fastest;
+            public Vector3 At;
+        }
+
+        struct Told
+        {
+            public double Due;
+            public SoundKind Sound;
+            public Vector3 Point, Way;
+            /// <summary>It sounds where this is by then (instead of at Point).</summary>
+            public Transform On;
+            public float Strength;
+            public ParticleKind Particles;
+            public float KickStrength;
+            public Health KickIf, OrIf; // the camera is kicked if one of them is the local player
+        }
+
+        readonly List<Watched> _watched = new List<Watched>();
+        readonly List<Told> _told = new List<Told>();
+        readonly Dictionary<ushort, Falling> _items = new Dictionary<ushort, Falling>();
+        readonly List<ushort> _goneItems = new List<ushort>();
+        readonly List<bool> _doors = new List<bool>();
+        ItemField _field;
+        DungeonWorld _floor;
+        Dice _dice = new Dice(20260101);
+        int _toldOf, _heard, _seen;
+
+        void Start()
+        {
+            if (Presenting && Rules.MasterVolume > 0f) SoundBank.Prepare();
+            if (!Application.isEditor) Log(FormattableString.Invariant($"volume={Rules.MasterVolume:F2} effects={(Rules.Effects ? "on" : "off")} kick={Rules.KickStrength:F2} shown={(Presenting ? "yes" : "no (batch mode)")}"));
+        }
+
+        static void Log(string message) => Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[PhazelessFeedback] " + message);
+
+        void OnDestroy()
+        {
+            if (!Application.isEditor) Log($"told of {_toldOf} events, {_heard} heard, {_seen} seen");
+            foreach (var w in _watched) LetGo(w);
+            _watched.Clear();
+            Particles?.Dispose();
+            if (Kick != null) Destroy(Kick);
+        }
+
+        /// <summary>The health of the character this machine's camera follows.</summary>
+        public Health LocalPlayer => Camera != null && Camera.Target != null ? Camera.Target.GetComponentInParent<Health>() : null;
+
+        void LateUpdate()
+        {
+            float dt = Time.deltaTime;
+            FindCharacters();
+            if (dt > 0f)
+            {
+                foreach (var w in _watched) Watch(w, dt);
+                WatchItems(dt);
+            }
+            WatchDoors();
+
+            double now = Time.timeAsDouble;
+            for (int i = 0; i < _told.Count; i++)
+            {
+                if (_told[i].Due > now) continue;
+                var t = _told[i];
+                _told.RemoveAt(i--);
+                if (t.On is object)
+                {
+                    if (t.On == null) continue; // gone in the meantime
+                    t.Point = t.On.position;
+                }
+                Show(in t);
+            }
+        }
+
+        // ------------------------------------------------------------------ characters
+
+        void FindCharacters()
+        {
+            foreach (var w in _watched) w.Seen = false;
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var health = all[i];
+                if (health == null || health.gameObject.scene != gameObject.scene || health.Ragdoll == null || health.Ragdoll.Parts == null) continue;
+                Watched found = null;
+                foreach (var w in _watched) if (w.Health == health) { found = w; break; }
+                if (found == null) _watched.Add(found = TakeUp(health));
+                found.Seen = true;
+            }
+            for (int i = _watched.Count - 1; i >= 0; i--)
+            {
+                if (_watched[i].Seen) continue;
+                LetGo(_watched[i]);
+                _watched.RemoveAt(i);
+            }
+        }
+
+        Watched TakeUp(Health health)
+        {
+            var w = new Watched { Health = health };
+            w.OnDamaged = (hit, final) => Blow(w, in hit, final);
+            w.OnDied = () => Died(w);
+            w.OnClashed = clash => Clash(w, in clash);
+            health.Damaged += w.OnDamaged;
+            health.Died += w.OnDied;
+            return w;
+        }
+
+        static void LetGo(Watched w)
+        {
+            if (w.Health is object)
+            {
+                w.Health.Damaged -= w.OnDamaged;
+                w.Health.Died -= w.OnDied;
+            }
+            if (w.Sword is object) w.Sword.Clashed -= w.OnClashed;
+        }
+
+        static EnemyKind? KindOf(Health health) => health.Ragdoll != null ? health.Ragdoll.Enemy : null;
+
+        // Called from within the physics step: write it down, nothing else.
+        void Blow(Watched w, in HitInfo hit, float final)
+        {
+            bool bone = KindOf(w.Health) == EnemyKind.Skeleton;
+            SoundKind sound;
+            switch (hit.Type)
+            {
+                case DamageType.Blunt: sound = bone ? SoundKind.BoneBlunt : SoundKind.FleshBlunt; break;
+                case DamageType.Piercing: sound = bone ? SoundKind.BonePierce : SoundKind.FleshPierce; break;
+                default: sound = bone ? SoundKind.BoneCut : SoundKind.FleshCut; break; // (FreeAim does not say: it is a sword)
+            }
+            var attacker = hit.Attacker != null ? hit.Attacker.GetComponent<Health>() : null;
+            var from = attacker != null && attacker.Ragdoll != null ? hit.Point - attacker.Ragdoll.Pelvis.transform.position : Vector3.zero;
+            from.y = 0f;
+            Tell(w.Health, new Told
+            {
+                Sound = sound, Point = hit.Point, Way = from.normalized, Strength = Mathf.Clamp01(final / FullDamage),
+                Particles = bone ? ParticleKind.Chips : ParticleKind.Drops,
+                KickStrength = final < HardDamage ? 0f : Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(HardDamage, FullDamage, final)),
+                KickIf = w.Health, OrIf = attacker,
+            });
+        }
+
+        void Died(Watched w)
+        {
+            var kind = KindOf(w.Health);
+            if (kind == null) return;
+            Tell(w.Health, new Told
+            {
+                Sound = kind == EnemyKind.Skeleton ? SoundKind.SkeletonDeath : SoundKind.GhoulDeath,
+                On = w.Health.Ragdoll.Part(BodyPartId.Chest).transform, Strength = 1f,
+            }, 0.12f);
+        }
+
+        void Clash(Watched w, in ClashInfo clash)
+        {
+            float strength = Mathf.InverseLerp(3f, 16f, clash.Speed);
+            Tell(w.Health, new Told
+            {
+                Sound = clash.OnShield ? SoundKind.OnShield : clash.Bare ? SoundKind.FleshBlunt : SoundKind.BladeOnBlade,
+                Point = clash.Point, Strength = strength, Particles = clash.Bare ? ParticleKind.None : ParticleKind.Sparks,
+            });
+            if (clash.BrokeGuard) Tell(w.Health, new Told { Sound = SoundKind.GuardBroken, Point = clash.Point, Strength = 1f }, 0.05f);
+        }
+
+        /// <summary>(What comes of a blow follows it by a moment: two loud sounds that begin together are one, too loud for the loudspeaker.)</summary>
+        void Tell(Health whose, Told what, float after = 0f)
+        {
+            what.Due = Time.timeAsDouble + after + (whose.IsReplica ? ReplicaDelay : 0f);
+            _told.Add(what);
+        }
+
+        void Watch(Watched w, float dt)
+        {
+            var body = w.Health.Ragdoll;
+            if (w.Arm == null) w.Arm = w.Health.GetComponent<SwordArmController>();
+            var sword = w.Arm != null ? w.Arm.Sword : null;
+            if (!ReferenceEquals(sword, w.Sword))
+            {
+                if (w.Sword is object) w.Sword.Clashed -= w.OnClashed;
+                if (sword != null)
+                {
+                    sword.Clashed += w.OnClashed;
+                    // What it had at first, or takes up again after its death, it has not picked up.
+                    if (w.Sword is object && w.Loadout != w.Arm.Loadout && TookSomething(w.Loadout, w.Arm.Loadout))
+                        Now(SoundKind.PickUp, sword.transform.position, 0.6f);
+                    w.Loadout = w.Arm.Loadout;
+                }
+                w.Sword = sword;
+                w.Placed = false;
+            }
+            else if (sword != null && w.Loadout != w.Arm.Loadout)
+            {
+                if (TookSomething(w.Loadout, w.Arm.Loadout)) Now(SoundKind.PickUp, sword.transform.position, 0.6f);
+                w.Loadout = w.Arm.Loadout;
+            }
+
+            var pelvis = body.Pelvis.transform.position;
+            var tip = sword != null ? sword.TipPosition : pelvis;
+            var left = body.Part(BodyPartId.FootL).transform.position;
+            var right = body.Part(BodyPartId.FootR).transform.position;
+            var moved = pelvis - w.Pelvis;
+            // Just here, or put somewhere else: nothing can be told from that.
+            if (w.Placed && moved.magnitude < 25f * dt + 0.2f)
+            {
+                if (sword != null && !w.Arm.EmptyHanded && !body.IsLimp) Swing(w, ((tip - w.Tip) - moved).magnitude / dt, tip, dt);
+                else w.SwingReady = false;
+                Fall(w, body, -moved.y / dt, dt);
+                moved.y = 0f;
+                float pace = moved.magnitude / dt;
+                Step(w, body, 0, left, pace, dt);
+                Step(w, body, 1, right, pace, dt);
+            }
+            w.Placed = true;
+            w.Pelvis = pelvis;
+            w.Tip = tip;
+            w.Foot[0] = left;
+            w.Foot[1] = right;
+        }
+
+        static bool TookSomething(Loadout before, Loadout after) =>
+            (before.Weapon() != after.Weapon() && !Weapons.Of(after.Weapon()).Nothing) || (after.HasShield() && !before.HasShield());
+
+        // A whoosh begins once the tip has been fast for a moment, and the next only after it has been slow.
+        void Swing(Watched w, float speed, Vector3 tip, float dt)
+        {
+            if (speed < WhooshDone) { w.SwingReady = true; w.SwingFor = 0f; w.SwingFastest = 0f; return; }
+            float mass = w.Sword.Spec != null ? w.Sword.Spec.Mass : 1.2f, from = WhooshFrom(mass);
+            if (!w.SwingReady || speed < from) return;
+            w.SwingFor += dt;
+            w.SwingFastest = Mathf.Max(w.SwingFastest, speed);
+            if (w.SwingFor < 0.03f) return;
+            w.SwingReady = false;
+            Now(mass < 0.8f ? SoundKind.SwingLight : mass < 1.8f ? SoundKind.SwingMedium : SoundKind.SwingHeavy,
+                tip, Mathf.InverseLerp(from - 3f, 16f, w.SwingFastest));
+        }
+
+        void Fall(Watched w, ActiveRagdoll body, float down, float dt)
+        {
+            float height = body.HeightAboveGround;
+            if (!body.HasGround) return;
+            w.DownSpeed = Mathf.Max(down, Mathf.MoveTowards(w.DownSpeed, 0f, 6f * dt));
+            if (height > 0.62f) w.Up = true;
+            else if (w.Up && height < 0.4f && body.IsLimp)
+            {
+                w.Up = false;
+                var at = new Vector3(w.Pelvis.x, body.GroundPoint.y, w.Pelvis.z);
+                Now(SoundKind.Fall, at, Mathf.InverseLerp(0.3f, 3.5f, w.DownSpeed), ParticleKind.Dust);
+            }
+        }
+
+        void Step(Watched w, ActiveRagdoll body, int foot, Vector3 at, float pace, float dt)
+        {
+            var moved = at - w.Foot[foot];
+            float speed = moved.magnitude / dt;
+            w.SinceStep[foot] += dt;
+            if (body.IsLimp || !body.IsGrounded) { w.Stepping[foot] = false; return; }
+            if (speed > 1.1f) w.Stepping[foot] = true;
+            else if (w.Stepping[foot] && speed < 0.55f)
+            {
+                w.Stepping[foot] = false;
+                if (w.SinceStep[foot] < 0.18f) return;
+                w.SinceStep[foot] = 0f;
+                Now(SoundKind.Footstep, at, Mathf.InverseLerp(0.3f, 5f, pace));
+            }
+        }
+
+        // ------------------------------------------------------------------ the floor
+
+        void WatchItems(float dt)
+        {
+            var field = Run != null ? Run.Items : null;
+            if (field != _field)
+            {
+                _field = field;
+                _items.Clear();
+            }
+            if (field == null) return;
+            foreach (var f in _items.Values) f.Seen = false;
+            for (int i = 0; i < field.Items.Count; i++)
+            {
+                var item = field.Items[i];
+                if (item == null) continue;
+                if (!_items.TryGetValue(item.Id, out var f))
+                {
+                    if (!item.Shown) continue;
+                    // One that lies there when it is first seen fell when nobody was here.
+                    _items[item.Id] = f = new Falling { At = item.Center, Landed = item.AtRest };
+                }
+                f.Seen = true;
+                if (f.Landed) continue;
+                float down = (f.At.y - item.Center.y) / dt;
+                f.At = item.Center;
+                f.Fastest = Mathf.Max(f.Fastest, down);
+                if (!item.AtRest && !(f.Fastest > 0.8f && down < 0.4f * f.Fastest)) continue;
+                f.Landed = true;
+                Now(item.Kind == ItemKind.Shield ? SoundKind.OnShield : SoundKind.ItemDrop, item.Center, item.Kind == ItemKind.Shield ? 0.25f : Mathf.InverseLerp(0.5f, 5f, f.Fastest));
+            }
+            _goneItems.Clear();
+            foreach (var pair in _items) if (!pair.Value.Seen) _goneItems.Add(pair.Key);
+            foreach (var id in _goneItems) _items.Remove(id);
+        }
+
+        void WatchDoors()
+        {
+            var floor = Run != null ? Run.World : null;
+            if (floor != _floor)
+            {
+                _floor = floor;
+                _doors.Clear();
+                if (floor != null) foreach (var door in floor.Doors) _doors.Add(door.IsOpen);
+            }
+            if (floor == null) return;
+            for (int i = 0; i < floor.Doors.Count && i < _doors.Count; i++)
+            {
+                var door = floor.Doors[i];
+                if (door == null || door.IsOpen == _doors[i]) continue;
+                _doors[i] = door.IsOpen;
+                if (door.Openness == (door.IsOpen ? 1f : 0f)) continue; // it did not move: it was so already
+                Now(SoundKind.Door, door.transform.position, 0.7f);
+            }
+        }
+
+        // ------------------------------------------------------------------ what comes of it
+
+        /// <summary>How loud each is at its strongest: chosen from how much there is in the samples, so that steps are the quietest.</summary>
+        public static float LoudnessOf(SoundKind kind)
+        {
+            switch (kind)
+            {
+                case SoundKind.Footstep: return 0.07f;
+                case SoundKind.SwingLight: return 0.16f;
+                case SoundKind.SwingMedium: return 0.22f;
+                case SoundKind.SwingHeavy: return 0.32f;
+                case SoundKind.PickUp: return 0.3f;
+                case SoundKind.ItemDrop: return 0.55f;
+                case SoundKind.Door: return 0.5f;
+                case SoundKind.Fall: return 0.6f;
+                case SoundKind.FleshBlunt: return 0.75f;
+                case SoundKind.FleshPierce: return 0.75f;
+                case SoundKind.BladeOnBlade: return 0.85f;
+                default: return 1f;
+            }
+        }
+
+        void Now(SoundKind sound, Vector3 point, float strength, ParticleKind particles = ParticleKind.None) =>
+            Show(new Told { Sound = sound, Point = point, Strength = Mathf.Clamp01(strength), Particles = particles });
+
+        void Show(in Told t)
+        {
+            var rules = Rules;
+            var e = new FeedbackEvent { Sound = t.Sound, Point = t.Point, Strength = t.Strength, Particles = t.Particles };
+            // (Drawn whether they are used or not: the switches do not change the variants.)
+            int variant = _dice.Below(SoundSynth.Variants);
+            float pitch = _dice.Around(1f, 0.06f);
+            if (Presenting)
+            {
+                if (rules.MasterVolume > 0f)
+                {
+                    if (Voices == null) Voices = new FeedbackVoices(transform, rules.Voices);
+                    e.Heard = Voices.Play(t.Sound, variant, t.Point, LoudnessOf(t.Sound) * rules.MasterVolume * Mathf.Lerp(0.35f, 1f, t.Strength), pitch);
+                }
+                if (rules.Effects)
+                {
+                    if (t.Particles != ParticleKind.None)
+                    {
+                        if (Particles == null) Particles = new FeedbackParticles(transform);
+                        e.Emitted = Particles.Emit(t.Particles, t.Point, t.Way, t.Strength, ref _dice);
+                    }
+                    if (t.KickStrength > 0f && Camera != null)
+                    {
+                        var me = LocalPlayer;
+                        if (me != null && (t.KickIf == me || t.OrIf == me))
+                        {
+                            if (Kick == null) Kick = Camera.gameObject.AddComponent<CameraKick>();
+                            Kick.Kick(t.Way, t.KickStrength, rules.KickStrength);
+                        }
+                    }
+                }
+            }
+            _toldOf++;
+            if (e.Heard) _heard++;
+            if (e.Emitted > 0) _seen++;
+            Happened?.Invoke(e);
+        }
+    }
+}

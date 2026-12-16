@@ -305,6 +305,7 @@ namespace Phazeless.Net
                 SwordArm.HandsEmptied -= OnHostRearmed;
             }
             if (Health != null) Health.Damaged -= OnHostDamaged;
+            HearClashesOf(null);
             if (Session != null) Session.OnCharacterDespawned(this);
             // Netcode destroys the object next, but Destroy only acts at the end of the frame, and
             // the session no longer lists this character. The body leaves the physics world now:
@@ -404,6 +405,7 @@ namespace Phazeless.Net
         {
             var sword = SwordArm != null ? SwordArm.Sword : null;
             int bones = Ragdoll.Parts.Length;
+            if (IsServer) HearClashesOf(sword);
             _bodies = new Rigidbody[bones + (sword != null ? 1 : 0)];
             for (int i = 0; i < bones; i++) _bodies[i] = Ragdoll.Parts[i].Body;
             if (sword != null) _bodies[bones] = sword.Body;
@@ -508,7 +510,7 @@ namespace Phazeless.Net
         {
             if (!IsSpawned) return;
             PushHealth();
-            DamagedRpc((byte)hit.Part, hit.Point, finalDamage, (byte)hit.Type);
+            DamagedRpc((byte)hit.Part, hit.Point, finalDamage, (byte)hit.Type, PlayerSlotOf(hit.Attacker));
         }
 
         /// <summary>
@@ -517,11 +519,14 @@ namespace Phazeless.Net
         /// made-up hits to everybody else (the default is RpcInvokePermission.Everyone).
         /// </summary>
         [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
-        void DamagedRpc(byte part, Vector3 point, float finalDamage, byte type)
+        void DamagedRpc(byte part, Vector3 point, float finalDamage, byte type, byte byPlayer)
         {
             // No damage number in the air over a character this peer does not show yet (no first pose).
             if (Health == null || !HasPose) return;
             var hit = new HitInfo { Part = (BodyPartId)part, Point = point, Damage = finalDamage };
+            if (byPlayer != NoPlayer)
+                foreach (var c in Session.Characters)
+                    if (c != null && c.Info.Kind == NetCharacterKind.Player && c.Info.Slot == byPlayer) hit.Attacker = c.Body;
             // For the number's looks: all of it is what most of it was.
             switch ((DamageType)type)
             {
@@ -530,6 +535,46 @@ namespace Phazeless.Net
                 case DamageType.Piercing: hit.Piercing = finalDamage; break;
             }
             Health.NotifyReplicaDamaged(in hit, finalDamage);
+        }
+
+        const byte NoPlayer = 255;
+
+        static byte PlayerSlotOf(GameObject attacker)
+        {
+            var c = attacker != null ? attacker.GetComponentInParent<NetCharacter>() : null;
+            return c != null && c.Info.Kind == NetCharacterKind.Player ? c.Info.Slot : NoPlayer;
+        }
+
+        // ------------------------------------------------------------------ weapon on weapon: only heard and seen
+
+        const byte ClashOnShield = 1, ClashBrokeGuard = 2, ClashBare = 4;
+        Sword _heard;
+
+        void HearClashesOf(Sword sword)
+        {
+            if (ReferenceEquals(_heard, sword)) return;
+            if (_heard is object) _heard.Clashed -= OnHostClashed;
+            _heard = sword;
+            if (sword != null) sword.Clashed += OnHostClashed;
+        }
+
+        void OnHostClashed(ClashInfo clash)
+        {
+            if (!IsSpawned) return;
+            byte flags = (byte)((clash.OnShield ? ClashOnShield : 0) | (clash.BrokeGuard ? ClashBrokeGuard : 0) | (clash.Bare ? ClashBare : 0));
+            ClashedRpc(clash.Point, (byte)Mathf.RoundToInt(Mathf.Clamp(clash.Speed, 0f, 25.5f) * 10f), flags);
+        }
+
+        /// <summary>Host -> clients: this character's blade was stopped. A lost one is a sound not heard.</summary>
+        [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server, Delivery = RpcDelivery.Unreliable)]
+        void ClashedRpc(Vector3 point, byte speed, byte flags)
+        {
+            if (!HasPose || SwordArm == null || SwordArm.Sword == null || !NetProtocol.IsFinite(point)) return;
+            SwordArm.Sword.NotifyReplicaClash(new ClashInfo
+            {
+                Point = point, Speed = 0.1f * speed,
+                OnShield = (flags & ClashOnShield) != 0, BrokeGuard = (flags & ClashBrokeGuard) != 0, Bare = (flags & ClashBare) != 0,
+            });
         }
 
         void OnHealthChanged(NetHealthState previous, NetHealthState current)

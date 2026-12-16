@@ -36,8 +36,10 @@ namespace Phazeless.Tests
         /// the victim and cuts at it. Nothing else touches anybody's health: whatever the victim
         /// loses on the host must have come from the attacker's blade there, and the client must
         /// see the same blows and the same health.
+        /// <paramref name="counts"/> (optional) says, when a blow lands, whether it is one the test
+        /// is about; it goes on until one is. The others must add up all the same.
         /// </summary>
-        IEnumerator LandABlow(Peer host, Peer client, NetCharacter attacker, ScriptedIntentBot bot, NetCharacter victim, string what)
+        IEnumerator LandABlow(Peer host, Peer client, NetCharacter attacker, ScriptedIntentBot bot, NetCharacter victim, string what, System.Func<bool> counts = null)
         {
             Assert.IsNotNull(bot, what + ": the attacker has no bot on the peer that owns it");
             var shownVictim = On(client, victim);
@@ -45,7 +47,12 @@ namespace Phazeless.Tests
             var swordHits = new List<(HitInfo hit, Health target, float final)>();
             var hostDamage = new List<(HitInfo hit, float final)>();
             var clientDamage = new List<(HitInfo hit, float final)>();
-            blade.Hit += (hit, target, final) => swordHits.Add((hit, target, final));
+            bool landed = false;
+            blade.Hit += (hit, target, final) =>
+            {
+                swordHits.Add((hit, target, final));
+                landed |= counts == null || counts();
+            };
             victim.Health.Damaged += (hit, final) => hostDamage.Add((hit, final));
             shownVictim.Health.Damaged += (hit, final) => clientDamage.Add((hit, final));
 
@@ -61,7 +68,7 @@ namespace Phazeless.Tests
             bool attackSeen = false, damagingSeen = false;
             float maxTip = 0f, minDistance = float.MaxValue;
             double began = Time.timeAsDouble;
-            yield return RunUntil(() => swordHits.Count > 0, 15f, () =>
+            yield return RunUntil(() => landed, 15f, () =>
             {
                 attackSeen |= attacker.SwordArm.State == SwordArmState.Attack;
                 damagingSeen |= blade.CanDamage;
@@ -77,7 +84,7 @@ namespace Phazeless.Tests
                       (swordHits.Count > 0 ? $": {swordHits[0].hit.Part}, base {N(swordHits[0].hit.Damage, "F1")}, final {N(swordHits[0].final, "F1")}, relative speed {N(swordHits[0].hit.Velocity.magnitude, "F1")} m/s" : "") +
                       $"; sword arm {attacker.SwordArm.State}, aim {attacker.SwordArm.Aim}, limp {attacker.Ragdoll.IsLimp}");
             Assert.IsTrue(attackSeen, what + ": the attacker's sword arm never went into Attack on the host");
-            Assert.That(swordHits.Count, Is.GreaterThan(0), what + ": no blow landed in 15 s");
+            Assert.IsTrue(landed, what + $": no blow landed in 15 s{(swordHits.Count > 0 ? $" but {swordHits.Count} that do(es) not count" : "")}");
             Assert.AreSame(victim.Health, swordHits[0].target, what + ": the blade hit somebody else");
             Assert.AreEqual(attacker.Body, swordHits[0].hit.Attacker, what + ": the hit does not name its attacker");
             Assert.That(swordHits[0].final, Is.GreaterThan(0f));
@@ -129,7 +136,10 @@ namespace Phazeless.Tests
             int intentsBefore = body.IntentsReceived;
             var swingBefore = body.SwingReceived;
 
-            yield return LandABlow(host, client, body, mine.Bot, dummy, "the client's player on the dummy");
+            // Not a touch from before the first cut: when the blade goes live in front of the dummy it may
+            // brush it at 3 m/s, with no swing in it yet (2 times of 16). The blow this is about is a cut's.
+            yield return LandABlow(host, client, body, mine.Bot, dummy, "the client's player on the dummy",
+                counts: () => Vector2.Distance(swingBefore, body.SwingReceived) > 0.5f);
 
             Assert.That(body.IntentsReceived, Is.GreaterThan(intentsBefore + 30), "the blow was not made of intent packets");
             Assert.That(Vector2.Distance(swingBefore, body.SwingReceived), Is.GreaterThan(0.5f), "no swing arrived in the intent packets");
@@ -170,6 +180,11 @@ namespace Phazeless.Tests
             var mine = client.Session.LocalPlayer;
             var body = On(host, mine);
             var hostPlayer = host.Session.LocalPlayer;
+
+            // Its sword hangs at its side. Held in guard it is in the way, and every cut bounces off it, as
+            // it should (see the Rebound tests); the bot makes the same two cuts over and over, so that
+            // went on for the whole 15 s in 5 runs of 16. Who may hurt whom is what this is about.
+            hostPlayer.SwordArm.enabled = false;
 
             yield return LandABlow(host, client, body, mine.Bot, hostPlayer, "the client's player on the host's player");
 
@@ -262,33 +277,37 @@ namespace Phazeless.Tests
         const BindingFlags AnyMember = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
         /// <summary>
-        /// What a client with altered code could do: put NetCharacter's "a hit landed" RPC on the
-        /// wire without the check the generated method makes before sending. Uses Netcode's own
+        /// What a client with altered code could do: put NetCharacter's RPCs ("a hit landed", "a blade
+        /// was stopped") on the wire without the check the generated method makes before sending. Uses Netcode's own
         /// send path (the one the generated method calls), claiming the permission the RPC had
         /// before it was restricted to the host.
         /// </summary>
-        static void ForgeDamagedRpc(NetCharacter onClient, byte part, Vector3 point, float damage)
+        static void ForgeRpcs(NetCharacter onClient, byte part, Vector3 point, float damage)
         {
-            // NetCharacter has one RPC: its id is the one key of the type's table of RPC handlers.
+            // Their ids are the keys of the type's table of RPC handlers. Which is whose it does not say:
+            // each gets both messages, so each gets its own.
             var table = typeof(NetworkBehaviour).GetField("__rpc_func_table", AnyMember);
             Assert.IsNotNull(table, "Netcode's __rpc_func_table is gone");
             var ofCharacter = (IDictionary)((IDictionary)table.GetValue(null))[typeof(NetCharacter)];
             Assert.IsNotNull(ofCharacter, "NetCharacter has no RPC table");
-            Assert.AreEqual(1, ofCharacter.Count, "NetCharacter no longer has exactly one RPC: pick DamagedRpc's id here");
-            uint id = 0;
-            foreach (var key in ofCharacter.Keys) id = (uint)key;
-
+            Assert.AreEqual(2, ofCharacter.Count, "NetCharacter no longer has exactly two RPCs: forge the new one too");
             var begin = typeof(NetworkBehaviour).GetMethod("__beginSendRpc", AnyMember);
             var end = typeof(NetworkBehaviour).GetMethod("__endSendRpc", AnyMember);
             Assert.IsNotNull(begin, "Netcode's __beginSendRpc is gone");
             Assert.IsNotNull(end, "Netcode's __endSendRpc is gone");
             var claimed = new RpcAttribute.RpcAttributeParams { Delivery = RpcDelivery.Reliable, InvokePermission = RpcInvokePermission.Everyone };
-            var writer = (FastBufferWriter)begin.Invoke(onClient, new object[] { id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
-            writer.WriteValueSafe(part);
-            writer.WriteValueSafe(point);
-            writer.WriteValueSafe(damage);
-            writer.WriteValueSafe((byte)DamageType.Cutting);
-            end.Invoke(onClient, new object[] { writer, id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
+            foreach (var key in ofCharacter.Keys)
+                foreach (bool hit in new[] { true, false })
+                {
+                    uint id = (uint)key;
+                    var writer = (FastBufferWriter)begin.Invoke(onClient, new object[] { id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
+                    if (hit) writer.WriteValueSafe(part);
+                    writer.WriteValueSafe(point);
+                    if (hit) writer.WriteValueSafe(damage);
+                    writer.WriteValueSafe(hit ? (byte)DamageType.Cutting : (byte)90); // (or the speed of a clash)
+                    writer.WriteValueSafe(hit ? (byte)255 : (byte)0);                  // who struck (or the flags of a clash)
+                    end.Invoke(onClient, new object[] { writer, id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
+                }
         }
 
         [UnityTest]
@@ -313,15 +332,21 @@ namespace Phazeless.Tests
             onCheat.Health.Damaged += (hit, final) => seenByCheat.Add((hit, final));
             dummy.Health.Damaged += (hit, final) => seenByHost.Add((hit, final));
 
+            var player = host.Session.LocalPlayer;
+            int clashesSeen = 0;
+            On(other, player).SwordArm.Sword.Clashed += _ => clashesSeen++;
+            player.SwordArm.Sword.Clashed += _ => clashesSeen++;
+
             // A client whose code has been altered to send it all the same: the host must not pass it on.
-            ForgeDamagedRpc(onCheat, (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f);
-            ForgeDamagedRpc(On(cheat, host.Session.LocalPlayer), (byte)BodyPartId.Chest, Vector3.zero, 555f);
+            ForgeRpcs(onCheat, (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f);
+            ForgeRpcs(On(cheat, player), (byte)BodyPartId.Chest, Vector3.zero, 555f);
             yield return Run(1f);
             Debug.Log($"[TEST] coop forged hit: the other client saw {seenByOther.Count} damage event(s)" +
                       (seenByOther.Count > 0 ? $" (part {seenByOther[0].hit.Part}, damage {N(seenByOther[0].final, "F1")})" : "") +
                       $", the host {seenByHost.Count}, the sender {seenByCheat.Count}; {_errors.Count} error log(s): {string.Join(" | ", _errors)}");
             Assert.AreEqual(0, seenByOther.Count, "a hit made up by one client was shown to another");
             Assert.AreEqual(0, seenByHost.Count, "a hit made up by a client reached the host's dummy");
+            Assert.AreEqual(0, clashesSeen, "a clash made up by a client was shown to somebody");
             Assert.AreEqual(100f, dummy.Health.Current);
             Assert.AreEqual(100f, onOther.Health.Current);
             Assert.AreEqual(100f, host.Session.LocalPlayer.Health.Current);
@@ -330,8 +355,12 @@ namespace Phazeless.Tests
             var method = typeof(NetCharacter).GetMethod("DamagedRpc", AnyMember);
             Assert.IsNotNull(method, "NetCharacter.DamagedRpc is gone");
             var refused = Assert.Throws<TargetInvocationException>(
-                () => method.Invoke(onCheat, new object[] { (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f, (byte)DamageType.Cutting }),
+                () => method.Invoke(onCheat, new object[] { (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f, (byte)DamageType.Cutting, (byte)255 }),
                 "a client may call the host's RPC");
+            Assert.IsInstanceOf<RpcException>(refused.InnerException, "refused, but not by Netcode's permission check: " + refused.InnerException);
+            method = typeof(NetCharacter).GetMethod("ClashedRpc", AnyMember);
+            Assert.IsNotNull(method, "NetCharacter.ClashedRpc is gone");
+            refused = Assert.Throws<TargetInvocationException>(() => method.Invoke(On(cheat, player), new object[] { Vector3.up, (byte)90, (byte)0 }), "a client may call the host's RPC");
             Assert.IsInstanceOf<RpcException>(refused.InnerException, "refused, but not by Netcode's permission check: " + refused.InnerException);
 
             // Nobody was thrown out, and the host's own announcements still arrive, once each.
@@ -348,6 +377,8 @@ namespace Phazeless.Tests
             Assert.AreEqual(dealt, seenByOther[0].final);
             Assert.AreEqual(BodyPartId.Chest, seenByOther[0].hit.Part);
             Assert.AreEqual(100f - dealt, onOther.Health.Current);
+            player.SwordArm.Sword.NotifyReplicaClash(new ClashInfo { Point = Vector3.up, Speed = 9f });
+            yield return WaitUntil(() => clashesSeen >= 2, 5f, "the host's own clash to reach the other client");
         }
 
         // ------------------------------------------------------------------ dying and getting up

@@ -41,6 +41,10 @@
 # player and client G's each pick up something they do not hold; both sides must agree on who
 # holds what and on where the rest lies, and client L, who joins afterwards, sees it too.
 #
+# Last, a single duel of two AIs (-phazelessDuel), and then whether every process that had something
+# to make heard and seen was told of it: in batch mode nothing is played or drawn, but
+# [PhazelessFeedback] counts the events, the hosts' and the clients' alike.
+#
 # Every process logs "[PhazelessNet] trace ht=<host time> net=<id>|crate=0 pos=x,y,z" about twice a
 # second: the host what it simulated at that host time, a client what it shows for that host
 # time. The script joins them on (ht, id): the same body at the same host time must be at the
@@ -61,7 +65,7 @@ if [ ! -f "$EXE" ]; then
 fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
-rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log "$OUT"/ihost.log "$OUT"/iclientG.log "$OUT"/iclientL.log
+rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log "$OUT"/ihost.log "$OUT"/iclientG.log "$OUT"/iclientL.log "$OUT"/duel.log
 winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 PIDS=()
@@ -608,6 +612,15 @@ for f in "$IH" "$G" "$L"; do
   [ -f "$f" ] || continue
   n=$(count "$f" "Exception: |\[PhazelessNet\] failed|\[PhazelessDungeon\] failed|Crash!!!|items .*malformed=[1-9]")
   if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash, failure or malformed item message"; else fail "$(basename "$f"): $n such line(s)"; facts "$f" "Exception: |failed|malformed=[1-9]" | head -5; fi
+done
+
+echo
+echo "== sounds and effects: one duel, and everybody's count"
+launch_dungeon duel -phazelessDuel skeleton,autopilot -phazelessDuelSeed 3 -phazelessDuelRounds 1 -phazelessQuitAfter 60
+wait_exit "$LAST_PID" 90 "the duel"
+for f in "$OUT"/duel.log "$HOST" "$A" "$C" "$HOST3" "$D" "$OFF" "$OUT"/dhost.log "$OUT"/dclientE.log "$IH" "$G"; do
+  [ -f "$f" ] || { fail "$(basename "$f") is missing"; continue; }
+  check "$(basename "$f"): told of $(facts "$f" "\[PhazelessFeedback\] told of" | sed -E 's/.*told of ([0-9]+).*/\1/' | tail -1) events to hear and see, and played none of them" has "$f" "\[PhazelessFeedback\] told of [1-9][0-9]* events, 0 heard, 0 seen"
 done
 
 echo

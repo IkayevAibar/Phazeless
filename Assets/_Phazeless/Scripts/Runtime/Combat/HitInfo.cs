@@ -32,4 +32,17 @@ namespace Phazeless.Combat
         /// <summary>Root GameObject of the attacking character, may be null.</summary>
         public GameObject Attacker;
     }
+
+    /// <summary>A blade stopped by a weapon or a shield (<see cref="Sword.Clashed"/>): what there is to show of it.</summary>
+    public struct ClashInfo
+    {
+        public Vector3 Point;
+        /// <summary>m/s between the two.</summary>
+        public float Speed;
+        public bool OnShield;
+        /// <summary>It was the blow that broke the guard.</summary>
+        public bool BrokeGuard;
+        /// <summary>A fist is in it: no steel on steel.</summary>
+        public bool Bare;
+    }
 }
