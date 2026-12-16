@@ -909,6 +909,7 @@ namespace Phazeless.Tests
             // the tests on the bare floor are for): this one never attacks, counts a player at
             // its usual distance as on top of it, and every shove of its is the hard one.
             brain.AttackRange = 0f;
+            brain.Tuning.StrikeAt = float.PositiveInfinity; // the same for the Tactical mind, which does not look at AttackRange
             brain.TooClose = 2.5f;
             brain.ShoveRange = 3.5f; // further than TooClose: it gives ground up to that
             brain.CrowdedPatience = 0.2f;
