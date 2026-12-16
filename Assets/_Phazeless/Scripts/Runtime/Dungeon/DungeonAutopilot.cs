@@ -183,10 +183,33 @@ namespace Phazeless.Dungeon
             to.y = 0f;
             if (to.sqrMagnitude < 0.04f) return;
             var dir = to.normalized;
-            intent.Move = new Vector2(dir.x, dir.z);
             intent.HasAim = true;
             intent.AimPoint = new Vector3(point.x, self.y, point.z);
+            // Held up by something (a friend who is going the other way, a corpse): a step aside, and
+            // back a little, as a person would. Two of these once stood for half a minute, caught on each other.
+            float dt = Time.deltaTime;
+            if (_asideFor > 0f)
+            {
+                _asideFor -= dt;
+                dir = Quaternion.Euler(0f, 115f * _asideTo, 0f) * dir;
+            }
+            else if ((_walkedFor += dt) >= 1.5f)
+            {
+                var gone = self - _walkedFrom;
+                gone.y = 0f;
+                if (gone.magnitude < 0.5f)
+                {
+                    _asideTo = -_asideTo;
+                    _asideFor = 0.8f;
+                }
+                _walkedFor = 0f;
+                _walkedFrom = self;
+            }
+            intent.Move = new Vector2(dir.x, dir.z);
         }
+        float _walkedFor, _asideFor;
+        int _asideTo = -1;
+        Vector3 _walkedFrom;
 
         void Cut(ref CharacterIntent intent, float dt)
         {
