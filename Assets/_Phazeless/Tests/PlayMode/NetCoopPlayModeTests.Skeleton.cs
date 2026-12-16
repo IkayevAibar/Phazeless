@@ -133,10 +133,11 @@ namespace Phazeless.Tests
                 Assert.IsTrue(mine.SwordArm.Sword.Body.isKinematic, "the client's copy is simulated");
                 Assert.That(mine.PosesReceived, Is.GreaterThan(received));
                 Assert.AreEqual(dropped, mine.PosesDropped, "snapshots were thrown away over it");
-                // In the same place, the weapon and the shield both.
-                Assert.That(Vector3.Distance(mine.SwordArm.Sword.transform.position, real.SwordArm.Sword.Body.position), Is.LessThan(0.05f), "weapon");
-                if (wanted.HasShield())
-                    Assert.That(Vector3.Distance(mine.SwordArm.Shield.transform.position, real.SwordArm.Shield.transform.position), Is.LessThan(0.05f), "shield");
+                // In the same place, the weapon and the shield both, as soon as the arm has settled
+                // (the client shows it a tenth of a second late).
+                yield return WaitUntil(() => Vector3.Distance(mine.SwordArm.Sword.transform.position, real.SwordArm.Sword.Body.position) < 0.05f &&
+                                             (!wanted.HasShield() || Vector3.Distance(mine.SwordArm.Shield.transform.position, real.SwordArm.Shield.transform.position) < 0.05f),
+                    5f, "the client to show the weapon and the shield where they are: " + wanted.Name());
             }
             Assert.AreEqual(health, real.Health.Current, "changing weapons is no cure");
 
