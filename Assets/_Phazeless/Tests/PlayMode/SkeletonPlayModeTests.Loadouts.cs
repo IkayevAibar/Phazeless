@@ -52,7 +52,7 @@ namespace Phazeless.Tests
                 Assert.AreEqual(Loadouts.FromSeed(seed, of), Loadouts.FromSeed(seed, of));
                 counts[System.Array.IndexOf(of, Loadouts.FromSeed(seed, of))]++;
             }
-            foreach (int n in counts) Assert.That(n, Is.InRange(850, 1150), string.Join(", ", counts));
+            foreach (int n in counts) Assert.That(n, Is.InRange(0.85f * 4000f / of.Length, 1.15f * 4000f / of.Length), string.Join(", ", counts));
         }
 
         [Test]

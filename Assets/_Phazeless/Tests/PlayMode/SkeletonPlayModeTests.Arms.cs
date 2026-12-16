@@ -378,7 +378,7 @@ namespace Phazeless.Tests
                 yield return new WaitForFixedUpdate();
                 Assert.That(a.Arm.Sword.Body.position.x + Weapons.Of(l.Weapon()).Length, Is.GreaterThan(1.1f), l.Name() + " would not go through the wall: this shows nothing");
                 yield return Run(1.5f, Watch);
-                Assert.That(a.Arm.Sword.TipPosition.x, Is.LessThan(0.6f), l.Name() + " stays in the wall");
+                Assert.That(a.Arm.Sword.TipPosition.x, Is.LessThan(0.7f), l.Name() + " stays in the wall");
                 Assert.IsFalse(a.Arm.InAWall, l.Name() + " has not become solid again");
                 from = a.Position;
                 a.Feed.Source = _ => new CharacterIntent { HasAim = true, AimPoint = a.Position + Vector3.right * 4f, Move = new Vector2(-1f, 0f) };

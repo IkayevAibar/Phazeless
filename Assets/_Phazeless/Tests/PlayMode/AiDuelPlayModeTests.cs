@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using NUnit.Framework;
 using Phazeless.Combat;
@@ -143,19 +144,33 @@ namespace Phazeless.Tests
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(1800000)]
         public IEnumerator AiDuel_EveryLoadoutAgainstEveryOther_AlwaysEnds()
         {
+            // (There are too many pairs by now to fight one after another: twelve at a time, each in an arena of its own.)
             var lines = new List<string>();
+            var pairs = new Queue<(Loadout L, Loadout R, int Seed)>();
             for (int l = 0; l < Loadouts.All.Length; l++)
-                for (int r = l; r < Loadouts.All.Length; r++)
+                for (int r = l; r < Loadouts.All.Length; r++) pairs.Enqueue((Loadouts.All[l], Loadouts.All[r], 1 + l * 4 + r));
+            yield return Clear();
+            while (pairs.Count > 0)
+            {
+                var now = new List<(AiDuel D, Loadout L, Loadout R)>();
+                while (pairs.Count > 0 && now.Count < 12)
                 {
-                    yield return Clear();
-                    _duel = AiDuel.Create(Vector3.zero, DuelFighter.Skeleton, DuelFighter.Skeleton, 1 + l * 4 + r, 120f, Loadouts.All[l], Loadouts.All[r]);
-                    double giveUp = Time.timeAsDouble + 125f;
-                    while (!_duel.IsOver && Time.timeAsDouble < giveUp) yield return null;
-                    lines.Add(_duel.Summary());
-                    Assert.AreEqual((Loadouts.All[l], Loadouts.All[r]), (_duel.Left.Loadout, _duel.Right.Loadout));
-                    AssertSound(_duel, 120f);
-                    Assert.AreNotEqual(DuelOutcome.DrawOnTime, _duel.Outcome, "nobody could win: " + _duel.Summary());
+                    var p = pairs.Dequeue();
+                    now.Add((AiDuel.Create(new Vector3(40f * (now.Count % 4), 0f, 40f * (now.Count / 4)), DuelFighter.Skeleton, DuelFighter.Skeleton, p.Seed, 120f, p.L, p.R), p.L, p.R));
                 }
+                double giveUp = Time.timeAsDouble + 125f;
+                while (now.Any(n => !n.D.IsOver) && Time.timeAsDouble < giveUp) yield return null;
+                foreach (var n in now)
+                {
+                    lines.Add(n.D.Summary());
+                    Assert.AreEqual((n.L, n.R), (n.D.Left.Loadout, n.D.Right.Loadout));
+                    AssertSound(n.D, 120f);
+                    Assert.AreNotEqual(DuelOutcome.DrawOnTime, n.D.Outcome, "nobody could win: " + n.D.Summary());
+                    n.D.gameObject.SetActive(false);
+                    Object.Destroy(n.D.gameObject);
+                }
+                yield return null;
+            }
             Debug.Log("[TEST] AI duels, loadouts:\n    " + string.Join("\n    ", lines));
             CollectionAssert.IsEmpty(_errors);
         }
@@ -275,7 +290,7 @@ namespace Phazeless.Tests
             o = DungeonCommandLine.Parse(new[] { "game", "-phazelessDuel", "skeleton:mace+shield,autopilot" });
             Assert.AreEqual((DuelFighter.Skeleton, DuelFighter.Autopilot), o.Duel.Value);
             Assert.AreEqual((Loadout.MaceShield, Loadout.Sword), o.DuelLoadouts);
-            foreach (string wrong in new[] { "skeleton", "skeleton,ghost", "a,b,c", "skeleton:axe,skeleton" })
+            foreach (string wrong in new[] { "skeleton", "skeleton,ghost", "a,b,c", "skeleton:trident,skeleton" })
             {
                 o = DungeonCommandLine.Parse(new[] { "game", "-phazelessDuel", wrong });
                 Assert.IsFalse(o.Duel.HasValue, wrong);

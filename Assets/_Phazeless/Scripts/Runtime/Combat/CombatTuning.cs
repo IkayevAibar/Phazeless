@@ -105,7 +105,7 @@ namespace Phazeless.Combat
             Heavy = new DamageSplit(0.95f, 0.05f, 0f),
             Thrust = new DamageSplit(0.95f, 0.05f, 0f),
             DamageFactor = 1.1f,
-            GuardDamage = 3.6f,
+            GuardDamage = 4.8f,
             GuardShove = 0.26f,
             GuardShake = 0.035f,
             CanThrust = false,
@@ -154,7 +154,7 @@ namespace Phazeless.Combat
             SweetStart = 0.4f, SweetEnd = 0.9f,
             Cut = new DamageSplit(0.2f, 0.8f, 0f), Heavy = new DamageSplit(0.25f, 0.75f, 0f), Thrust = new DamageSplit(0.1f, 0f, 0.9f),
             DamageFactor = 1.2f, GuardWear = 0.85f,
-            GuardDamage = 1.8f, GuardShove = 0.1f, GuardShake = 0.01f,
+            GuardDamage = 2.2f, GuardShove = 0.1f, GuardShake = 0.01f,
         };
 
         /// <summary>A halberd: the longest; a chop that cuts and crushes and goes through a guard; very slow.</summary>
@@ -164,7 +164,7 @@ namespace Phazeless.Combat
             HeadStart = 0.75f, HaftFactor = 0.2f,
             Cut = new DamageSplit(0.45f, 0.55f, 0f), Heavy = new DamageSplit(0.45f, 0.55f, 0f), Thrust = new DamageSplit(0.1f, 0.1f, 0.8f),
             DamageFactor = 1.3f, HeavyOften = 2.5f,
-            GuardDamage = 3f, GuardShove = 0.2f, GuardShake = 0.03f,
+            GuardDamage = 4f, GuardShove = 0.2f, GuardShake = 0.03f,
         };
 
         /// <summary>A one-handed axe: between the sword and the mace.</summary>
@@ -174,7 +174,7 @@ namespace Phazeless.Combat
             HeadStart = 0.7f, HaftFactor = 0.25f, CanThrust = false,
             Cut = new DamageSplit(0.4f, 0.6f, 0f), Heavy = new DamageSplit(0.4f, 0.6f, 0f), Thrust = new DamageSplit(0.4f, 0.6f, 0f),
             DamageFactor = 1.5f,
-            GuardDamage = 2f, GuardShove = 0.12f, GuardShake = 0.015f,
+            GuardDamage = 2.6f, GuardShove = 0.12f, GuardShake = 0.015f,
         };
 
         /// <summary>Bare hands: better than nothing, hardly.</summary>
