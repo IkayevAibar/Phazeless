@@ -231,11 +231,12 @@ namespace Phazeless.Tests
             Assert.That(r[Loadout.Axe].Moved, Is.LessThan(r[Loadout.Mace].Moved), what);
 
             // The halberd from where its head is.
-            int stopped = 0;
+            int stopped = 0, swings = 0;
             float moved = 0f, poise = 1f, guard = 1f;
-            foreach (float aside in new[] { -0.1f, 0f, 0.1f })
-                foreach (float distance in new[] { 1.8f, 2f })
+            foreach (var kind in new[] { SwingKind.Heavy, SwingKind.Backhand, SwingKind.Forehand })
+                foreach (var (aside, distance) in new[] { (-0.1f, 1.8f), (0.1f, 1.8f), (0f, 1.9f), (-0.1f, 2f), (0.1f, 2f) })
                 {
+                    swings++;
                     var a = MakeHolding(Loadout.Halberd, "Attacker", new Vector3(aside, 0f, 0f), 0f, Faction.Undead);
                     var d = MakeHolding(Loadout.SwordShield, "Defender", new Vector3(0f, 0f, distance), 180f, Faction.Players);
                     d.Health.MaxHealth = 1000f;
@@ -245,7 +246,7 @@ namespace Phazeless.Tests
                     float furthest = 0f, leastPoise = 1f, leastGuard = 1f;
                     var from = d.Position;
                     a.Arm.Sword.Rebounded += (_, __, ___) => stops++;
-                    a.Feed.Source = OneSwing(a, () => d.Position, SwingKind.Heavy);
+                    a.Feed.Source = OneSwing(a, () => d.Position, kind);
                     yield return RunUntil(() => a.Arm.Swing.Count > 0 && !a.Arm.IsSwinging, 5f, () => { leastPoise = Mathf.Min(leastPoise, d.Health.Poise); leastGuard = Mathf.Min(leastGuard, d.Arm.GuardStability); });
                     yield return Run(0.5f, () => furthest = Mathf.Max(furthest, d.Position.z - from.z));
                     if (stops > 0)
@@ -259,7 +260,7 @@ namespace Phazeless.Tests
                     Object.Destroy(d.Go);
                     yield return null;
                 }
-            what = $"a halberd's chop on a raised shield, stopped {stopped} of 6: {N(moved)} m back, guard down to {N(guard)}, poise to {N(poise)}";
+            what = $"a halberd on a raised shield, stopped {stopped} of {swings}; at most {N(moved)} m back, guard down to {N(guard)}, poise to {N(poise)}";
             Debug.Log("[TEST] " + what);
             Assert.That(stopped, Is.GreaterThanOrEqualTo(1), what);
             Assert.That(moved, Is.GreaterThan(0.12f), what);

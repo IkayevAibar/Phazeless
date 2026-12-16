@@ -118,9 +118,7 @@ namespace Phazeless.AI
         {
             if (Drive < 1f) Drive = Mathf.Min(1f, Drive + Tuning.DrivePerSecond * Steadiness() * dt);
             if (_arm.Parrying != SwingKind.None) _answer = _arm.Parrying;
-            // (A long weapon fights from further off: it must not walk into its own best distance.)
-            ReachOf(_arm, out _, out float longest);
-            if (distance > Mathf.Max(Tuning.FightDistance, longest + 0.8f))
+            if (distance > Tuning.FightDistance)
             {
                 ForgetTheFight();
                 return false;
