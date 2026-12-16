@@ -35,6 +35,7 @@ namespace Phazeless.Dungeon
 
         ItemHands _hands;
         Loadout? _began;
+        bool _asked;
         float _looked, _searched;
 
         ActiveRagdoll _ragdoll;
@@ -125,7 +126,8 @@ namespace Phazeless.Dungeon
             var arm = GetComponent<SwordArmController>();
             if (_hands == null) _hands = GetComponent<ItemHands>();
             if (field == null || arm == null || _hands == null || _searched > 30f) return false;
-            if (!_began.HasValue) _began = arm.Loadout;
+            // (On a client the weapon it begins with comes from the host a moment after the body: no find of its own.)
+            if (!_began.HasValue || !_asked) _began = arm.Loadout;
             if (arm.Loadout != _began.Value) return false; // it has had its one
             DroppedItem nearest = null;
             float best = float.MaxValue;
@@ -148,7 +150,7 @@ namespace Phazeless.Dungeon
             _looked += dt;
             if (_looked >= LooksFor)
             {
-                _hands.Take();
+                _asked |= _hands.Take();
                 _looked = LooksFor - 0.5f; // again in half a second, if it was not given
             }
             return true;
