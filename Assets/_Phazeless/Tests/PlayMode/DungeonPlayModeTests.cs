@@ -217,7 +217,7 @@ namespace Phazeless.Tests
         public IEnumerator Skeletons_HoldWhatTheirSeedsSay_TheSameEveryTime_AndEveryLoadoutOccurs()
         {
             var all = new HashSet<Loadout>();
-            foreach (int seed in new[] { 5, 12, 31 })
+            foreach (int seed in new[] { 5, 12, 31, 7, 18, 40, 66 })
             {
                 var first = HeldOnFloor(seed);
                 yield return null;

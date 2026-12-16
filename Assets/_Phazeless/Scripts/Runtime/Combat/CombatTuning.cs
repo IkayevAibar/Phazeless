@@ -141,10 +141,10 @@ namespace Phazeless.Combat
         public static WeaponStats NewSpear() => new WeaponStats
         {
             SwingRate = 0.95f, EndSlowdown = 0.5f, RecoveryFactor = 0.6f, TurnFactor = 0.85f,
-            HeadStart = 0.82f, HaftFactor = 0.2f,
+            HeadStart = 0.82f, HaftFactor = 0.3f,
             // (A broad blade: between ribs it breaks what it does not find.)
             Cut = new DamageSplit(0.4f, 0.6f, 0f), Heavy = new DamageSplit(0.4f, 0.6f, 0f), Thrust = new DamageSplit(0.15f, 0.25f, 0.6f),
-            DamageFactor = 0.98f, ThrustStrength = 1.3f, ThrustOften = 4f,
+            DamageFactor = 0.92f, ThrustStrength = 1.3f, ThrustOften = 4f,
         };
 
         /// <summary>A two-handed sword: wide, heavy cuts, slow.</summary>
@@ -160,8 +160,8 @@ namespace Phazeless.Combat
         /// <summary>A halberd: the longest; a chop that cuts and crushes and goes through a guard; very slow.</summary>
         public static WeaponStats NewHalberd() => new WeaponStats
         {
-            SwingRate = 0.62f, EndSlowdown = 0.7f, RecoveryFactor = 1.4f, ReboundFactor = 0.8f, TurnFactor = 0.7f,
-            HeadStart = 0.75f, HaftFactor = 0.2f,
+            SwingRate = 0.66f, EndSlowdown = 0.7f, RecoveryFactor = 1.4f, ReboundFactor = 0.8f, TurnFactor = 0.7f,
+            HeadStart = 0.75f, HaftFactor = 0.35f,
             Cut = new DamageSplit(0.45f, 0.55f, 0f), Heavy = new DamageSplit(0.45f, 0.55f, 0f), Thrust = new DamageSplit(0.1f, 0.1f, 0.8f),
             DamageFactor = 1.3f, HeavyOften = 2.5f,
             GuardDamage = 4f, GuardShove = 0.2f, GuardShake = 0.03f,

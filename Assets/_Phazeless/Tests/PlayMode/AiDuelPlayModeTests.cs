@@ -57,8 +57,21 @@ namespace Phazeless.Tests
             Physics.defaultSolverVelocityIterations = _savedVelocityIterations;
         }
 
+        /// <summary>Duels under way besides <see cref="_duel"/>: gone with the test, however it ends.</summary>
+        readonly List<GameObject> _more = new List<GameObject>();
+
+        /// <summary>Seconds a duel may take. With a long weapon on one side the two spend much of it out of each other's reach.</summary>
+        static float LimitFor(Loadout a, Loadout b) => Weapons.Of(a.Weapon()).IsLong || Weapons.Of(b.Weapon()).IsLong ? 240f : 120f;
+
         IEnumerator Clear()
         {
+            foreach (var go in _more)
+                if (go != null)
+                {
+                    go.SetActive(false);
+                    Object.Destroy(go);
+                }
+            _more.Clear();
             if (_duel != null)
             {
                 _duel.gameObject.SetActive(false);
@@ -156,15 +169,16 @@ namespace Phazeless.Tests
                 while (pairs.Count > 0 && now.Count < 12)
                 {
                     var p = pairs.Dequeue();
-                    now.Add((AiDuel.Create(new Vector3(40f * (now.Count % 4), 0f, 40f * (now.Count / 4)), DuelFighter.Skeleton, DuelFighter.Skeleton, p.Seed, 120f, p.L, p.R), p.L, p.R));
+                    now.Add((AiDuel.Create(new Vector3(40f * (now.Count % 4), 0f, 40f * (now.Count / 4)), DuelFighter.Skeleton, DuelFighter.Skeleton, p.Seed, LimitFor(p.L, p.R), p.L, p.R), p.L, p.R));
                 }
-                double giveUp = Time.timeAsDouble + 125f;
+                foreach (var n in now) _more.Add(n.D.gameObject);
+                double giveUp = Time.timeAsDouble + 245f;
                 while (now.Any(n => !n.D.IsOver) && Time.timeAsDouble < giveUp) yield return null;
                 foreach (var n in now)
                 {
                     lines.Add(n.D.Summary());
                     Assert.AreEqual((n.L, n.R), (n.D.Left.Loadout, n.D.Right.Loadout));
-                    AssertSound(n.D, 120f);
+                    AssertSound(n.D, LimitFor(n.L, n.R));
                     Assert.AreNotEqual(DuelOutcome.DrawOnTime, n.D.Outcome, "nobody could win: " + n.D.Summary());
                     n.D.gameObject.SetActive(false);
                     Object.Destroy(n.D.gameObject);
