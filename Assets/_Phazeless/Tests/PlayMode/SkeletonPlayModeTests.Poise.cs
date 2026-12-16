@@ -68,6 +68,9 @@ namespace Phazeless.Tests
             public int SwordSteps, ThingSteps;
             public float MaxSwordSpeed, MaxThingSpeed;
             public readonly List<double> SwordTimes = new List<double>();
+            /// <summary>Clashes and blows in the order they were reported: the number of the last, and those of the clashes.</summary>
+            public int Reported;
+            public readonly List<int> SwordOrder = new List<int>();
             float _lastSword = -1f, _lastThing = -1f;
 
             void OnCollisionEnter(Collision c) => Count(c);
@@ -102,6 +105,7 @@ namespace Phazeless.Tests
                     _lastSword = Time.fixedTime;
                     SwordSteps++;
                     SwordTimes.Add(Time.timeAsDouble);
+                    SwordOrder.Add(++Reported);
                 }
                 else if (!character)
                 {
@@ -308,10 +312,10 @@ namespace Phazeless.Tests
                 r.LongestRebound = Mathf.Max(r.LongestRebound, seconds);
                 r.ShortestRebound = Mathf.Min(r.ShortestRebound, seconds);
             };
-            var blowTimes = new List<double>();
+            var blowTimes = new List<(double At, int Order)>();
             sword.Hit += (hit, target, final) =>
             {
-                blowTimes.Add(Time.timeAsDouble);
+                blowTimes.Add((Time.timeAsDouble, ++spy.Reported));
                 if (sword.IsRebounding) r.HarmlessThroughout = false;
             };
             defender.Feed.Source = Hold(defender, attacker, attack: false, block: true);
@@ -340,9 +344,13 @@ namespace Phazeless.Tests
             }
             r.ClashSteps = spy.SwordSteps;
             r.BlowsOnBody = ledger.Count(attacker, defender);
+            // In one physics step the blade may meet the body and the other blade both, and Unity reports
+            // the two in an order of its own. A blow reported before the clash of its step came before it:
+            // nothing had stopped the blade yet. One reported after the clash counts, if no time at all
+            // has passed: the rule is that from the clash on the blade is harmless.
             foreach (var b in blowTimes)
-                foreach (var c in spy.SwordTimes)
-                    if (b >= c && b - c <= SoonAfterAClash) { r.BlowsSoonAfterAClash++; break; }
+                for (int i = 0; i < spy.SwordTimes.Count; i++)
+                    if (b.Order > spy.SwordOrder[i] && b.At - spy.SwordTimes[i] <= SoonAfterAClash) { r.BlowsSoonAfterAClash++; break; }
             r.Log = $"rebound {(rebound ? "on" : "off")}: {r.Cuts} cuts, {r.ClashSteps} step(s) with the blade on the blocking blade (up to {N(spy.MaxSwordSpeed, "F1")} m/s), " +
                     $"{r.Rebounds} rebound(s) of {N(r.ShortestRebound == float.MaxValue ? 0f : r.ShortestRebound)}-{N(r.LongestRebound)} s; blows on the defender {r.BlowsOnBody} for {N(ledger.Sum(attacker, defender), "F1")}, " +
                     $"{r.BlowsSoonAfterAClash} of them within {N(SoonAfterAClash)} s of a clash; blade live while rebounding: {!r.HarmlessThroughout}; blows:{ledger.Describe(attacker)}";

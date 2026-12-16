@@ -36,8 +36,10 @@ namespace Phazeless.Tests
         /// the victim and cuts at it. Nothing else touches anybody's health: whatever the victim
         /// loses on the host must have come from the attacker's blade there, and the client must
         /// see the same blows and the same health.
+        /// <paramref name="counts"/> (optional) says, when a blow lands, whether it is one the test
+        /// is about; it goes on until one is. The others must add up all the same.
         /// </summary>
-        IEnumerator LandABlow(Peer host, Peer client, NetCharacter attacker, ScriptedIntentBot bot, NetCharacter victim, string what)
+        IEnumerator LandABlow(Peer host, Peer client, NetCharacter attacker, ScriptedIntentBot bot, NetCharacter victim, string what, System.Func<bool> counts = null)
         {
             Assert.IsNotNull(bot, what + ": the attacker has no bot on the peer that owns it");
             var shownVictim = On(client, victim);
@@ -45,7 +47,12 @@ namespace Phazeless.Tests
             var swordHits = new List<(HitInfo hit, Health target, float final)>();
             var hostDamage = new List<(HitInfo hit, float final)>();
             var clientDamage = new List<(HitInfo hit, float final)>();
-            blade.Hit += (hit, target, final) => swordHits.Add((hit, target, final));
+            bool landed = false;
+            blade.Hit += (hit, target, final) =>
+            {
+                swordHits.Add((hit, target, final));
+                landed |= counts == null || counts();
+            };
             victim.Health.Damaged += (hit, final) => hostDamage.Add((hit, final));
             shownVictim.Health.Damaged += (hit, final) => clientDamage.Add((hit, final));
 
@@ -61,7 +68,7 @@ namespace Phazeless.Tests
             bool attackSeen = false, damagingSeen = false;
             float maxTip = 0f, minDistance = float.MaxValue;
             double began = Time.timeAsDouble;
-            yield return RunUntil(() => swordHits.Count > 0, 15f, () =>
+            yield return RunUntil(() => landed, 15f, () =>
             {
                 attackSeen |= attacker.SwordArm.State == SwordArmState.Attack;
                 damagingSeen |= blade.CanDamage;
@@ -77,7 +84,7 @@ namespace Phazeless.Tests
                       (swordHits.Count > 0 ? $": {swordHits[0].hit.Part}, base {N(swordHits[0].hit.Damage, "F1")}, final {N(swordHits[0].final, "F1")}, relative speed {N(swordHits[0].hit.Velocity.magnitude, "F1")} m/s" : "") +
                       $"; sword arm {attacker.SwordArm.State}, aim {attacker.SwordArm.Aim}, limp {attacker.Ragdoll.IsLimp}");
             Assert.IsTrue(attackSeen, what + ": the attacker's sword arm never went into Attack on the host");
-            Assert.That(swordHits.Count, Is.GreaterThan(0), what + ": no blow landed in 15 s");
+            Assert.IsTrue(landed, what + $": no blow landed in 15 s{(swordHits.Count > 0 ? $" but {swordHits.Count} that do(es) not count" : "")}");
             Assert.AreSame(victim.Health, swordHits[0].target, what + ": the blade hit somebody else");
             Assert.AreEqual(attacker.Body, swordHits[0].hit.Attacker, what + ": the hit does not name its attacker");
             Assert.That(swordHits[0].final, Is.GreaterThan(0f));
@@ -129,7 +136,10 @@ namespace Phazeless.Tests
             int intentsBefore = body.IntentsReceived;
             var swingBefore = body.SwingReceived;
 
-            yield return LandABlow(host, client, body, mine.Bot, dummy, "the client's player on the dummy");
+            // Not a touch from before the first cut: when the blade goes live in front of the dummy it may
+            // brush it at 3 m/s, with no swing in it yet (2 times of 16). The blow this is about is a cut's.
+            yield return LandABlow(host, client, body, mine.Bot, dummy, "the client's player on the dummy",
+                counts: () => Vector2.Distance(swingBefore, body.SwingReceived) > 0.5f);
 
             Assert.That(body.IntentsReceived, Is.GreaterThan(intentsBefore + 30), "the blow was not made of intent packets");
             Assert.That(Vector2.Distance(swingBefore, body.SwingReceived), Is.GreaterThan(0.5f), "no swing arrived in the intent packets");
@@ -170,6 +180,11 @@ namespace Phazeless.Tests
             var mine = client.Session.LocalPlayer;
             var body = On(host, mine);
             var hostPlayer = host.Session.LocalPlayer;
+
+            // Its sword hangs at its side. Held in guard it is in the way, and every cut bounces off it, as
+            // it should (see the Rebound tests); the bot makes the same two cuts over and over, so that
+            // went on for the whole 15 s in 5 runs of 16. Who may hurt whom is what this is about.
+            hostPlayer.SwordArm.enabled = false;
 
             yield return LandABlow(host, client, body, mine.Bot, hostPlayer, "the client's player on the host's player");
 

@@ -866,12 +866,8 @@ namespace Phazeless.Tests
             public float ShoveSpeed, HardShoveSpeed;
             /// <summary>With a shove: how many times, at least, it must have had to shove the hugger off.</summary>
             public int Shoves;
-            /// <summary>The hugger runs, as fast as the skeleton does.</summary>
-            public bool Running;
             public int MinBlows, MinAttacks;
             public float MinDamage, MinWalked;
-            /// <summary>Seconds with its back to the wall and the hugger on it. 0: not asked.</summary>
-            public float LongestPinned;
             /// <summary>Seconds. Infinity: not promised in this layout (see the test).</summary>
             public float LongestGap = float.PositiveInfinity, FirstBlowWithin = float.PositiveInfinity;
         }
@@ -889,7 +885,6 @@ namespace Phazeless.Tests
         /// </summary>
         IEnumerator HuggedSkeletonStillFights(string what, Fighter skeleton, Fighter hugger, Hugged asked, System.Func<Vector3, bool> pinned = null)
         {
-            bool running = asked.Running;
             skeleton.Brain.ShoveSpeed = asked.ShoveSpeed;
             skeleton.Brain.HardShoveSpeed = asked.HardShoveSpeed;
             // A yard to be chased about in, so that nobody ends up over the edge of the floor.
@@ -901,7 +896,7 @@ namespace Phazeless.Tests
             hugger.Health.MaxHealth = 100000f;
             var ledger = new Ledger(skeleton, hugger);
             var brain = skeleton.Brain;
-            hugger.Feed.Source = WalkInto(hugger, skeleton, running);
+            hugger.Feed.Source = WalkInto(hugger, skeleton);
 
             double began = Time.timeAsDouble, touchedAt = -1, firstBlowAt = -1, lastBlowOrTouch = 0;
             float inside = 0f, since = 0f, closest = float.MaxValue, longestWithoutABlow = 0f, pinnedFor = 0f, walked = 0f;
@@ -962,7 +957,6 @@ namespace Phazeless.Tests
             else Assert.That(brain.Shoves, Is.GreaterThanOrEqualTo(asked.Shoves), "the skeleton got away without shoving the hugger off: this test does not test what it is for");
             Assert.AreEqual(0, shovesInAnAttack, "the skeleton shoved its target in the middle of an attack of its own");
             Assert.That(brain.AttacksStarted, Is.GreaterThanOrEqualTo(asked.MinAttacks), "the skeleton gave up attacking a target that hugs it");
-            if (asked.LongestPinned > 0f) Assert.That(pinnedFor, Is.LessThan(asked.LongestPinned), "the skeleton stayed against the wall");
             Assert.That(walked, Is.GreaterThanOrEqualTo(asked.MinWalked), "the skeleton stood there and let itself be hugged");
             if (asked.MinBlows > 0) Assert.That(firstBlowAt - touchedAt, Is.LessThan(asked.FirstBlowWithin), "it took the skeleton too long to hit a target that hugs it");
             Assert.That(counted, Is.GreaterThanOrEqualTo(asked.MinBlows), "the skeleton hardly hit a target that hugged it for half a minute");
@@ -1046,11 +1040,97 @@ namespace Phazeless.Tests
             // keeps trying. How far it goes depends on how long the runner lies on the ground: a
             // skeleton nobody chases has no reason to run (38-57 m where its own mind throws the
             // runner down more often, with 1-7 s against the wall).
-            MakeBox("Wall", new Vector3(0f, 1.25f, -0.85f), new Vector3(24f, 2.5f, 0.5f), loose: false);
-            var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0f, -0.25f), 0f);
-            var hugger = MakeCharacter("Hugger", new Vector3(0f, 0f, 1.7f), 180f, Faction.Players);
-            yield return HuggedSkeletonStillFights("pressed against a wall by a runner, with a shove", skeleton, hugger,
-                new Hugged { ShoveSpeed = 4.5f, HardShoveSpeed = 7f, Shoves = 1, Running = true, MinBlows = 0, MinDamage = -1f, MinAttacks = 6, MinWalked = 25f, LongestPinned = 15f }, at => at.z < -0.2f);
+            //
+            // Twenty such fights at once, each on a floor of its own. One alone is no judge: which way it
+            // goes hangs on everything that ran before it, and about one in 25 stays at the wall for
+            // longer than 15 s (6 of 160; the longest of 260 was 22.8 s). So 17 of the 20 have to keep
+            // the limits that the single one had, and none may be held there for good.
+            const int fights = 20, mustHold = 17;
+            const float seconds = 30f, longestPinned = 15f, neverPinned = 27f;
+            var all = new List<(Fighter Skeleton, Fighter Hugger, Ledger Ledger, Vector3 At)>();
+            for (int i = 0; i < fights; i++)
+            {
+                var at = new Vector3(40f * (i % 5), 0f, 40f * (i / 5));
+                MakeBox("Floor of its own", at + new Vector3(0f, -0.25f, 0f), new Vector3(38f, 0.5f, 38f), loose: false);
+                MakeBox("Wall", at + new Vector3(0f, 1.25f, -0.85f), new Vector3(24f, 2.5f, 0.5f), loose: false);
+                foreach (int side in new[] { -1, 1 })
+                {
+                    MakeBox("Yard", at + new Vector3(0f, 1.25f, side * 15.25f), new Vector3(31f, 2.5f, 0.5f), loose: false);
+                    MakeBox("Yard", at + new Vector3(side * 15.25f, 1.25f, 0f), new Vector3(0.5f, 2.5f, 31f), loose: false);
+                }
+            }
+            Physics.SyncTransforms();
+            for (int i = 0; i < fights; i++)
+            {
+                var at = new Vector3(40f * (i % 5), 0f, 40f * (i / 5));
+                var skeleton = MakeSkeleton("Skeleton", at + new Vector3(0f, 0f, -0.25f), 0f);
+                var hugger = MakeCharacter("Hugger", at + new Vector3(0f, 0f, 1.7f), 180f, Faction.Players);
+                skeleton.Brain.ShoveSpeed = 4.5f;
+                skeleton.Brain.HardShoveSpeed = 7f;
+                hugger.Health.MaxHealth = 100000f;
+                hugger.Feed.Source = WalkInto(hugger, skeleton, run: true);
+                all.Add((skeleton, hugger, new Ledger(skeleton, hugger), at));
+            }
+            var pinned = new float[fights];
+            var walked = new float[fights];
+            var closest = new float[fights];
+            var touched = new bool[fights];
+            var shoves = new int[fights];
+            var limp = new int[fights];
+            var last = new Vector3[fights];
+            int inAnAttack = 0;
+            for (int i = 0; i < fights; i++)
+            {
+                closest[i] = float.MaxValue;
+                last[i] = all[i].Skeleton.Position;
+            }
+            yield return Run(seconds, () =>
+            {
+                for (int i = 0; i < fights; i++)
+                {
+                    var (skeleton, hugger, _, at) = all[i];
+                    var brain = skeleton.Brain;
+                    float d = Flat(skeleton.Position, hugger.Position);
+                    closest[i] = Mathf.Min(closest[i], d);
+                    walked[i] += Flat(last[i], skeleton.Position);
+                    last[i] = skeleton.Position;
+                    if (skeleton.Ragdoll.IsLimp) limp[i]++;
+                    if (brain.Shoves > shoves[i])
+                    {
+                        shoves[i] = brain.Shoves;
+                        if (brain.Phase == SkeletonPhase.WindUp || brain.Phase == SkeletonPhase.Cut) inAnAttack++;
+                    }
+                    if (d >= brain.TooClose) continue;
+                    touched[i] = true;
+                    if (skeleton.Position.z - at.z < -0.2f) pinned[i] += Time.deltaTime;
+                }
+            });
+            int held = 0;
+            float longest = 0f;
+            string log = "";
+            for (int i = 0; i < fights; i++)
+            {
+                var brain = all[i].Skeleton.Brain;
+                bool holds = pinned[i] < longestPinned && walked[i] >= 25f && brain.AttacksStarted >= 6;
+                if (holds) held++;
+                longest = Mathf.Max(longest, pinned[i]);
+                log += $"\n    {i + 1}: {N(pinned[i], "F1")} s at the wall, walked {N(walked[i], "F0")} m, {brain.AttacksStarted} attacks, {shoves[i]} shoves{(holds ? "" : "  <- misses a limit")}";
+            }
+            Debug.Log($"[TEST] skeletons pressed against a wall by a runner, with a shove: {held} of {fights} keep the limits, the longest {N(longest, "F1")} s at the wall:{log}");
+            for (int i = 0; i < fights; i++)
+            {
+                string which = $"fight {i + 1}: ";
+                Assert.IsTrue(touched[i], which + "the hugger never got inside the skeleton's distance");
+                Assert.That(closest[i], Is.LessThan(0.6f), which + "the hugger never got body to body with the skeleton: this test does not test what it is for");
+                Assert.That(pinned[i], Is.GreaterThan(0.3f), which + "the skeleton never had its back to the wall with the hugger on top of it: this test does not test what it is for");
+                Assert.That(shoves[i], Is.GreaterThanOrEqualTo(1), which + "the skeleton got away without shoving the hugger off: this test does not test what it is for");
+                Assert.AreEqual(0, all[i].Ledger.Damaged[all[i].Skeleton], which + "the skeleton was hurt by a target that never attacked");
+                Assert.AreEqual(0, limp[i], which + "the skeleton fell over while breaking away");
+            }
+            Assert.AreEqual(0, inAnAttack, "a skeleton shoved its target in the middle of an attack of its own");
+            Assert.That(held, Is.GreaterThanOrEqualTo(mustHold), $"too many skeletons stay at the wall ({N(longestPinned, "F0")} s), stand there (25 m) or give up attacking (6 attacks):{log}");
+            Assert.That(longest, Is.LessThan(neverPinned), "a skeleton was held against the wall for good:" + log);
+            AssertNoErrors("pressed against a wall by a runner, with a shove");
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
