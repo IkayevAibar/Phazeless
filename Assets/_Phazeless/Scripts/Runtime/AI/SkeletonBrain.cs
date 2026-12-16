@@ -87,13 +87,16 @@ namespace Phazeless.AI
     /// is, and between attacks the arm parries by itself, as a player's does, but only a share
     /// of the swings (<see cref="ParryChance"/>).
     ///
+    /// That is the Scripted mind. In the Committed mode there is another, the default: see
+    /// <see cref="Mind"/> and SkeletonBrain.Tactics.cs.
+    ///
     /// Deterministic: no UnityEngine.Random. The little variety it has (the pause between
     /// attacks, which way to sidestep) comes from its own generator, seeded by <see cref="Seed"/>.
     /// </summary>
     [RequireComponent(typeof(ActiveRagdoll))]
     [RequireComponent(typeof(CharacterIntentDriver))]
     [DisallowMultipleComponent]
-    public class SkeletonBrain : MonoBehaviour
+    public partial class SkeletonBrain : MonoBehaviour
     {
         [Header("Senses")]
         [Tooltip("Metres. A living hostile character this close becomes the target.")]
@@ -291,6 +294,7 @@ namespace Phazeless.AI
         {
             _ragdoll = GetComponent<ActiveRagdoll>();
             _driver = GetComponent<CharacterIntentDriver>();
+            AwakeTactics();
         }
 
         void Update()
@@ -305,7 +309,8 @@ namespace Phazeless.AI
             if (CommittedArm)
             {
                 _arm.SwingSpeed = SwingSpeed;
-                _arm.ParryChance = ParryChance;
+                if (Tactical) SetParry();
+                else _arm.ParryChance = ParryChance;
             }
 
             var intent = Decide(dt);
@@ -322,6 +327,7 @@ namespace Phazeless.AI
             if (!CanAct())
             {
                 if (Phase != SkeletonPhase.Down) EndAttack(RegainSeconds);
+                ForgetTheFight();
                 _cooldown = Mathf.Max(_cooldown, RegainSeconds);
                 Phase = SkeletonPhase.Down;
                 Target = ValidTarget(Target) ? Target : null;
@@ -365,11 +371,18 @@ namespace Phazeless.AI
 
             if (attacking)
             {
-                ContinueAttack(ref intent, dir, distance, dt);
+                if (Tactical) ContinueStrike(ref intent, dir, dt);
+                else ContinueAttack(ref intent, dir, distance, dt);
                 return intent;
             }
 
             Phase = _cooldown > 0f ? SkeletonPhase.Recover : SkeletonPhase.Chase;
+            if (Tactical)
+            {
+                if (!Fight(ref intent, dir, distance, dt)) Move(ref intent, dir, distance, dt);
+                else if (_strike && _cooldown <= 0f && ArmReady()) Strike(ref intent);
+                return intent;
+            }
             Move(ref intent, dir, distance, dt);
 
             // Normally it attacks from its distance and standing still (a body still walking in

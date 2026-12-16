@@ -111,7 +111,7 @@ namespace Phazeless.Duel
             _overFor = 0f;
             Duel = AiDuel.Create(Vector3.zero, LeftFighter, RightFighter, Seed + _round, TimeLimit, LeftLoadout, RightLoadout);
             _round++;
-            Log($"begins: {LeftFighter} ({Duel.Left.Loadout.Name()}) vs {RightFighter} ({Duel.Right.Loadout.Name()}) seed={Duel.Seed} combat={CombatSettings.CurrentMode}");
+            Log($"begins: {LeftFighter} ({Duel.Left.Loadout.Name()}) vs {RightFighter} ({Duel.Right.Loadout.Name()}) seed={Duel.Seed} combat={CombatSettings.CurrentMode} skeletons={AI.SkeletonTuning.CurrentMind} skill={AI.SkeletonTuning.CurrentSkill.ToString("F2", CultureInfo.InvariantCulture)}");
         }
 
         void Update()

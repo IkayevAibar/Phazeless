@@ -27,6 +27,7 @@ namespace Phazeless.Combat
         public PoiseTuning Poise = new PoiseTuning();
         public GuardTuning Guard = new GuardTuning();
         public SwingTuning Swings = new SwingTuning();
+        public AI.SkeletonTuning Skeletons = new AI.SkeletonTuning();
 
         static CombatSettings s_active;
         static CombatMode? s_mode;

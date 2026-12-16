@@ -1224,8 +1224,10 @@ namespace Phazeless.Tests
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
             var a = MakeCharacter("A", new Vector3(0f, 0f, 3f), 180f, Faction.Players);
             a.Health.MaxHealth = 100000f;
+            a.Arm.AutoParry = false; // the first blow has to land
             var ledger = new Ledger(skeleton, a);
             var brain = skeleton.Brain;
+            brain.Mind = SkeletonMind.Scripted; // what this one decides; the other mind follows up on whoever lies there
             brain.ShoveSpeed = 0f;
             brain.SwitchMargin = 0.05f;
             yield return RunUntil(() => ledger.Count(skeleton, a) >= 1, 12f);
@@ -1542,6 +1544,7 @@ namespace Phazeless.Tests
             target.Health.MaxHealth = 100000f;
             var ledger = new Ledger(skeleton, target);
             var brain = skeleton.Brain;
+            brain.Mind = SkeletonMind.Scripted; // what this one decides; the other mind follows up on whoever lies there
             brain.ShoveSpeed = 0f;
             yield return RunUntil(() => brain.Phase == SkeletonPhase.WindUp, 12f);
             Assert.AreEqual(SkeletonPhase.WindUp, brain.Phase, "the skeleton did not begin an attack");
@@ -1580,6 +1583,7 @@ namespace Phazeless.Tests
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
             var player = MakeCharacter("Player", new Vector3(0f, 0f, 3f), 180f, Faction.Players);
             player.Health.MaxHealth = 100000f;
+            player.Arm.AutoParry = false; // the first blow has to land
             var ledger = new Ledger(skeleton, player);
             var brain = skeleton.Brain;
             yield return RunUntil(() => ledger.Count(skeleton, player) >= 1, 12f);

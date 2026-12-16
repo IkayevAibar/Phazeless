@@ -133,10 +133,11 @@ namespace Phazeless.Tests
                 Assert.IsTrue(mine.SwordArm.Sword.Body.isKinematic, "the client's copy is simulated");
                 Assert.That(mine.PosesReceived, Is.GreaterThan(received));
                 Assert.AreEqual(dropped, mine.PosesDropped, "snapshots were thrown away over it");
-                // In the same place, the weapon and the shield both.
-                Assert.That(Vector3.Distance(mine.SwordArm.Sword.transform.position, real.SwordArm.Sword.Body.position), Is.LessThan(0.05f), "weapon");
-                if (wanted.HasShield())
-                    Assert.That(Vector3.Distance(mine.SwordArm.Shield.transform.position, real.SwordArm.Shield.transform.position), Is.LessThan(0.05f), "shield");
+                // In the same place, the weapon and the shield both, as soon as the arm has settled
+                // (the client shows it a tenth of a second late).
+                yield return WaitUntil(() => Vector3.Distance(mine.SwordArm.Sword.transform.position, real.SwordArm.Sword.Body.position) < 0.05f &&
+                                             (!wanted.HasShield() || Vector3.Distance(mine.SwordArm.Shield.transform.position, real.SwordArm.Shield.transform.position) < 0.05f),
+                    5f, "the client to show the weapon and the shield where they are: " + wanted.Name());
             }
             Assert.AreEqual(health, real.Health.Current, "changing weapons is no cure");
 
@@ -156,6 +157,44 @@ namespace Phazeless.Tests
             AssertShows(host.Session.PlayerOf(client.Session.Manager.LocalClientId), Loadout.SwordShield, "after a respawn");
             yield return Run(0.3f);
             CollectionAssert.IsEmpty(_errors);
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_LateJoiner_SeesBothPoolsOfAFightUnderWay_AndHowItGoesOn()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            SetSkeletons(host, 1);
+            yield return StartHost(host);
+            var skeleton = SkeletonOf(host);
+            var player = host.Session.LocalPlayer;
+            void Beat(NetCharacter who, float blunt, float penetrating) => who.Health.ApplyHit(new HitInfo
+            {
+                Part = BodyPartId.Chest, Blunt = blunt, Penetrating = penetrating, Damage = blunt + penetrating, Point = who.Ragdoll.Pelvis.position,
+            });
+            Beat(skeleton, 20f, 5f);
+            Beat(player, 6f, 30f);
+            yield return Run(0.3f);
+
+            var late = MakePeer("Late", ownPhysics: true, bot: new BotScript());
+            yield return Join(host, late);
+            // Netcode may begin with the value before the last change and send the change right after.
+            IEnumerator Told(NetCharacter real) => WaitUntil(() => On(late, real).Health.Wounds == real.Health.Wounds, 5f, "the late joiner to be told of " + real.name);
+            yield return Told(skeleton);
+            yield return Told(player);
+            void AssertSame(NetCharacter real, string when)
+            {
+                var shown = On(late, real);
+                Assert.IsTrue(shown.Health.HasTwoPools, when);
+                Assert.AreEqual(real.Health.Wounds, shown.Health.Wounds, when);
+                Assert.AreEqual(real.Health.Daze, shown.Health.Daze, when);
+                Assert.AreNotEqual(shown.Health.Wounds, shown.Health.Daze, when + ": the test shows nothing");
+                Assert.That(shown.Health.Daze, Is.LessThan(shown.Health.MaxHealth), when);
+            }
+            AssertSame(skeleton, "the skeleton, on joining");
+            AssertSame(player, "the player, on joining");
+            Beat(skeleton, 10f, 2f);
+            yield return Told(skeleton);
+            AssertSame(skeleton, "the skeleton, later");
         }
 
         [UnityTest, InCombatMode(CombatMode.FreeAim)]
@@ -641,6 +680,7 @@ namespace Phazeless.Tests
             yield return null;
 
             var skeleton = SkeletonOf(host);
+            skeleton.Brain.Mind = SkeletonMind.Scripted; // it stands still enough to be cut down blow by blow
             var shown = On(client, skeleton);
             Assert.AreEqual(health, skeleton.Health.MaxHealth, "the networked skeleton's health on the host");
             Assert.AreEqual(health, skeleton.Health.Current);
