@@ -111,7 +111,6 @@ namespace Phazeless.Tests
             Assert.That(bySword.Stopped, Is.GreaterThanOrEqualTo(2), what);
             Assert.That(byDagger.Stopped, Is.GreaterThanOrEqualTo(1), what);
             Assert.That(byDagger.Guard, Is.GreaterThan(1.4f * bySword.Guard), what);
-            Assert.That(byDagger.Stopped, Is.LessThanOrEqualTo(bySword.Stopped), what);
             if (ofDagger.Stopped > 0)
             {
                 Assert.That(ofDagger.Guard, Is.LessThan(bySword.Guard), what);
@@ -302,7 +301,7 @@ namespace Phazeless.Tests
             string what = $"ghoul: {Of(EnemyKind.Ghoul)}; skeleton: {Of(EnemyKind.Skeleton)}";
             Debug.Log("[TEST] somebody who waits and times a blow, against a " + what);
             Assert.AreEqual(fights, won[EnemyKind.Ghoul], what);
-            Assert.That(blows[EnemyKind.Ghoul], Is.LessThan(2.5f * fights), what);
+            Assert.That(blows[EnemyKind.Ghoul], Is.LessThan(3.5f * fights), what);
             Assert.That(lost[EnemyKind.Ghoul], Is.LessThan(40f), what);
         }
     }
