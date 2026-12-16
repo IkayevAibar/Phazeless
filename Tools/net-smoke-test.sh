@@ -568,12 +568,12 @@ IH="$OUT/ihost.log"; G="$OUT/iclientG.log"; L="$OUT/iclientL.log"
 launch_dungeon ihost -phazelessHost "$((PORT + 4))" -phazelessDungeonSeed 12 -phazelessRooms 4 -phazelessAutopilot -phazelessAutoTake -phazelessQuitAfter 110
 IH_PID=$LAST_PID; G_PID=""; L_PID=""
 if wait_for "$IH" "\[PhazelessNet\] floor epoch=1 " 90 "the sixth round's host to build its floor"; then
-  # The client says it starts with a mace: the two players then want different things.
-  launch_dungeon iclientG -phazelessJoin "127.0.0.1:$((PORT + 4))" -phazelessAutopilot -phazelessAutoTake -phazelessLoadout mace -phazelessQuitAfter 100
+  # The client says it starts with a halberd: the two players then want different things, and a shield costs it the halberd.
+  launch_dungeon iclientG -phazelessJoin "127.0.0.1:$((PORT + 4))" -phazelessAutopilot -phazelessAutoTake -phazelessLoadout halberd -phazelessQuitAfter 100
   G_PID=$LAST_PID
   wait_for "$G" "\[PhazelessNet\] holds net=[0-9]+ kind=Player mine=1 " 60 "client G to have a player"
   G_NET=$(facts "$G" "\[PhazelessNet\] holds net=[0-9]+ kind=Player mine=1 " | head -1 | value x net)
-  wait_for "$IH" "\[PhazelessNet\] holds net=$G_NET kind=Player mine=0 loadout=mace" 20 "the host to give client G the mace it starts with" && pass "dungeon host: client G (net=$G_NET) starts with the mace it asked for"
+  wait_for "$IH" "\[PhazelessNet\] holds net=$G_NET kind=Player mine=0 loadout=halberd" 20 "the host to give client G the halberd it starts with" && pass "dungeon host: client G (net=$G_NET) starts with the halberd it asked for"
   wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ kind=[a-z]+ dropped" 90 "a dead skeleton to drop its weapon" && pass "dungeon host: a dead skeleton dropped its weapon"
   wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_0" 90 "the host's player to pick something up" && pass "dungeon host: its own player picked something up"
   wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_1" 90 "client G's player to pick something up" && pass "dungeon host: client G's player picked something up"
