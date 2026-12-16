@@ -167,11 +167,13 @@ namespace Phazeless.Tests
                 Drive(host, _ => dt => act != null ? act(dt) : new CharacterIntent());
                 Drive(client, null);
                 yield return StartHost(host);
-                yield return Join(host, client);
-                yield return RunFor(0.5f);
+                // (Something lies there already when the client comes: it fell before its time.)
+                yield return Lay(host, ItemKind.Axe, host.Session.LocalPlayer.Ragdoll.Pelvis.position + Vector3.left, _ => { });
                 var onHost = new Heard(host);
                 var onClient = new Heard(client);
-                yield return RunFor(0.5f);
+                yield return Join(host, client);
+                yield return RunFor(1f);
+                Assert.AreEqual(1, Field(client).Items.Count(i => i.Shown), "the client does not show what lies there");
                 Assert.AreEqual(0, onClient.Loud, "joining is not quiet: " + onClient);
                 yield return DoEverything(host, host.Session.LocalPlayer.Body, s => act = s);
                 AssertEverythingShown(onHost, "host");
@@ -224,6 +226,11 @@ namespace Phazeless.Tests
                 var his = OnHost(host, client);
                 var hosts = host.Session.LocalPlayer;
                 var skeleton = Kind(host, NetCharacterKind.Skeleton)[0];
+                // It is told of a blow before it shows it: what is heard waits for the picture.
+                double told = 0;
+                var waited = new List<double>();
+                foreach (var c in client.Session.Characters) c.Health.Damaged += (_, __) => told = Time.timeAsDouble;
+                onClient.Hub.Happened += e => { if (e.Sound == SoundKind.BoneCut || e.Sound == SoundKind.FleshCut) waited.Add(Time.timeAsDouble - told); };
                 IEnumerator Blow(NetCharacter victim, GameObject by)
                 {
                     var hit = new HitInfo { Part = BodyPartId.Chest, Point = victim.Ragdoll.Part(BodyPartId.Chest).transform.position, Damage = 15f, Cutting = 15f, Attacker = by };
@@ -240,6 +247,8 @@ namespace Phazeless.Tests
                 Assert.AreEqual((1, 2), Kicks(), "the host's player struck");
                 yield return Blow(hosts, skeleton.Body);
                 Assert.AreEqual((2, 2), Kicks(), "the host's player was struck");
+                Assert.AreEqual(4, waited.Count);
+                foreach (double w in waited) Assert.That(w, Is.InRange(NetProtocol.InterpolationDelay - 1e-3, NetProtocol.InterpolationDelay + 0.1), "the blow is not heard when it is seen");
                 AssertNoErrors("kicks in co-op");
             }
             finally { FeedbackHub.PresentInBatchMode = false; }
