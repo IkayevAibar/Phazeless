@@ -418,6 +418,21 @@ namespace Phazeless.Character
         /// </summary>
         public void Stagger(float strengthCap) => Strength = Mathf.Min(Strength, Mathf.Clamp01(strengthCap));
 
+        /// <summary>
+        /// Shove the whole body, whatever it carries included, without turning or bending it. For
+        /// <paramref name="seconds"/> its feet find little hold, so it slides and stumbles on
+        /// instead of stopping at once. Longer of two shoves counts, they do not add up in time.
+        /// </summary>
+        public void Shove(Vector3 velocityChange, float seconds)
+        {
+            if (IsPuppet || Parts == null || velocityChange.sqrMagnitude < 1e-6f) return;
+            foreach (var p in Parts) p.Body.AddForce(velocityChange, ForceMode.VelocityChange);
+            foreach (var held in _attachments) held.AddForce(velocityChange, ForceMode.VelocityChange);
+            _shovedUntil = Mathf.Max(_shovedUntil, Time.fixedTime + seconds);
+        }
+        const float ShovedFooting = 0.2f;
+        float _shovedUntil;
+
         /// <summary>Instant velocity kick to one bone, e.g. a shove. Strong kicks may knock down.</summary>
         public void ApplyImpact(BodyPartId id, Vector3 velocityChange, float knockdownThreshold = 6f)
         {
@@ -772,6 +787,7 @@ namespace Phazeless.Character
             }
             var accel = (desired - HorizontalVelocity) * MoveResponsiveness;
             accel = Vector3.ClampMagnitude(accel, MaxMoveAcceleration);
+            if (Time.fixedTime < _shovedUntil) accel *= ShovedFooting;
             // The trunk is driven, the limbs are carried along. The chest gets the share for what hangs
             // from it (itself, head, arms): pushed through the pelvis alone, a hard stop or reversal
             // would have to go through the spine joint and folds the chest 25 - 40 degrees forward.

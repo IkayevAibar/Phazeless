@@ -54,6 +54,8 @@ namespace Phazeless.Combat
         public CombatMode Mode;
         [Tooltip("Pools, poise and knockdown in the Committed mode. This character's own copy.")]
         public PoiseTuning PoiseRules;
+        [Tooltip("What this character takes of each type of damage. Its own copy.")]
+        public DamageResistance Takes;
 
         /// <summary>
         /// Hit points left, never above MaxHealth. At full health (before the first hit and after
@@ -109,6 +111,7 @@ namespace Phazeless.Combat
             _ragdoll = GetComponent<ActiveRagdoll>();
             Mode = CombatSettings.CurrentMode;
             PoiseRules = CombatSettings.Active.Poise.Clone();
+            Takes = CombatSettings.Active.PlayerTakes.Clone();
         }
 
         // Incapacitated is held only while this component is around to clear it again: a disabled
@@ -178,14 +181,16 @@ namespace Phazeless.Combat
 
         /// <summary>
         /// The Committed mode's hit. Returns what the two pools lost together. A hit that says
-        /// nothing about its parts (<see cref="HitInfo.Damage"/> alone) is all penetrating.
+        /// nothing about its parts (<see cref="HitInfo.Damage"/> alone) is all penetrating, and
+        /// nothing resists it.
         /// </summary>
         float ApplySplitHit(in HitInfo hit)
         {
             float factor = PartMultiplier(hit.Part) * BodyPartMultiplier(hit.Part);
-            bool split = hit.Blunt > 0f || hit.Penetrating > 0f;
-            float blunt = split ? Mathf.Max(0f, hit.Blunt * factor) : 0f;
-            float penetrating = (split ? Mathf.Max(0f, hit.Penetrating) : hit.Damage) * factor;
+            bool split = hit.Type != DamageType.None;
+            float force = split ? Mathf.Max(0f, hit.Blunt * factor) : 0f;
+            float blunt = force * Takes.Blunt;
+            float penetrating = (split ? Mathf.Max(0f, hit.Cutting) * Takes.Cutting + Mathf.Max(0f, hit.Piercing) * Takes.Piercing : hit.Damage) * factor;
             float wound = penetrating * PoiseRules.PenetratingDrain, daze = blunt * PoiseRules.BluntDrain;
             float final = wound + daze;
             if (!(final > 0f)) return 0f; // also rejects NaN
@@ -197,7 +202,7 @@ namespace Phazeless.Combat
             Poise = Mathf.Max(Mathf.Min(PoiseRules.Floor, Poise), Poise * (1f - PoiseRules.LossShare(blunt, penetrating)));
             Damaged?.Invoke(hit, final);
 
-            Push(in hit, blunt);
+            Push(in hit, force);
             if (Current <= 0f)
             {
                 Die(); // no-op if a Damaged handler already killed with a re-entrant ApplyHit
@@ -216,13 +221,52 @@ namespace Phazeless.Combat
             return final;
         }
 
-        /// <summary>A heavy blunt blow shoves the bone it hit, the way the blade was going.</summary>
+        /// <summary>
+        /// A blow on this character's guard: nothing gets through to its health, but the force of
+        /// it may (<see cref="WeaponStats.GuardShove"/>, <see cref="WeaponStats.GuardShake"/>).
+        /// It staggers; it never knocks down.
+        /// </summary>
+        public void TakeThroughGuard(Vector3 shove, float poiseShare)
+        {
+            if (Mode != CombatMode.Committed || IsDead || IsReplica || !isActiveAndEnabled || _ragdoll == null || _ragdoll.IsPuppet) return;
+            if (poiseShare > 0f)
+            {
+                float left = Poise * (1f - Mathf.Clamp(poiseShare, 0f, PoiseRules.MaxLossShare));
+                Poise = Mathf.Min(Poise, Mathf.Max(left, PoiseRules.CollapsePoise + 0.05f));
+                _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
+            }
+            Shove(shove);
+        }
+
+        void Shove(Vector3 velocity)
+        {
+            velocity.y = 0f;
+            velocity = Vector3.ClampMagnitude(velocity, PoiseRules.MaxShoveSpeed);
+            _ragdoll.Shove(velocity, velocity.magnitude * PoiseRules.ShoveSecondsPerSpeed);
+        }
+
+        /// <summary>
+        /// Which way a blow from <paramref name="attacker"/> drives this body: away from it, and
+        /// half as much the way the weapon was going. Level, length 1 (or 0 if nothing says).
+        /// </summary>
+        public Vector3 DrivenTowards(GameObject attacker, Vector3 weaponVelocity)
+        {
+            weaponVelocity.y = 0f;
+            var along = weaponVelocity.normalized;
+            if (attacker == null || _ragdoll == null || !attacker.TryGetComponent<ActiveRagdoll>(out var other)) return along;
+            var away = _ragdoll.Pelvis.position - other.Pelvis.position;
+            away.y = 0f;
+            return (away.normalized + 0.5f * along).normalized;
+        }
+
+        /// <summary>A heavy blunt blow shoves the bone it hit, the way the blade was going, and the whole body with it.</summary>
         void Push(in HitInfo hit, float blunt)
         {
             if (_ragdoll == null || _ragdoll.IsPuppet || PoiseRules.PushMinBlunt <= 0f || blunt < PoiseRules.PushMinBlunt) return;
             if (hit.Velocity.sqrMagnitude < 1e-4f) return;
             float speed = Mathf.Min(blunt * PoiseRules.PushSpeedPerBlunt, PoiseRules.MaxPushSpeed);
             _ragdoll.Part(hit.Part).Body.AddForce(hit.Velocity.normalized * speed, ForceMode.VelocityChange);
+            Shove(DrivenTowards(hit.Attacker, hit.Velocity) * (blunt * PoiseRules.ShovePerBlunt));
         }
 
         /// <summary>Full health, strength comes back, raises Revived.</summary>

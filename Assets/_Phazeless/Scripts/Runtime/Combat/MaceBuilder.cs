@@ -11,7 +11,7 @@ namespace Phazeless.Combat
     /// </summary>
     public static class MaceBuilder
     {
-        public const float Mass = 1.4f;
+        public const float Mass = 2f;
         const float HaftStart = 0.12f;
         const float HeadZ = 0.64f;
         const float HeadSize = 0.12f;
@@ -45,7 +45,7 @@ namespace Phazeless.Combat
             head.size = Vector3.one * HeadSize;
             head.sharedMaterial = steel;
 
-            var mace = SwordBuilder.Hold(go, wielder, shaft, Length, Mass, 0.40f, new Vector3(0.10f, 0.10f, 0.02f));
+            var mace = SwordBuilder.Hold(go, wielder, shaft, Length, Mass, 0.48f, new Vector3(0.11f, 0.11f, 0.02f));
             mace.Head = head;
             mace.BladeStart = HaftStart;
             mace.Stats = CombatSettings.Active.Mace.Clone();

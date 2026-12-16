@@ -297,7 +297,7 @@ namespace Phazeless.Tests
             yield return Run(0.6f);
             float bare = f.Ragdoll.TotalMass - f.Arm.Sword.Body.mass;
             float armSpring = f.Ragdoll.Part(BodyPartId.UpperArmL).BaseSpring;
-            f.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 20f, Penetrating = 20f, Point = f.Position });
+            f.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 20f, Cutting = 20f, Point = f.Position });
             float health = f.Health.Current;
             yield return Run(1.5f);
             int told = 0;

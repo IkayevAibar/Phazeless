@@ -86,14 +86,14 @@ namespace Phazeless.Tests
         }
 
         [Test]
-        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion5()
+        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion6()
         {
             Assert.AreEqual(Faction.Players, NetCharacter.FactionOf(NetCharacterKind.Player));
             Assert.AreEqual(Faction.Neutral, NetCharacter.FactionOf(NetCharacterKind.Dummy));
             Assert.AreEqual(Faction.Undead, NetCharacter.FactionOf(NetCharacterKind.Skeleton));
             Assert.AreEqual(2, (int)NetCharacterKind.Skeleton);
-            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts.
-            Assert.AreEqual(5, NetProtocol.Version, "a new kind of character on the wire needs a new protocol version");
+            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts; 6: the type of a hit.
+            Assert.AreEqual(6, NetProtocol.Version, "a change on the wire needs a new protocol version");
         }
 
         static void AssertShows(NetCharacter character, Loadout loadout, string who)
@@ -115,7 +115,7 @@ namespace Phazeless.Tests
             yield return Join(host, client);
             var mine = client.Session.LocalPlayer;
             var real = On(host, mine);
-            real.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Penetrating = 10f, Point = real.Ragdoll.Pelvis.position });
+            real.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Cutting = 10f, Point = real.Ragdoll.Pelvis.position });
             float health = real.Health.Current;
             AssertShows(real, Loadout.Sword, "host, at first");
             AssertShows(mine, Loadout.Sword, "client, at first");
@@ -169,7 +169,7 @@ namespace Phazeless.Tests
             var player = host.Session.LocalPlayer;
             void Beat(NetCharacter who, float blunt, float penetrating) => who.Health.ApplyHit(new HitInfo
             {
-                Part = BodyPartId.Chest, Blunt = blunt, Penetrating = penetrating, Damage = blunt + penetrating, Point = who.Ragdoll.Pelvis.position,
+                Part = BodyPartId.Chest, Blunt = blunt, Cutting = penetrating, Damage = blunt + penetrating, Point = who.Ragdoll.Pelvis.position,
             });
             Beat(skeleton, 20f, 5f);
             Beat(player, 6f, 30f);

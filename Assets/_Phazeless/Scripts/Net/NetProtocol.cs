@@ -73,12 +73,12 @@ namespace Phazeless.Net
     /// health pool in a character's health, and the intent flags Thrust and Heavy. The combat mode itself is not on the wire: only the
     /// host simulates, so its mode is the session's. 5 - loadouts: what a character holds is in
     /// its NetCharacterInfo, what its player wants in the intent. A shield needs nothing in the
-    /// pose: it is part of the forearm.
+    /// pose: it is part of the forearm. 6 - the type of a hit's damage goes with its number.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 5;
+        public const ushort Version = 6;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;

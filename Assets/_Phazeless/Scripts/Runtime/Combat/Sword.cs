@@ -83,9 +83,10 @@ namespace Phazeless.Combat
         public float BladeStart = 0.12f;
         /// <summary>The arm that swings it (set by SwordArmController); null for a sword without one.</summary>
         public SwordArmController Arm { get; set; }
-        /// <summary>Committed mode: what the swing under way multiplies damage by, and whether it is a thrust. Set by the arm.</summary>
+        /// <summary>Committed mode: what the swing under way multiplies damage by, and what kind it is. Set by the arm.</summary>
         public float StrikeMultiplier { get; set; } = 1f;
-        public bool StrikeIsThrust { get; set; }
+        public SwingKind StrikeKind { get; set; }
+        public bool StrikeIsThrust => StrikeKind == SwingKind.Thrust;
 
         /// <summary>
         /// Set every step by SwordArmController: false while the wielder is limp or dead, and outside
@@ -299,7 +300,7 @@ namespace Phazeless.Combat
                 }
             }
             float best = 0f; // committed: the damage of the contact chosen so far
-            float bluntPart = 0f, penetratingPart = 0f;
+            DamageSplit parts = default; // in points of damage, not shares
 
             Health target = null;
             BodyPart targetPart = null;
@@ -325,11 +326,10 @@ namespace Phazeless.Combat
                 if (committed)
                 {
                     // Not the fastest contact: the one that does most, which depends on where on the blade it is.
-                    float d = SplitDamageFor(v, contact.point, out float blunt, out float penetrating);
+                    float d = SplitDamageFor(v, contact.point, out var split);
                     if (d <= best) continue;
                     best = d;
-                    bluntPart = blunt;
-                    penetratingPart = penetrating;
+                    parts = split;
                 }
                 else if (s <= speed) continue;
                 speed = s;
@@ -349,8 +349,9 @@ namespace Phazeless.Combat
                 Point = point,
                 Velocity = relative,
                 Damage = committed ? best : DamageFor(relative),
-                Blunt = bluntPart,
-                Penetrating = penetratingPart,
+                Blunt = parts.Blunt,
+                Cutting = parts.Cutting,
+                Piercing = parts.Piercing,
                 Attacker = Wielder != null ? Wielder.gameObject : null,
             };
             if (committed) Collect(target, in hit);
@@ -451,7 +452,14 @@ namespace Phazeless.Combat
             float seconds = ReboundSecondsFor(speed);
             if (seconds <= 0f) return false;
             ReboundTimeLeft = Mathf.Max(ReboundTimeLeft, seconds);
-            if (Mode == CombatMode.Committed && other.Arm != null) other.Arm.AbsorbBlow(DamageRules.Impact(speed) * StrikeMultiplier * Stats.GuardDamage, onShield);
+            if (Mode == CombatMode.Committed && other.Arm != null)
+            {
+                float impact = DamageRules.Impact(speed) * StrikeMultiplier;
+                other.Arm.AbsorbBlow(impact * Stats.GuardDamage, onShield);
+                var behind = other.Wielder != null ? other.Wielder.GetComponent<Health>() : null;
+                if (behind != null)
+                    behind.TakeThroughGuard(behind.DrivenTowards(Wielder != null ? Wielder.gameObject : null, _stepVelocity) * (impact * Stats.GuardShove), impact * Stats.GuardShake);
+            }
             Rebounded?.Invoke(other, speed, seconds);
             return true;
         }
@@ -494,22 +502,31 @@ namespace Phazeless.Combat
         public float BladeFraction(Vector3 worldPoint) => Mathf.InverseLerp(BladeStart, Length, ContactInSword(worldPoint).z);
 
         /// <summary>
-        /// Committed mode: base damage (both parts together) of the blade at
-        /// <paramref name="point"/> meeting something at <paramref name="relativeVelocity"/>.
-        /// Landing flat costs the penetrating part only.
+        /// Committed mode: base damage (all parts together) of the blade at
+        /// <paramref name="point"/> meeting something at <paramref name="relativeVelocity"/>, and
+        /// its <paramref name="parts"/> in points of damage. Landing flat costs what cuts and pierces only.
         /// </summary>
-        public float SplitDamageFor(Vector3 relativeVelocity, Vector3 point, out float blunt, out float penetrating)
+        public float SplitDamageFor(Vector3 relativeVelocity, Vector3 point, out DamageSplit parts)
         {
-            blunt = penetrating = 0f;
+            parts = default;
             float speed = relativeVelocity.magnitude;
             if (speed < 1e-3f) return 0f;
             float whole = DamageRules.Impact(speed) * DamageRules.DamagePerSpeed * StrikeMultiplier * Stats.DamageFactor
                           * Stats.PositionFactor(BladeFraction(point), StrikeIsThrust, DamageRules.TipLoss);
-            float share = StrikeIsThrust ? Stats.ThrustPenetratingShare : Stats.CutPenetratingShare;
+            var split = Stats.SplitFor(StrikeKind);
             float flat = Stats.HasEdge ? Vector3.Dot(relativeVelocity, _stepRotation * Vector3.right) / speed : 0f; // local X = flat normal
-            penetrating = whole * share * Mathf.Lerp(1f, DamageRules.FlatPenetration, flat * flat);
-            blunt = whole * (1f - share);
-            return blunt + penetrating;
+            float edge = whole * Mathf.Lerp(1f, DamageRules.FlatPenetration, flat * flat);
+            parts = new DamageSplit(whole * split.Blunt, edge * split.Cutting, edge * split.Piercing);
+            return parts.Blunt + parts.Cutting + parts.Piercing;
+        }
+
+        /// <summary>The same with what cuts and what pierces together.</summary>
+        public float SplitDamageFor(Vector3 relativeVelocity, Vector3 point, out float blunt, out float penetrating)
+        {
+            float all = SplitDamageFor(relativeVelocity, point, out var parts);
+            blunt = parts.Blunt;
+            penetrating = parts.Cutting + parts.Piercing;
+            return all;
         }
     }
 }

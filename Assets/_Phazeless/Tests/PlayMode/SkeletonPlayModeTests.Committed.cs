@@ -16,7 +16,7 @@ namespace Phazeless.Tests
     {
         static float Hit(Fighter on, float blunt, float penetrating, BodyPartId part = BodyPartId.Chest)
         {
-            var hit = new HitInfo { Part = part, Point = on.Ragdoll.Part(part).Body.position, Blunt = blunt, Penetrating = penetrating, Damage = blunt + penetrating };
+            var hit = new HitInfo { Part = part, Point = on.Ragdoll.Part(part).Body.position, Blunt = blunt, Cutting = penetrating, Damage = blunt + penetrating };
             return on.Health.ApplyHit(in hit);
         }
 
@@ -49,11 +49,13 @@ namespace Phazeless.Tests
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Committed_TwoPools_BluntDrainsItsOwnAtHalfTheRate_EitherOneEmptyKills()
+        public IEnumerator Committed_TwoPools_BluntDrainsItsOwnAtItsOwnRate_EitherOneEmptyKills()
         {
             var a = MakeCharacter("Cut", Vector3.zero, 0f, Faction.Players, false);
             var b = MakeCharacter("Beaten", new Vector3(5f, 0f, 0f), 0f, Faction.Players, false);
             yield return null;
+            Assert.AreEqual(1f, b.Health.PoiseRules.BluntDrain, "blunt damage counts as much as the rest");
+            b.Health.PoiseRules.BluntDrain = 0.5f; // a rate of its own, to tell it from the other's
             Hit(a, 0f, 40f);
             Hit(b, 40f, 0f);
             Assert.AreEqual(60f, a.Health.Wounds, 1e-3f);
@@ -124,6 +126,7 @@ namespace Phazeless.Tests
             yield return Run(0.1f);
             Assert.IsFalse(a.Ragdoll.IsLimp, "45 damage at once, over the FreeAim mode's threshold of 30, does not knock down by itself");
 
+            b.Health.PoiseRules.BluntDrain = 0.5f;
             int blows = 0;
             while (!b.Ragdoll.IsLimp && blows < 10)
             {
