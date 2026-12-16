@@ -1053,6 +1053,37 @@ namespace Phazeless.Tests
                 new Hugged { ShoveSpeed = 4.5f, HardShoveSpeed = 7f, Shoves = 1, Running = true, MinBlows = 0, MinDamage = -1f, MinAttacks = 6, MinWalked = 25f, LongestPinned = 15f }, at => at.z < -0.2f);
         }
 
+        [UnityTest]
+        public IEnumerator Skeleton_HeldOffItsFeetByAnotherBody_IsNotHelplessForGood()
+        {
+            // What happened in the test above, now and then: the runner got under the skeleton and
+            // held it a foot above the floor against the wall, and there it hung for the rest of the
+            // fight, "not on the ground" and so doing nothing. Here something of the bodies' layer
+            // (which is never ground) holds it up like that, between the legs.
+            int layer = LayerMask.NameToLayer(ActiveRagdoll.BodyLayerName);
+            Assert.That(layer, Is.GreaterThanOrEqualTo(0), "the project has no layer for bodies");
+            MakeBox("Saddle", new Vector3(0f, 0.95f, 0f), new Vector3(0.1f, 0.2f, 0.3f), loose: false).layer = layer;
+            MakeBox("Saddle front", new Vector3(0f, 0.98f, 0.2f), new Vector3(0.3f, 0.2f, 0.06f), loose: false).layer = layer;
+            MakeBox("Saddle back", new Vector3(0f, 0.98f, -0.2f), new Vector3(0.3f, 0.2f, 0.06f), loose: false).layer = layer;
+            Physics.SyncTransforms();
+            var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0.25f, 0f), 0f);
+            MakeCharacter("Target", new Vector3(0f, 0f, 1.2f), 180f, Faction.Players);
+            float held = 0f, longestDown = 0f, down = 0f, highest = 0f;
+            yield return Run(8f, () =>
+            {
+                float height = skeleton.Ragdoll.HeightAboveGround;
+                highest = Mathf.Max(highest, height);
+                if (height > 1.08f) held += Time.deltaTime;
+                down = skeleton.Brain.Phase == SkeletonPhase.Down ? down + Time.deltaTime : 0f;
+                longestDown = Mathf.Max(longestDown, down);
+            });
+            Debug.Log($"[TEST] skeleton held off its feet for {N(held)} s of 8 (pelvis up to {N(highest)} m above the floor): helpless for at most {N(longestDown)} s on end, attacks {skeleton.Brain.AttacksStarted}");
+            Assert.That(held, Is.GreaterThan(2f), "nothing held the skeleton up: this test does not test what it is for");
+            Assert.That(longestDown, Is.LessThan(1.5f), "a skeleton that another body holds off its feet does nothing");
+            Assert.That(skeleton.Brain.AttacksStarted, Is.GreaterThanOrEqualTo(1), "a skeleton that another body holds off its feet never attacks");
+            AssertNoErrors("skeleton held off its feet");
+        }
+
         [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Skeleton_WithAShove_ShovesOffARunnerThatPressesItAgainstAWall_AndThrowsItDownWhenItIsBackAtOnce_WithoutHurtingIt()
         {

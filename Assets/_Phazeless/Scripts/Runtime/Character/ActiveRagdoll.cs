@@ -44,6 +44,10 @@ namespace Phazeless.Character
     /// in for the arms and legs that would push it up); one that was thrown, shoved off its feet
     /// or walked off a ledge is not, however close to the ground it comes, until it lands: it
     /// is not carried, braked, steered, righted or turned in the air.
+    ///  - Held up: out of reach of the ground, but hardly moving, so something that is not ground
+    ///    holds it (another body that got under it and presses it against a wall). Nothing would
+    ///    ever end that: after <see cref="HeldUpSeconds"/> it counts as supported, so that it can
+    ///    turn, push itself off and fight. (At that height the support force carries nothing.)
     ///
     /// Who writes what:
     ///  - a controller (player input, AI, network) sets DesiredVelocity and FacingDirection;
@@ -206,6 +210,11 @@ namespace Phazeless.Character
         // A contact presses on the body from below, and a surface is ground, if its normal is within
         // about 60 and 45 degrees of vertical.
         const float MinContactNormalY = 0.5f;
+        // Out of reach of the ground and no faster than this (m/s) for this long: something holds it
+        // up (in free fall it would be at 4 m/s by then). Until it falls faster than HeldUpFall.
+        const float HeldUpSpeed = 0.5f;
+        const float HeldUpSeconds = 0.4f;
+        const float HeldUpFall = 1f;
         const float MinGroundNormalY = 0.7f;
         const float ShortestLeg = 0.4f;          // of thigh + shin; what SolveLeg can fold a leg to
         const float NeutralFootPress = 0.003f;   // as ProceduralGait.FootPress
@@ -225,6 +234,7 @@ namespace Phazeless.Character
         int _probeMask;
         float _lastContactTime = float.NegativeInfinity;
         bool _touchedDown;
+        float _heldUp;            // seconds it has rested, hardly moving, on something out of reach of the ground
         float _standLevel = float.NegativeInfinity; // height of the ground the pelvis was last within reach of
         float _legsPosedTime = float.NegativeInfinity;
         float _hipDrop, _thigh, _shin, _ankleHeight; // leg measurements, taken once from the bones
@@ -587,7 +597,9 @@ namespace Phazeless.Character
             float leaving = Pelvis.linearVelocity.y;
             if (GroundBody != null) leaving -= GroundBody.GetPointVelocity(GroundPoint).y;
             if (leaving > MaxRiseSpeed + LiftOffMargin) inReach = false;
-            if (!inReach) _touchedDown = false;
+            if (inReach || Mathf.Abs(leaving) > HeldUpFall) _heldUp = 0f;
+            else if (_heldUp < HeldUpSeconds) _heldUp = Pelvis.linearVelocity.magnitude < HeldUpSpeed ? _heldUp + Time.fixedDeltaTime : 0f;
+            if (!inReach) _touchedDown = _heldUp >= HeldUpSeconds;
             else if (TimeSinceContact <= 1.5f * Time.fixedDeltaTime) _touchedDown = true;
             IsGrounded = _touchedDown;
         }
