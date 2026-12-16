@@ -257,7 +257,7 @@ namespace Phazeless.Feedback
             {
                 Sound = kind == EnemyKind.Skeleton ? SoundKind.SkeletonDeath : SoundKind.GhoulDeath,
                 On = w.Health.Ragdoll.Part(BodyPartId.Chest).transform, Strength = 1f,
-            });
+            }, 0.12f);
         }
 
         void Clash(Watched w, in ClashInfo clash)
@@ -268,12 +268,13 @@ namespace Phazeless.Feedback
                 Sound = clash.OnShield ? SoundKind.OnShield : clash.Bare ? SoundKind.FleshBlunt : SoundKind.BladeOnBlade,
                 Point = clash.Point, Strength = strength, Particles = clash.Bare ? ParticleKind.None : ParticleKind.Sparks,
             });
-            if (clash.BrokeGuard) Tell(w.Health, new Told { Sound = SoundKind.GuardBroken, Point = clash.Point, Strength = 1f });
+            if (clash.BrokeGuard) Tell(w.Health, new Told { Sound = SoundKind.GuardBroken, Point = clash.Point, Strength = 1f }, 0.05f);
         }
 
-        void Tell(Health whose, Told what)
+        /// <summary>(What comes of a blow follows it by a moment: two loud sounds that begin together are one, too loud for the loudspeaker.)</summary>
+        void Tell(Health whose, Told what, float after = 0f)
         {
-            what.Due = Time.timeAsDouble + (whose.IsReplica ? ReplicaDelay : 0f);
+            what.Due = Time.timeAsDouble + after + (whose.IsReplica ? ReplicaDelay : 0f);
             _told.Add(what);
         }
 

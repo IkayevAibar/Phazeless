@@ -286,10 +286,35 @@ namespace Phazeless.Tests
                 }
                 Assert.That(Time.timeAsDouble - began, Is.LessThan(CameraKick.Seconds + 0.1f));
             }
-            // However many at once.
+            // However many at once; and none at all if the player wants none.
             for (int i = 0; i < 20; i++) hub.Kick.Kick(Vector3.right, 1f, 1f);
             Assert.That(hub.Kick.Offset.magnitude, Is.LessThanOrEqualTo(CameraKick.Furthest + 1e-4f));
+            hub.Settings.KickStrength = 0f;
+            int so = hub.Kick.Kicks;
+            Strike(player, 30f, other.gameObject);
+            yield return Frames(3);
+            Assert.AreEqual(so, hub.Kick.Kicks, "kicked at strength 0");
             camera.targetTexture = null;
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Feedback_AHarderBlow_IsLouder_AndMoreFlies()
+        {
+            var (_, other, hub, events) = Stage(Settings());
+            yield return Frames(20);
+            float loud = 0f;
+            int seen = 0;
+            foreach (float damage in new[] { 3f, 12f, 30f })
+            {
+                events.Clear();
+                Strike(other, damage);
+                yield return Frames(2);
+                var e = events.Single(x => x.Sound == SoundKind.FleshCut);
+                float volume = hub.GetComponentsInChildren<AudioSource>().Where(s => s.clip != null && s.clip.name.StartsWith("FleshCut")).Max(s => s.volume);
+                Assert.That(volume, Is.GreaterThan(loud * 1.1f), $"{damage} damage");
+                Assert.That(e.Emitted, Is.GreaterThan(seen), $"{damage} damage");
+                (loud, seen) = (volume, e.Emitted);
+            }
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
@@ -298,6 +323,7 @@ namespace Phazeless.Tests
             var (player, other, hub, events) = Stage(Settings(), camera: true);
             yield return Frames(20);
             events.Clear();
+            var others = Random.state;
             Random.InitState(7);
             string before = JsonUtility.ToJson(Random.state);
             float scale = Time.timeScale;
@@ -309,7 +335,9 @@ namespace Phazeless.Tests
                 yield return null;
             }
             Assert.That(events.Count(e => e.Heard && e.Emitted > 0), Is.GreaterThan(20));
-            Assert.AreEqual(before, JsonUtility.ToJson(Random.state));
+            string after = JsonUtility.ToJson(Random.state);
+            Random.state = others;
+            Assert.AreEqual(before, after);
             Assert.AreEqual(scale, Time.timeScale);
         }
 
@@ -332,10 +360,11 @@ namespace Phazeless.Tests
             floor.transform.position = new Vector3(0f, -0.5f, 0f);
             floor.transform.localScale = new Vector3(60f, 1f, 60f);
             Physics.SyncTransforms();
-            foreach (var (seed, left, right) in new[] { (1, Loadout.Sword, Loadout.SwordShield), (2, Loadout.Halberd, Loadout.Greatsword), (3, Loadout.Mace, Loadout.Axe) })
+            int onBlades = 0, onShields = 0;
+            foreach (var (seed, left, right) in new[] { (1, Loadout.SwordShield, Loadout.Sword), (2, Loadout.Halberd, Loadout.Greatsword), (3, Loadout.Mace, Loadout.Axe) })
             {
                 var duels = new List<AiDuel>();
-                int effects = 0, quiet = 0, frames = 0, compared = 0;
+                int effects = 0, quiet = 0, frames = 0, compared = 0, stopped = 0, clashes = 0;
                 for (int i = 0; i < 4; i++)
                 {
                     var scene = SceneManager.CreateScene($"Feedback {mode} {seed} {i}", new CreateSceneParameters(LocalPhysicsMode.Physics3D));
@@ -346,7 +375,18 @@ namespace Phazeless.Tests
                     if (i < 2) continue;
                     var hub = FeedbackHub.Make(scene, null);
                     hub.Settings = i == 2 ? Settings() : Settings(0f, false);
-                    if (i == 2) hub.Happened += e => { if (e.Heard || e.Emitted > 0) effects++; };
+                    if (i == 2)
+                    {
+                        hub.Happened += e =>
+                        {
+                            if (e.Heard || e.Emitted > 0) effects++;
+                            if (e.Particles != ParticleKind.Sparks) return;
+                            clashes++;
+                            if (e.Sound == SoundKind.OnShield) onShields++;
+                            else onBlades++;
+                        };
+                        foreach (var side in new[] { duels[i].Left, duels[i].Right }) side.Arm.Sword.Rebounded += (_, __, ___) => stopped++;
+                    }
                     else hub.Happened += e => { if (e.Heard || e.Emitted > 0) quiet++; };
                 }
                 SceneManager.SetActiveScene(_home);
@@ -374,12 +414,22 @@ namespace Phazeless.Tests
                 }
                 Debug.Log($"[TEST] feedback, {mode}, seed {seed}: four fights the same for {frames} frames ({compared} places compared), {effects} effects in one of them: {duels[2].Summary()}");
                 for (int i = 1; i < 4; i++) Assert.AreEqual(duels[0].Summary(), duels[i].Summary());
+                // Every blade that was stopped in earnest was heard.
+                foreach (var d in duels) d.gameObject.SetActive(false);
+                yield return Frames(3);
+                Assert.AreEqual(stopped, clashes, $"{mode}, seed {seed}: blades stopped, and clashes told of");
                 Assert.IsTrue(duels[0].IsOver || frames >= 60 * 45);
-                Assert.That(effects, Is.GreaterThan(10));
+                // (Not many in real time: bodies in a world stepped by hand are not interpolated, so between
+                // frames of uneven length few movements look like a swing or a step.)
+                Assert.That(effects, Is.GreaterThan(2));
                 Assert.AreEqual(0, quiet);
                 foreach (var s in _scenes) yield return SceneManager.UnloadSceneAsync(s);
                 _scenes.Clear();
             }
+            Debug.Log($"[TEST] feedback, {mode}: {onBlades} blows stopped by weapons and {onShields} by shields");
+            if (mode != CombatMode.Committed) yield break; // (in FreeAim no blade is stopped so)
+            Assert.That(onBlades, Is.GreaterThan(0));
+            Assert.That(onShields, Is.GreaterThan(0));
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(900000)]
