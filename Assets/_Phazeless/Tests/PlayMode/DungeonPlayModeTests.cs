@@ -19,7 +19,7 @@ namespace Phazeless.Tests
     /// floor, and the real Dungeon scene. Every blow in here is a real collision of a blade
     /// with a body; nothing in here calls Health.ApplyHit.
     /// </summary>
-    public class DungeonPlayModeTests
+    public partial class DungeonPlayModeTests
     {
         const float Dt = 1f / 60f;
         const string DungeonScenePath = "Assets/_Phazeless/Scenes/Dungeon.unity";

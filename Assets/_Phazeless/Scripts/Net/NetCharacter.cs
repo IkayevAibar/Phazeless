@@ -702,7 +702,7 @@ namespace Phazeless.Net
                 writer.WriteValueSafe(SwingUnits(_sentSwingY));
                 writer.WriteValueSafe(_sentLimpCount);
                 writer.WriteValueSafe(_sentShoveCount);
-                writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | (Loadouts.Presses & 63) << 2));
+                writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | (Loadouts.Presses & 1) << 2));
                 if (Session.SendIntent(writer)) IntentsSent++;
             }
         }
@@ -763,9 +763,12 @@ namespace Phazeless.Net
             _lastShoveCount = shoveCount;
             // It goes on saying the same, so that no lost packet matters: only a change of it is a
             // key pressed. (Taken for a wish every time, it would undo every weapon picked up.)
-            if (SwordArm != null && (!_wantKnown || (loadout != _lastWant && Session.World.WeaponKeys))) SwordArm.Want((Loadout)(loadout & 3));
-            _wantKnown = true;
-            _lastWant = loadout;
+            if (Loadouts.IsKnown((byte)(loadout & ~4)))
+            {
+                if (SwordArm != null && (!_wantKnown || (loadout != _lastWant && Session.World.WeaponKeys))) SwordArm.Want((Loadout)(loadout & 3));
+                _wantKnown = true;
+                _lastWant = loadout;
+            }
 
             bool hasAim = (flags & NetProtocol.IntentHasAim) != 0 && NetProtocol.IsFinite(aim) &&
                           Mathf.Abs(aim.x) <= NetProtocol.MaxAimCoordinate &&

@@ -39,8 +39,8 @@ namespace Phazeless.Net
     ///                             <see cref="SwingUnitsPerAim"/> per aim unit, wrapping
     ///               byte          number of ToggleLimp presses so far, wrapping
     ///               byte          number of Shove presses so far, wrapping
-    ///               byte          what the sender chose to hold: 2 bits Loadout, 6 bits how many
-    ///                             times it pressed a key for one, wrapping. It goes on saying so;
+    ///               byte          what the sender chose to hold: 2 bits Loadout, a third that
+    ///                             turns over with every press of a key for one. It goes on saying so;
     ///                             the host takes the first as what it starts with and a change as
     ///                             a key pressed (where keys change weapons: NetWorld.WeaponKeys)
     ///             The host takes differences of the cumulative values, so a lost packet loses
@@ -90,7 +90,7 @@ namespace Phazeless.Net
     /// host simulates, so its mode is the session's. 5 - loadouts: what a character holds is in
     /// its NetCharacterInfo, what its player wants in the intent. A shield needs nothing in the
     /// pose: it is part of the forearm. 6 - the type of a hit's damage goes with its number. 7 - items: phz.items, phz.imove,
-    /// phz.take, a character's empty hands (NetCharacterInfo.EmptyHanded), and the press count
+    /// phz.take, a character's empty hands (NetCharacterInfo.EmptyHanded), and the press bit
     /// beside the loadout in the intent.
     /// </summary>
     public static class NetProtocol
