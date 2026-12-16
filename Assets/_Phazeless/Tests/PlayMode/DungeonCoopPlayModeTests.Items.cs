@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
+using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
 using Phazeless.Net;
@@ -125,6 +127,62 @@ namespace Phazeless.Tests
             Assert.AreEqual(0, damaged, "an item hurt a player");
             Assert.AreEqual(0, client.Net.Items.Malformed + late.Net.Items.Malformed + host.Net.Items.Malformed);
             AssertNoErrors("items for everybody");
+        }
+
+        [UnityTest]
+        public IEnumerator DungeonCoop_Ghouls_AreTheSameForEverybody_ALateJoinerToo_AndAClientTakesADagger()
+        {
+            var host = MakePeer("Host", ownPhysics: false, seed: 21, rooms: 3);
+            var client = MakePeer("Client", ownPhysics: true, seed: 3);
+            var late = MakePeer("Late", ownPhysics: true, seed: 4);
+            host.Run.EnemyAt = (_, __, index) => index == 0 ? EnemyKind.Ghoul : EnemyKind.Skeleton;
+            Drive(host, null);
+            Drive(client, null);
+            Drive(late, null);
+            yield return StartHost(host);
+            yield return Join(host, client);
+            yield return RunFor(1f);
+
+            void AssertSameEnemies(Peer peer)
+            {
+                int ghouls = 0;
+                foreach (var real in Kind(host, NetCharacterKind.Skeleton))
+                {
+                    var shown = peer.Session.FindCharacter(real.NetworkObjectId);
+                    Assert.AreEqual(real.Brain.Kind, shown.Info.Enemy, peer.Name);
+                    int worn = shown.Body.GetComponentsInChildren<Transform>().Count(t => t.name == "Ornament");
+                    Assert.AreEqual(Enemies.Of(real.Brain.Kind).Ornaments.Length, worn, "its look on " + peer.Name);
+                    Assert.AreEqual(real.SwordArm.Loadout, shown.SwordArm.Loadout);
+                    Assert.AreEqual(real.Health.MaxHealth, shown.Health.MaxHealth, peer.Name);
+                    if (real.Brain.Kind != EnemyKind.Ghoul) continue;
+                    ghouls++;
+                    Assert.AreEqual(Loadout.Dagger, shown.SwordArm.Loadout);
+                    var chest = (int)BodyPartId.Chest;
+                    Assert.That(Vector3.Angle(shown.Ragdoll.Parts[chest].Body.rotation * Vector3.up, Vector3.up), Is.GreaterThan(20f), "it does not stoop on " + peer.Name);
+                }
+                Assert.That(ghouls, Is.GreaterThan(0));
+            }
+            AssertSameEnemies(client);
+
+            var ghoul = Kind(host, NetCharacterKind.Skeleton).First(c => c.Brain.Kind == EnemyKind.Ghoul);
+            KillOnHost(ghoul);
+            yield return RunUntil(() => AtRest(host), 8f);
+            yield return RunFor(0.5f);
+            Assert.AreEqual(1, Field(host).Items.Count(i => i.Kind == ItemKind.Dagger));
+            AssertSameItems(host, client, "a dagger on the floor");
+
+            ushort dagger = 0;
+            yield return Lay(host, ItemKind.Dagger, OnHost(host, client).Ragdoll.Pelvis.position + Vector3.right * 0.4f, id => dagger = id);
+            yield return RunFor(0.3f);
+            client.Net.Items.Ask(false, dagger);
+            yield return RunFor(1f);
+            Assert.AreEqual(Loadout.Dagger, OnHost(host, client).SwordArm.Loadout, $"the client got no dagger ({host.Net.Items.LastRefusal})");
+            yield return Join(host, late);
+            yield return RunFor(0.5f);
+            AssertSameEnemies(late);
+            AssertSameItems(host, late, "late joiner");
+            AssertSameHands(host, late, "late joiner");
+            AssertNoErrors("ghouls in co-op");
         }
 
         [UnityTest]
