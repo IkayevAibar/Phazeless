@@ -88,14 +88,15 @@ namespace Phazeless.Combat
             if (Focus == null || Event.current.type != EventType.Repaint) return;
             var cam = Camera.main;
             if (cam == null) return;
-            var at = cam.WorldToScreenPoint(Focus.Center + Vector3.up * 0.25f);
+            var at = cam.WorldToScreenPoint(Focus.Center);
             if (at.z <= 0f) return;
             if (_style == null)
                 _style = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
             _style.fontSize = Mathf.Max(15, Screen.height / 38);
             var content = new GUIContent(Prompt);
             var size = _style.CalcSize(content) + new Vector2(18f, 8f);
-            var rect = new Rect(at.x - size.x * 0.5f, Screen.height - at.y - size.y, size.x, size.y);
+            // Below the item: above it stands whoever is about to pick it up.
+            var rect = new Rect(at.x - size.x * 0.5f, Screen.height - at.y + Screen.height / 30f, size.x, size.y);
             var before = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.65f);
             GUI.DrawTexture(rect, Texture2D.whiteTexture);
