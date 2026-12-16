@@ -366,6 +366,7 @@ namespace Phazeless.Combat
                 _secondGrip = null; // it was on the old weapon
                 LetGoOfShieldArm();
             }
+            InAWall = false;
             TakeInHand(pointing);
             Swing.Rearm(Sword.Stats, SwingRules.SwapLockSeconds);
             Parrying = SwingKind.None;
@@ -393,11 +394,65 @@ namespace Phazeless.Combat
                 Shield = Shield.Build(this, _ragdoll, ShieldRules, normal.normalized);
                 _shieldHand = HangingHand;
             }
+            // A long weapon made where a short one pointed may go through a wall, and hold its wielder there like a nail.
+            float length = Weapons.Of(Loadout.Weapon()).Length;
+            var from = pointing ?? _fore.Body.rotation;
+            if (length > WeaponSpec.LongFrom && ThroughAWall(_fore.Body.position + _fore.Body.rotation * SwordBuilder.GripOnForearm, from * Vector3.forward, length)) pointing = Upright(from);
             Sword = Weapons.Build(Loadout.Weapon(), _ragdoll, pointing);
             Sword.Arm = this;
             Sword.Mode = Mode;
             if (Handling != null) TakeInBothHands();
         }
+
+        readonly RaycastHit[] _wallHits = new RaycastHit[8];
+        int _wallCheck, _throughFor;
+
+        /// <summary>Something that does not move (a wall, a pillar, a closed door) between the hand and nearly the end of a weapon.</summary>
+        bool ThroughAWall(Vector3 hand, Vector3 along, float length)
+        {
+            int bodies = LayerMask.NameToLayer(ActiveRagdoll.BodyLayerName);
+            int mask = Physics.DefaultRaycastLayers;
+            if (bodies >= 0) mask &= ~(1 << bodies);
+            int n = gameObject.scene.GetPhysicsScene().Raycast(hand, along, _wallHits, length - 0.15f, mask, QueryTriggerInteraction.Ignore);
+            bool through = false;
+            for (int i = 0; i < n; i++)
+            {
+                var body = _wallHits[i].rigidbody;
+                through |= body == null || body.isKinematic;
+                _wallHits[i] = default;
+            }
+            return through;
+        }
+
+        /// <summary>Pointing up, and a little the way it points now: there is no ceiling anywhere.</summary>
+        static Quaternion Upright(Quaternion now)
+        {
+            var ahead = now * Vector3.forward;
+            ahead.y = 0f;
+            return Quaternion.LookRotation(Vector3.up + 0.15f * ahead, -ahead.normalized + 0.01f * Vector3.right);
+        }
+
+        /// <summary>
+        /// However it came there: a long weapon that is through a wall touches nothing (and hurts
+        /// nobody) until the arm has drawn it out again. Solid, it would be pushed out on whichever
+        /// side is nearer, and take the hand along.
+        /// </summary>
+        void KeepOutOfWalls()
+        {
+            if (Sword.Spec == null || !Sword.Spec.IsLong || EmptyHanded || ++_wallCheck % 4 != 0) return;
+            var body = Sword.Body;
+            // (From the chest to the hand as well: a ray that begins inside a wall does not see it.)
+            var chest = _chest.Body.position;
+            var toHand = body.position - chest;
+            bool through = ThroughAWall(body.position, body.rotation * Vector3.forward, Sword.Length) || ThroughAWall(chest, toHand.normalized, toHand.magnitude + 0.15f);
+            _throughFor = through == InAWall ? 0 : _throughFor + 1;
+            if (_throughFor < 2) return;
+            _throughFor = 0;
+            InAWall = through;
+            foreach (var c in Sword.GetComponentsInChildren<Collider>()) c.enabled = !through;
+        }
+        /// <summary>The long weapon in hand is through a wall just now, and touches nothing.</summary>
+        public bool InAWall { get; private set; }
 
         /// <summary>How the weapon in hand is carried and swung if it takes both hands; null for one hand.</summary>
         WeaponHandling Handling => Sword != null && Sword.Spec != null ? Sword.Spec.TwoHanded : null;
@@ -609,6 +664,7 @@ namespace Phazeless.Combat
             // not come live at once: the arm, pushed off its pose, would whip back into it at
             // cutting speed. In Attack it first goes through the usual harmless blend again (to
             // the pose it is in now, so nothing visibly jumps).
+            KeepOutOfWalls();
             bool rebounding = Sword.IsRebounding;
             float drive = rebounding ? Mathf.Clamp01(ReboundDriveFactor) : 1f;
             if (_wasRebounding && !rebounding && State == SwordArmState.Attack)
@@ -708,6 +764,13 @@ namespace Phazeless.Combat
                     blade = GuardBladeNow;
                     edgeHint = Vector3.up; // edge in the vertical plane
                     break;
+            }
+
+            if (InAWall)
+            {
+                // Up, where there is no wall: the pose it has may well point through this one.
+                hand = new Vector3(-0.2f, -0.25f, 0.2f);
+                blade = new Vector3(0f, 1f, 0.08f).normalized;
             }
 
             // Rehang: a joint drive always takes the shortest rotation to its target. After a fall
@@ -1049,7 +1112,7 @@ namespace Phazeless.Combat
             hand = Direction(azimuth, elevation) * (h != null ? h.SwingReach : SwingReach);
             blade = Direction(
                 Mathf.Clamp(azimuth * lead, -120f, 120f),
-                Mathf.Clamp(elevation * BladeLead, -70f, 100f));
+                Mathf.Clamp(elevation * BladeLead, -70f, 100f) - (h != null ? h.CutLower * Mathf.Clamp01(1f - aim.y) : 0f));
         }
 
         /// <summary>

@@ -12,7 +12,8 @@ namespace Phazeless.Tests
     /// <summary>The mace, the shield, and taking them in hand. Every rule with its counterpart: the sword, or the parry turned off.</summary>
     public partial class SkeletonPlayModeTests
     {
-        static readonly Loadout[] AllLoadouts = { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Dagger, Loadout.DaggerShield };
+        static readonly Loadout[] AllLoadouts = { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Dagger, Loadout.DaggerShield,
+            Loadout.Spear, Loadout.Greatsword, Loadout.Halberd, Loadout.Axe, Loadout.AxeShield };
 
         Fighter MakeHolding(Loadout loadout, string name, Vector3 position, float yaw, Faction faction)
         {
@@ -37,11 +38,11 @@ namespace Phazeless.Tests
             Assert.IsFalse(Loadouts.TryParseCommandLine(new[] { "game" }, out var none, out string nothing));
             Assert.AreEqual(Loadout.Sword, none);
             Assert.IsNull(nothing);
-            Assert.IsFalse(Loadouts.TryParseCommandLine(new[] { "game", "-phazelessLoadout", "axe" }, out _, out string wrong));
-            StringAssert.Contains("axe", wrong);
+            Assert.IsFalse(Loadouts.TryParseCommandLine(new[] { "game", "-phazelessLoadout", "trident" }, out _, out string wrong));
+            StringAssert.Contains("trident", wrong);
             CollectionAssert.AreEquivalent(Loadouts.All, AllLoadouts);
             for (int b = 0; b < 256; b++) Assert.AreEqual(System.Array.IndexOf(Loadouts.All, (Loadout)b) >= 0, Loadouts.IsKnown((byte)b), b.ToString());
-            Assert.IsFalse(Loadouts.IsKnown((byte)(2 * Weapons.All.Length)));
+            Assert.IsFalse(Loadouts.IsKnown((byte)(2 * (int)ItemKind.Halberd + 1)));
 
             // The same seed gives the same; neighbouring seeds give every one about as often.
             var of = Enemies.Of(EnemyKind.Skeleton).Holds;

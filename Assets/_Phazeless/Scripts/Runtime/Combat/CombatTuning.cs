@@ -170,10 +170,10 @@ namespace Phazeless.Combat
         /// <summary>A one-handed axe: between the sword and the mace.</summary>
         public static WeaponStats NewAxe() => new WeaponStats
         {
-            SwingRate = 0.9f, EndSlowdown = 0.6f, RecoveryFactor = 0.85f, ReboundFactor = 0.85f, TurnFactor = 0.92f,
+            SwingRate = 0.95f, EndSlowdown = 0.55f, RecoveryFactor = 0.6f, ReboundFactor = 0.85f, TurnFactor = 0.92f,
             HeadStart = 0.7f, HaftFactor = 0.25f, CanThrust = false,
             Cut = new DamageSplit(0.4f, 0.6f, 0f), Heavy = new DamageSplit(0.4f, 0.6f, 0f), Thrust = new DamageSplit(0.4f, 0.6f, 0f),
-            DamageFactor = 1f,
+            DamageFactor = 1.5f,
             GuardDamage = 2f, GuardShove = 0.12f, GuardShake = 0.015f,
         };
 
@@ -332,11 +332,11 @@ namespace Phazeless.Combat
         [Tooltip("Times how fast the body turns, always.")]
         public float TurnFactor = 0.8f;
         [Tooltip("Times how fast the weapon swings.")]
-        public float SwingFactor = 0.92f;
+        public float SwingFactor = 0.97f;
 
         [Header("Blocking")]
         [Tooltip("Times what a blow takes from the guard when it lands on the shield instead of a weapon.")]
-        public float DrainFactor = 0.6f;
+        public float DrainFactor = 0.45f;
 
         [Header("Poses of the hand")]
         public Vector3 RestHand = new Vector3(-0.04f, -0.52f, 0.12f);

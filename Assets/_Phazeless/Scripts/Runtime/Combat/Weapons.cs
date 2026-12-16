@@ -49,6 +49,8 @@ namespace Phazeless.Combat
         public Vector3 GuardHand, GuardBlade;
         /// <summary>As the fields of the same names of SwordArmController: the hands stay near the middle, the weapon goes round further than they do.</summary>
         public float SwingReach = 0.42f, AzimuthRight = 48f, AzimuthLeft = 55f, BladeLead = 2f;
+        /// <summary>Degrees a level cut is aimed lower than the hand: at two metres a blade that rises passes over a head.</summary>
+        public float CutLower = 12f;
         public Vector3 ThrustBackHand, ThrustOutHand, ThrustBlade;
     }
 
@@ -138,7 +140,7 @@ namespace Phazeless.Combat
                 {
                     SecondGrip = -0.3f, Wrist = 5f,
                     GuardHand = new Vector3(-0.24f, -0.2f, 0.36f), GuardBlade = new Vector3(-0.05f, 0.72f, 0.7f),
-                    ThrustBackHand = new Vector3(-0.02f, -0.18f, 0.06f), ThrustOutHand = new Vector3(-0.14f, -0.02f, 0.54f), ThrustBlade = new Vector3(-0.1f, 0.08f, 1f),
+                    ThrustBackHand = new Vector3(-0.02f, -0.18f, 0.06f), ThrustOutHand = new Vector3(-0.14f, -0.02f, 0.54f), ThrustBlade = new Vector3(-0.07f, -0.06f, 1f),
                 },
                 Looks = new[]
                 {
@@ -159,7 +161,7 @@ namespace Phazeless.Combat
                 {
                     SecondGrip = -0.17f, Wrist = 4f,
                     GuardHand = new Vector3(-0.2f, -0.28f, 0.34f), GuardBlade = new Vector3(-0.12f, 0.75f, 0.66f),
-                    ThrustBackHand = new Vector3(-0.06f, -0.16f, 0.1f), ThrustOutHand = new Vector3(-0.18f, -0.02f, 0.52f), ThrustBlade = new Vector3(-0.12f, 0.1f, 1f),
+                    ThrustBackHand = new Vector3(-0.06f, -0.16f, 0.1f), ThrustOutHand = new Vector3(-0.18f, -0.02f, 0.52f), ThrustBlade = new Vector3(-0.09f, -0.04f, 1f),
                 },
                 Looks = new[]
                 {
@@ -182,7 +184,7 @@ namespace Phazeless.Combat
                 {
                     SecondGrip = -0.3f, Wrist = 7f,
                     GuardHand = new Vector3(-0.24f, -0.2f, 0.34f), GuardBlade = new Vector3(-0.05f, 0.82f, 0.57f),
-                    ThrustBackHand = new Vector3(-0.02f, -0.18f, 0.06f), ThrustOutHand = new Vector3(-0.14f, -0.02f, 0.52f), ThrustBlade = new Vector3(-0.1f, 0.08f, 1f),
+                    ThrustBackHand = new Vector3(-0.02f, -0.18f, 0.06f), ThrustOutHand = new Vector3(-0.14f, -0.02f, 0.52f), ThrustBlade = new Vector3(-0.07f, -0.06f, 1f),
                 },
                 Looks = new[]
                 {
