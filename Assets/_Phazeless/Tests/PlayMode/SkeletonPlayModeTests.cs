@@ -870,6 +870,8 @@ namespace Phazeless.Tests
             public bool Running;
             public int MinBlows, MinAttacks;
             public float MinDamage, MinWalked;
+            /// <summary>Seconds with its back to the wall and the hugger on it. 0: not asked.</summary>
+            public float LongestPinned;
             /// <summary>Seconds. Infinity: not promised in this layout (see the test).</summary>
             public float LongestGap = float.PositiveInfinity, FirstBlowWithin = float.PositiveInfinity;
         }
@@ -960,6 +962,7 @@ namespace Phazeless.Tests
             else Assert.That(brain.Shoves, Is.GreaterThanOrEqualTo(asked.Shoves), "the skeleton got away without shoving the hugger off: this test does not test what it is for");
             Assert.AreEqual(0, shovesInAnAttack, "the skeleton shoved its target in the middle of an attack of its own");
             Assert.That(brain.AttacksStarted, Is.GreaterThanOrEqualTo(asked.MinAttacks), "the skeleton gave up attacking a target that hugs it");
+            if (asked.LongestPinned > 0f) Assert.That(pinnedFor, Is.LessThan(asked.LongestPinned), "the skeleton stayed against the wall");
             Assert.That(walked, Is.GreaterThanOrEqualTo(asked.MinWalked), "the skeleton stood there and let itself be hugged");
             if (asked.MinBlows > 0) Assert.That(firstBlowAt - touchedAt, Is.LessThan(asked.FirstBlowWithin), "it took the skeleton too long to hit a target that hugs it");
             Assert.That(counted, Is.GreaterThanOrEqualTo(asked.MinBlows), "the skeleton hardly hit a target that hugged it for half a minute");
@@ -1040,12 +1043,14 @@ namespace Phazeless.Tests
             // goes on attacking (9-14 attacks), but what it lands on a runner that stays at
             // its heels is little and uncertain: 1-11 blows for 24-137 were seen, with up to
             // 20 s between two. So no blow is asked for here, only that it gets away and
-            // keeps trying.
+            // keeps trying. How far it goes depends on how long the runner lies on the ground: a
+            // skeleton nobody chases has no reason to run (38-57 m where its own mind throws the
+            // runner down more often, with 1-7 s against the wall).
             MakeBox("Wall", new Vector3(0f, 1.25f, -0.85f), new Vector3(24f, 2.5f, 0.5f), loose: false);
             var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0f, -0.25f), 0f);
             var hugger = MakeCharacter("Hugger", new Vector3(0f, 0f, 1.7f), 180f, Faction.Players);
             yield return HuggedSkeletonStillFights("pressed against a wall by a runner, with a shove", skeleton, hugger,
-                new Hugged { ShoveSpeed = 4.5f, HardShoveSpeed = 7f, Shoves = 1, Running = true, MinBlows = 0, MinDamage = -1f, MinAttacks = 6, MinWalked = 50f }, at => at.z < -0.2f);
+                new Hugged { ShoveSpeed = 4.5f, HardShoveSpeed = 7f, Shoves = 1, Running = true, MinBlows = 0, MinDamage = -1f, MinAttacks = 6, MinWalked = 25f, LongestPinned = 15f }, at => at.z < -0.2f);
         }
 
         [UnityTest, InCombatMode(CombatMode.FreeAim)]

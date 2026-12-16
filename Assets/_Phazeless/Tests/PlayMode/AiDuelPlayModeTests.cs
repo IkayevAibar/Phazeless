@@ -185,7 +185,7 @@ namespace Phazeless.Tests
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(1800000)]
         public IEnumerator AiDuel_FewCutsComeLiveStillCaughtOnTheOpponent_WithoutTheDrawBackManyDo()
         {
-            const float bound = 0.13f;
+            const float bound = 0.1f;
             var share = new float[2];
             var lines = new List<string>();
             for (int i = 0; i < 2; i++)
