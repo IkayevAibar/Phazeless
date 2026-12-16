@@ -54,6 +54,8 @@ namespace Phazeless.AI
             /// <summary>Cannot answer for the moment: thrown back, past its swing, or getting its breath.</summary>
             public bool Open;
             public float Reach;
+            /// <summary>A friend in the middle of a swing.</summary>
+            public bool Striking;
             // A swing it has recognised as one.
             public bool Swinging;
             public SwingKind Kind;
@@ -223,7 +225,11 @@ namespace Phazeless.AI
                     Who = other, At = at, Facing = body.Pelvis.rotation * Vector3.forward,
                     Foe = Factions.AreHostile(_health.Faction, other.Faction), Down = IsDown(body),
                 };
-                if (seen.Foe && other.TryGetComponent<SwordArmController>(out var arm) && arm.Swing != null && arm.Sword != null) SeeArm(ref seen, arm, seenFrom);
+                if (other.TryGetComponent<SwordArmController>(out var arm) && arm.Swing != null && arm.Sword != null)
+                {
+                    if (seen.Foe) SeeArm(ref seen, arm, seenFrom);
+                    else seen.Striking = arm.IsSwinging && arm.Swing.Progress < arm.SwingRules.FollowThroughFrom;
+                }
                 _seen[_seenCount++] = seen;
             }
         }
@@ -289,7 +295,7 @@ namespace Phazeless.AI
             if (_side == 0) _side = Random01() < 0.5f ? -1 : 1;
             if (Pressing) _restless = 0f;
             else _restless = Mathf.Clamp(_restless + (_step == 0 ? Tuning.RestlessPerSecond : -0.6f * Tuning.RestlessPerSecond) * Tuning.ThinkEvery, 0f, Tuning.MostRestless);
-            float standing = Cost(self, best, approach, caution) + _restless + (round != 0 ? 0.6f : 0f);
+            float standing = Cost(self, self, best, approach, caution) + _restless + (round != 0 ? 0.6f : 0f);
             float cheapest = float.PositiveInfinity;
             int choice = 0;
             var choiceDir = Vector3.zero;
@@ -297,7 +303,7 @@ namespace Phazeless.AI
             for (int k = 1; k <= 8; k++)
             {
                 var way = Quaternion.Euler(0f, 45f * (k - 1), 0f) * dir;
-                float cost = Cost(self + way * Tuning.StepLength, best, approach, caution) + Tuning.Effort;
+                float cost = Cost(self, self + way * Tuning.StepLength, best, approach, caution) + Tuning.Effort;
                 if (k != _step) cost += fresh;
                 if (k > 5 == _side > 0) cost += 0.02f;
                 if (round != 0 && (round > 0 ? k == 2 || k == 3 : k == 7 || k == 8)) cost -= 0.5f;
@@ -317,7 +323,7 @@ namespace Phazeless.AI
             _stepFast = choice != 0 && (dangerHere > 0.4f || (Pressing && to.magnitude > best + 0.8f));
         }
 
-        float Cost(Vector3 place, float best, float approach, float caution)
+        float Cost(Vector3 self, Vector3 place, float best, float approach, float caution)
         {
             float cost = 0f;
             for (int i = 0; i < _seenCount; i++)
@@ -337,10 +343,13 @@ namespace Phazeless.AI
                 // Where it could be struck from, if the other chose to; right in front of it is the worst of that.
                 float within = Mathf.Clamp01((s.Reach + Tuning.WaitingMargin - d) / (Tuning.WaitingMargin + 0.25f));
                 if (within <= 0f) continue;
-                float calm = Pressing && s.Who == Target ? 0.25f : 1f;
-                cost += Tuning.InTheirReach * caution * within * calm;
-                float front = d > 0.05f ? Vector3.Dot(s.Facing, to / d) : 1f;
-                if (front > 0f) cost += Tuning.InFrontOfThem * caution * within * front * front * calm;
+                // (Not of the one it presses: it has made up its mind to go in. What that one swings is another matter.)
+                if (Pressing && s.Who == Target) continue;
+                cost += Tuning.InTheirReach * caution * within;
+                // Judged by where this way leads to, not by one step of it: round the other that is what counts.
+                var later = to + 2f * (place - self);
+                float front = Vector3.Dot(s.Facing, later.normalized);
+                if (front > 0f) cost += Tuning.InFrontOfThem * caution * within * front * front;
             }
             cost += Tuning.Threat * caution * DangerAt(place);
 
@@ -365,10 +374,17 @@ namespace Phazeless.AI
             if (down && _struckDown == Target) return false;
             if (!down && OnItsFeetFor(Target) < GetUpGrace) return false;
 
-            float far = furthest - 0.1f + Tuning.ReachError * (1f - Skill);
+            // Where it likes to stand it can strike from, whatever the weapon.
+            float far = Mathf.Max(furthest - 0.1f, best + 0.15f) + Tuning.ReachError * (1f - Skill);
             float near = d <= far ? 1f : Mathf.Clamp01(1f - (d - far) / 0.15f);
             float chance = near * (Pressing ? 1f : Tuning.WaitingWish) * (0.35f + 0.65f * Drive) * wish;
             if (open) chance *= Tuning.OpeningFactor + Tuning.OpeningSkill * Skill;
+            for (int i = 0; i < _seenCount; i++)
+                if (_seen[i].Striking)
+                {
+                    chance *= Tuning.WhileAFriendStrikes;
+                    break;
+                }
             chance -= 0.45f * caution * danger;
             if (chance < Tuning.StrikeAt) return false;
             if (_circleTime > 0f && _circleTime < CirclePatience) return false; // no room for the swing: it is looking for some

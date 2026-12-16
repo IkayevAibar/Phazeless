@@ -54,7 +54,7 @@ namespace Phazeless.AI
         public float Crowding = 1f;
         public float Threat = 2.2f;
         public float InTheirReach = 0.5f;
-        public float InFrontOfThem = 0.45f;
+        public float InFrontOfThem = 0.3f;
         public float Wall = 1.2f;
         [Tooltip("Of turning to another direction, right after the last turn; it falls to a quarter in about half a second.")]
         public float ChangeOfMind = 0.5f;
@@ -83,6 +83,8 @@ namespace Phazeless.AI
         public float WaitingWish = 0.4f;
         [Tooltip("Times the wish while the opponent recovers, has missed, was stopped or lies there: at skill 0, and what skill 1 adds.")]
         public float OpeningFactor = 1.6f, OpeningSkill = 1.2f;
+        [Tooltip("Times the wish while a friend is in the middle of a swing: they come one after another rather than all at once.")]
+        [Range(0f, 1f)] public float WhileAFriendStrikes = 0.35f;
         [Tooltip("Degrees to either side in which a friend within reach keeps it from cutting; for a thrust or an overhead.")]
         public float FriendInTheWay = 50f, FriendInTheWayNarrow = 18f;
 
