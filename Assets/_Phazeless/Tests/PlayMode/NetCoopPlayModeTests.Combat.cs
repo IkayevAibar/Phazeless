@@ -287,6 +287,7 @@ namespace Phazeless.Tests
             writer.WriteValueSafe(part);
             writer.WriteValueSafe(point);
             writer.WriteValueSafe(damage);
+            writer.WriteValueSafe((byte)DamageType.Cutting);
             end.Invoke(onClient, new object[] { writer, id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
         }
 
@@ -329,7 +330,7 @@ namespace Phazeless.Tests
             var method = typeof(NetCharacter).GetMethod("DamagedRpc", AnyMember);
             Assert.IsNotNull(method, "NetCharacter.DamagedRpc is gone");
             var refused = Assert.Throws<TargetInvocationException>(
-                () => method.Invoke(onCheat, new object[] { (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f }),
+                () => method.Invoke(onCheat, new object[] { (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f, (byte)DamageType.Cutting }),
                 "a client may call the host's RPC");
             Assert.IsInstanceOf<RpcException>(refused.InnerException, "refused, but not by Netcode's permission check: " + refused.InnerException);
 

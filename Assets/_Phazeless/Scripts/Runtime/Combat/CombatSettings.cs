@@ -27,6 +27,9 @@ namespace Phazeless.Combat
         public PoiseTuning Poise = new PoiseTuning();
         public GuardTuning Guard = new GuardTuning();
         public SwingTuning Swings = new SwingTuning();
+        [Tooltip("What a player, and a skeleton, take of each type of damage.")]
+        public DamageResistance PlayerTakes = new DamageResistance();
+        public DamageResistance SkeletonTakes = DamageResistance.NewBones();
         public AI.SkeletonTuning Skeletons = new AI.SkeletonTuning();
 
         static CombatSettings s_active;

@@ -31,6 +31,7 @@ namespace Phazeless.Combat
             public float StartTime;
             public float Damage;
             public string Text;
+            public DamageType Type;
         }
 
         const int MaxNumbers = 32;
@@ -108,7 +109,31 @@ namespace Phazeless.Combat
             n.Point = hit.Point;
             n.StartTime = Time.time;
             n.Damage = damage;
-            n.Text = damage.ToString("0.#");
+            n.Type = hit.Type;
+            n.Text = damage.ToString("0.#") + WordFor(hit.Type);
+        }
+
+        /// <summary>The word as well as the colour: nobody has to tell colours apart.</summary>
+        static string WordFor(DamageType type)
+        {
+            switch (type)
+            {
+                case DamageType.Blunt: return " crush";
+                case DamageType.Cutting: return " cut";
+                case DamageType.Piercing: return " stab";
+                default: return "";
+            }
+        }
+
+        static Color ColorFor(DamageType type, float damage)
+        {
+            switch (type)
+            {
+                case DamageType.Blunt: return new Color(0.55f, 0.7f, 1f); // as the bar it empties
+                case DamageType.Cutting: return new Color(1f, 0.35f, 0.25f);
+                case DamageType.Piercing: return new Color(1f, 0.9f, 0.3f);
+                default: return damage >= 25f ? new Color(1f, 0.25f, 0.2f) : new Color(1f, 0.9f, 0.3f);
+            }
         }
 
         void OnGUI()
@@ -181,10 +206,12 @@ namespace Phazeless.Combat
                 if (!ToGui(cam, n.Point + Vector3.up * (NumberRise * t), out Vector2 p)) continue;
 
                 float alpha = 1f - t * t;
-                var r = new Rect(p.x - 40f, p.y - 12f, 80f, 24f);
+                var r = new Rect(p.x - 50f, p.y - 14f, 100f, 28f);
+                // With a type the colour is taken, so a big blow is written bigger.
+                _numberStyle.fontSize = _shadowStyle.fontSize = n.Type != DamageType.None && n.Damage >= 25f ? 19 : 14;
                 GUI.color = new Color(1f, 1f, 1f, alpha);
                 GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), n.Text, _shadowStyle);
-                _numberStyle.normal.textColor = n.Damage >= 25f ? new Color(1f, 0.25f, 0.2f) : new Color(1f, 0.9f, 0.3f);
+                _numberStyle.normal.textColor = ColorFor(n.Type, n.Damage);
                 GUI.Label(r, n.Text, _numberStyle);
             }
 

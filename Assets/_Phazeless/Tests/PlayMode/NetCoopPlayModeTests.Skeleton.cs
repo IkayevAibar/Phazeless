@@ -86,14 +86,14 @@ namespace Phazeless.Tests
         }
 
         [Test]
-        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion5()
+        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion6()
         {
             Assert.AreEqual(Faction.Players, NetCharacter.FactionOf(NetCharacterKind.Player));
             Assert.AreEqual(Faction.Neutral, NetCharacter.FactionOf(NetCharacterKind.Dummy));
             Assert.AreEqual(Faction.Undead, NetCharacter.FactionOf(NetCharacterKind.Skeleton));
             Assert.AreEqual(2, (int)NetCharacterKind.Skeleton);
-            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts.
-            Assert.AreEqual(5, NetProtocol.Version, "a new kind of character on the wire needs a new protocol version");
+            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts; 6: the type of a hit.
+            Assert.AreEqual(6, NetProtocol.Version, "a change on the wire needs a new protocol version");
         }
 
         static void AssertShows(NetCharacter character, Loadout loadout, string who)
@@ -115,7 +115,7 @@ namespace Phazeless.Tests
             yield return Join(host, client);
             var mine = client.Session.LocalPlayer;
             var real = On(host, mine);
-            real.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Penetrating = 10f, Point = real.Ragdoll.Pelvis.position });
+            real.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Cutting = 10f, Point = real.Ragdoll.Pelvis.position });
             float health = real.Health.Current;
             AssertShows(real, Loadout.Sword, "host, at first");
             AssertShows(mine, Loadout.Sword, "client, at first");
@@ -169,7 +169,7 @@ namespace Phazeless.Tests
             var player = host.Session.LocalPlayer;
             void Beat(NetCharacter who, float blunt, float penetrating) => who.Health.ApplyHit(new HitInfo
             {
-                Part = BodyPartId.Chest, Blunt = blunt, Penetrating = penetrating, Damage = blunt + penetrating, Point = who.Ragdoll.Pelvis.position,
+                Part = BodyPartId.Chest, Blunt = blunt, Cutting = penetrating, Damage = blunt + penetrating, Point = who.Ragdoll.Pelvis.position,
             });
             Beat(skeleton, 20f, 5f);
             Beat(player, 6f, 30f);
@@ -195,6 +195,38 @@ namespace Phazeless.Tests
             Beat(skeleton, 10f, 2f);
             yield return Told(skeleton);
             AssertSame(skeleton, "the skeleton, later");
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_AHitsType_ReachesTheClientWithItsNumber_AndTheHostAloneResists()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            SetSkeletons(host, 1);
+            var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
+            yield return StartHost(host);
+            yield return Join(host, client);
+            var skeleton = SkeletonOf(host);
+            Assert.AreEqual(CombatSettings.Active.SkeletonTakes.Piercing, skeleton.Health.Takes.Piercing, "a skeleton of the host's has a skeleton's bones");
+            Assert.AreEqual(1f, host.Session.LocalPlayer.Health.Takes.Piercing);
+            skeleton.Health.MaxHealth = 1000f;
+            var seen = new List<(DamageType Type, float Damage)>();
+            On(client, skeleton).Health.Damaged += (hit, damage) => seen.Add((hit.Type, damage));
+            yield return WaitUntil(() => On(client, skeleton).HasPose, 5f, "the client to see the skeleton");
+            foreach (var (hit, type) in new[]
+            {
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Blunt = 8f, Cutting = 2f }, DamageType.Blunt),
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Blunt = 2f, Cutting = 8f }, DamageType.Cutting),
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Piercing = 10f }, DamageType.Piercing),
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f }, DamageType.None),
+            })
+            {
+                seen.Clear();
+                float final = skeleton.Health.ApplyHit(in hit);
+                yield return WaitUntil(() => seen.Count > 0, 5f, "the client to hear of the hit: " + type);
+                Assert.AreEqual(1, seen.Count);
+                Assert.AreEqual(type, seen[0].Type);
+                Assert.AreEqual(final, seen[0].Damage, 1e-3f);
+            }
         }
 
         [UnityTest, InCombatMode(CombatMode.FreeAim)]

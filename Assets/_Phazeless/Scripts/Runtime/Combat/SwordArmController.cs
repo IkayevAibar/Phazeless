@@ -538,7 +538,7 @@ namespace Phazeless.Combat
             {
                 Sword.CanDamage = active && !rebounding && Swing.IsLive;
                 Sword.StrikeMultiplier = Swing.DamageMultiplier;
-                Sword.StrikeIsThrust = Swing.Kind == SwingKind.Thrust;
+                Sword.StrikeKind = Swing.Kind;
             }
 
             if (!active)

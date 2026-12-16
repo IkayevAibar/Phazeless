@@ -48,6 +48,7 @@ namespace Phazeless.AI
             var health = go.AddComponent<Health>();
             health.Faction = Faction.Undead;
             health.MaxHealth = maxHealth;
+            health.Takes = CombatSettings.Active.SkeletonTakes.Clone();
             // Builds what it holds when it starts. The brain need not know: it strikes from the same distance with either weapon.
             go.AddComponent<SwordArmController>().Equip(loadout);
             go.AddComponent<CharacterIntentDriver>();

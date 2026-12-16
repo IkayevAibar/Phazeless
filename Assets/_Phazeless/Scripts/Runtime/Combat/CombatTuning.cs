@@ -11,6 +11,39 @@ namespace Phazeless.Combat
         Committed = 1,
     }
 
+    /// <summary>What kind of harm a blow does. Goes over the wire with the damage number.</summary>
+    public enum DamageType : byte
+    {
+        /// <summary>Not said: the FreeAim mode, and hits that have no parts.</summary>
+        None = 0,
+        Blunt = 1,
+        Cutting = 2,
+        Piercing = 3,
+    }
+
+    /// <summary>How the damage of one kind of swing divides among the three types. The three add up to 1.</summary>
+    [System.Serializable]
+    public struct DamageSplit
+    {
+        [Range(0f, 1f)] public float Blunt, Cutting, Piercing;
+        public DamageSplit(float blunt, float cutting, float piercing) { Blunt = blunt; Cutting = cutting; Piercing = piercing; }
+    }
+
+    /// <summary>
+    /// What a character takes of each type of damage, in the Committed mode: 1 is all of it, less
+    /// is resistance, more is weakness. It counts for health and for poise, not for how far a blow
+    /// shoves the body. Part of the character's data; armour would multiply into it.
+    /// </summary>
+    [System.Serializable]
+    public class DamageResistance
+    {
+        public float Blunt = 1f, Cutting = 1f, Piercing = 1f;
+
+        /// <summary>Bare bones: a point goes between them, an edge finds little to cut, a hammer breaks them.</summary>
+        public static DamageResistance NewBones() => new DamageResistance { Blunt = 1.25f, Cutting = 0.9f, Piercing = 0.4f };
+        public DamageResistance Clone() => (DamageResistance)MemberwiseClone();
+    }
+
     /// <summary>
     /// What makes one weapon different from another in <see cref="CombatMode.Committed"/>. The
     /// values here are the sword's; <see cref="NewMace"/> has the mace's.
@@ -32,15 +65,19 @@ namespace Phazeless.Combat
                  "damage falls to nothing at the guard; past SweetEnd it falls towards the tip.")]
         [Range(0f, 1f)] public float SweetStart = 0.45f;
         [Range(0f, 1f)] public float SweetEnd = 0.85f;
-        [Tooltip("Share of a cut's damage that penetrates; the rest is blunt.")]
-        [Range(0f, 1f)] public float CutPenetratingShare = 0.7f;
-        [Tooltip("Share of a thrust's damage that penetrates.")]
-        [Range(0f, 1f)] public float ThrustPenetratingShare = 0.9f;
+        [Tooltip("Blunt / cutting / piercing damage of a cut from either side, of a heavy swing, and of a thrust.")]
+        public DamageSplit Cut = new DamageSplit(0.15f, 0.85f, 0f);
+        public DamageSplit Heavy = new DamageSplit(0.2f, 0.8f, 0f);
+        public DamageSplit Thrust = new DamageSplit(0.05f, 0f, 0.95f);
 
         [Tooltip("All its damage, times this.")]
-        public float DamageFactor = 1f;
+        public float DamageFactor = 0.88f;
         [Tooltip("Times what a blow of it on a weapon or a shield takes from the guard.")]
         public float GuardDamage = 1f;
+        [Tooltip("m/s the whole body behind a weapon or a shield is shoved back, per m/s of impact.")]
+        public float GuardShove = 0.01f;
+        [Tooltip("Share of the poise that is left which a blow on a weapon or a shield takes, per m/s of impact.")]
+        public float GuardShake = 0f;
         [Tooltip("Off: there is nothing to thrust with, a thrust becomes an ordinary cut.")]
         public bool CanThrust = true;
         [Tooltip("Off: no edge, so it does not matter which way round it lands.")]
@@ -56,12 +93,15 @@ namespace Phazeless.Combat
             SwingRate = 0.8f,
             EndSlowdown = 0.7f,
             RecoveryFactor = 1.2f,
-            ReboundFactor = 1.2f,
+            ReboundFactor = 0.7f,
             TurnFactor = 0.85f,
-            CutPenetratingShare = 0.15f,
-            ThrustPenetratingShare = 0.15f,
-            DamageFactor = 1.9f,
-            GuardDamage = 1.5f,
+            Cut = new DamageSplit(0.95f, 0.05f, 0f),
+            Heavy = new DamageSplit(0.95f, 0.05f, 0f),
+            Thrust = new DamageSplit(0.95f, 0.05f, 0f),
+            DamageFactor = 1.1f,
+            GuardDamage = 3.6f,
+            GuardShove = 0.26f,
+            GuardShake = 0.035f,
             CanThrust = false,
             HasEdge = false,
             HeadStart = 0.74f,
@@ -69,6 +109,8 @@ namespace Phazeless.Combat
         };
 
         public WeaponStats Clone() => (WeaponStats)MemberwiseClone();
+
+        public DamageSplit SplitFor(SwingKind kind) => kind == SwingKind.Thrust ? Thrust : kind == SwingKind.Heavy ? Heavy : Cut;
 
         /// <summary>
         /// Damage factor for a hit at <paramref name="fraction"/> of the blade (0 guard, 1 tip).
@@ -125,11 +167,11 @@ namespace Phazeless.Combat
         [Tooltip("Health the penetrating part of a blow takes from its pool, per point of damage.")]
         public float PenetratingDrain = 1f;
         [Tooltip("Health the blunt part takes from the other pool, per point of damage.")]
-        public float BluntDrain = 0.5f;
+        public float BluntDrain = 1f;
 
         [Header("Poise (0..1)")]
         [Tooltip("Share of the poise that is left which one point of blunt / penetrating damage takes.")]
-        public float LossPerBlunt = 0.03f;
+        public float LossPerBlunt = 0.036f;
         public float LossPerPenetrating = 0.012f;
         [Tooltip("One blow takes at most this share of the poise that is left.")]
         [Range(0f, 1f)] public float MaxLossShare = 0.9f;
@@ -151,6 +193,12 @@ namespace Phazeless.Combat
         public float PushSpeedPerBlunt = 0.12f;
         [Tooltip("m/s. The push is never faster than this.")]
         public float MaxPushSpeed = 3f;
+        [Tooltip("m/s the whole body is shoved, per point of blunt damage, from PushMinBlunt on.")]
+        public float ShovePerBlunt = 0.06f;
+        [Tooltip("m/s. No blow shoves the whole body faster than this, through a guard or not.")]
+        public float MaxShoveSpeed = 2.5f;
+        [Tooltip("Seconds in which a shoved body cannot put its feet against it, per m/s of the shove.")]
+        public float ShoveSecondsPerSpeed = 0.2f;
 
         public PoiseTuning Clone() => (PoiseTuning)MemberwiseClone();
 

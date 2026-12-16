@@ -335,6 +335,7 @@ namespace Phazeless.Net
                     // As SkeletonBuilder.Build makes an offline one. Whoever spawned it sets its
                     // health, respawn delay and seed (SandboxNetwork).
                     Health.MaxHealth = SkeletonBuilder.DefaultMaxHealth;
+                    Health.Takes = CombatSettings.Active.SkeletonTakes.Clone();
                     Driver = Body.AddComponent<CharacterIntentDriver>();
                     Brain = Body.AddComponent<SkeletonBrain>();
                     Brain.Seed = info.Slot + 1;
@@ -475,7 +476,7 @@ namespace Phazeless.Net
         {
             if (!IsSpawned) return;
             PushHealth();
-            DamagedRpc((byte)hit.Part, hit.Point, finalDamage);
+            DamagedRpc((byte)hit.Part, hit.Point, finalDamage, (byte)hit.Type);
         }
 
         /// <summary>
@@ -484,11 +485,18 @@ namespace Phazeless.Net
         /// made-up hits to everybody else (the default is RpcInvokePermission.Everyone).
         /// </summary>
         [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
-        void DamagedRpc(byte part, Vector3 point, float finalDamage)
+        void DamagedRpc(byte part, Vector3 point, float finalDamage, byte type)
         {
             // No damage number in the air over a character this peer does not show yet (no first pose).
             if (Health == null || !HasPose) return;
             var hit = new HitInfo { Part = (BodyPartId)part, Point = point, Damage = finalDamage };
+            // For the number's looks: all of it is what most of it was.
+            switch ((DamageType)type)
+            {
+                case DamageType.Blunt: hit.Blunt = finalDamage; break;
+                case DamageType.Cutting: hit.Cutting = finalDamage; break;
+                case DamageType.Piercing: hit.Piercing = finalDamage; break;
+            }
             Health.NotifyReplicaDamaged(in hit, finalDamage);
         }
 
