@@ -291,7 +291,8 @@ namespace Phazeless.AI
             var dir = to.sqrMagnitude > 1e-4f ? to.normalized : Forward();
             float approach = (Pressing || open ? Tuning.ApproachPressing : Tuning.ApproachWaiting) * wish;
             // Something solid where its own swing has to pass: rather a little round it than where it stands.
-            int round = _circleTime < CirclePatience ? RoomForTheCut(dir, to.magnitude) : 0;
+            // (With a long weapon there is seldom room to both sides in here: it thrusts or strikes from above instead, see NoRoomToSwing.)
+            int round = _circleTime < CirclePatience && !LongWeapon ? RoomForTheCut(dir, to.magnitude) : 0;
             _circleTime = round != 0 ? _circleTime + Tuning.ThinkEvery : 0f;
 
             if (_side == 0) _side = Random01() < 0.5f ? -1 : 1;
@@ -382,6 +383,8 @@ namespace Phazeless.AI
             float far = Mathf.Max(furthest - 0.1f, best + 0.15f) + Tuning.ReachError * (1f - Skill);
             float near = d <= far ? 1f : Mathf.Clamp01(1f - (d - far) / 0.15f);
             float chance = near * (Pressing ? 1f : Tuning.WaitingWish) * (0.35f + 0.65f * Drive) * wish;
+            // With the target inside the head of a long weapon it makes room first, rather than strike with the shaft.
+            if (LongWeapon && _arm.Sword.Stats.HeadStart > 0f && d < Tuning.ArmReach + Mathf.Lerp(_arm.Sword.BladeStart, _arm.Sword.Length, _arm.Sword.Stats.HeadStart) - 0.45f) chance *= 0.6f;
             if (open) chance *= Tuning.OpeningFactor + Tuning.OpeningSkill * Skill;
             for (int i = 0; i < _seenCount; i++)
                 if (_seen[i].Striking)
@@ -399,6 +402,7 @@ namespace Phazeless.AI
         bool ChooseTheSwing(Vector3 to, float d, float best, float far, bool open, bool down)
         {
             bool cuts = !FriendWithin(to, Tuning.FriendInTheWay, far);
+            bool narrow = cuts && LongWeapon && NoRoomToSwing(to.normalized);
             if (!cuts && FriendWithin(to, Tuning.FriendInTheWayNarrow, far))
             {
                 HeldForAFriend++;
@@ -406,14 +410,16 @@ namespace Phazeless.AI
             }
             bool thrusts = _arm.Sword.Stats.CanThrust && !down;
             float r = Random01();
-            if (!cuts)
+            if (!cuts || narrow)
             {
                 // Past a friend: only what goes straight.
-                _swing = thrusts && r < 0.6f ? SwingKind.Thrust : SwingKind.Heavy;
+                _swing = thrusts && r < (_arm.Sword.Stats.ThrustOften > 1f ? 0.85f : 0.6f) ? SwingKind.Thrust : SwingKind.Heavy;
                 return true;
             }
             float heavy = down ? 1f : open ? 2f * Tuning.HeavyShare : Tuning.HeavyShare;
             float thrust = !thrusts ? 0f : d > best + 0.2f ? 2f * Tuning.ThrustShare : Tuning.ThrustShare;
+            heavy = Mathf.Min(heavy * _arm.Sword.Stats.HeavyOften, 1f);
+            thrust = Mathf.Min(thrust * _arm.Sword.Stats.ThrustOften, 0.85f);
             if (r < heavy) _swing = SwingKind.Heavy;
             else if (r < heavy + thrust) _swing = SwingKind.Thrust;
             // From the side its weapon is on after the last parry; else as it comes.
@@ -421,6 +427,21 @@ namespace Phazeless.AI
             else if (_answer == SwingKind.Backhand) _swing = SwingKind.Forehand;
             else _swing = Random01() < 0.55f ? SwingKind.Forehand : SwingKind.Backhand;
             return true;
+        }
+
+        bool LongWeapon => _arm.Sword.Spec != null && _arm.Sword.Spec.IsLong;
+
+        /// <summary>A wall or a pillar where a long weapon would go round, to either side, at the height it goes round at.</summary>
+        bool NoRoomToSwing(Vector3 dir)
+        {
+            ReachOf(_arm, out _, out float reach);
+            for (int side = -1; side <= 1; side += 2)
+                foreach (float angle in SweepAngles)
+                {
+                    var turned = Quaternion.Euler(0f, angle * side, 0f) * dir;
+                    if (Probe(turned, (angle > 75f ? 0.7f : 0.85f) * reach - SweepRadius, SwordLineHeight, SweepRadius, false, out _)) return true;
+                }
+            return false;
         }
 
         bool FriendWithin(Vector3 to, float degrees, float reach)

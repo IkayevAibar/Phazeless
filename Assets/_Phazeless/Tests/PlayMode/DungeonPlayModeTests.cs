@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using NUnit.Framework;
 using Phazeless.AI;
@@ -203,7 +204,7 @@ namespace Phazeless.Tests
                 {
                     var arm = brain.GetComponent<SwordArmController>();
                     Assert.IsTrue(arm.EnsureInitialized());
-                    if (CombatSettings.CurrentMode == CombatMode.Committed) Assert.AreEqual(Enemies.LoadoutFor(brain.Kind, brain.Seed), arm.Loadout);
+                    if (CombatSettings.CurrentMode == CombatMode.Committed) Assert.AreEqual(EnemyMix.HoldsAt(run.Layout, run.Skeletons.ToList().IndexOf(room), brain.Kind, brain.Seed), arm.Loadout);
                     Assert.AreEqual(arm.Loadout.HasShield(), arm.Shield != null);
                     held.Add(arm.Loadout);
                 }
@@ -216,7 +217,7 @@ namespace Phazeless.Tests
         public IEnumerator Skeletons_HoldWhatTheirSeedsSay_TheSameEveryTime_AndEveryLoadoutOccurs()
         {
             var all = new HashSet<Loadout>();
-            foreach (int seed in new[] { 5, 12, 31 })
+            foreach (int seed in new[] { 5, 12, 31, 7, 18, 40, 66 })
             {
                 var first = HeldOnFloor(seed);
                 yield return null;

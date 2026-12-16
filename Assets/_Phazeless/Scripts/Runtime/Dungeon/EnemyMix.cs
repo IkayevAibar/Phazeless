@@ -4,7 +4,7 @@ using Phazeless.Combat;
 namespace Phazeless.Dungeon
 {
     /// <summary>
-    /// Who stands where on a floor. The generator says how many enemies a room has and where; this
+    /// Who stands where on a floor, and with what. The generator says how many enemies a room has and where; this
     /// says which of them are ghouls, from the floor's seed alone, so every peer and every run
     /// agree and the layouts stay what they were. A ghoul takes the place of a skeleton, one for
     /// one: measured, it is no more dangerous than the one it replaces.
@@ -25,6 +25,16 @@ namespace Phazeless.Dungeon
             if (index % 2 == 0) return EnemyKind.Skeleton; // the first, third ... of a room
             var dice = new DungeonRandom(DungeonRandom.Derive(layout.Seed, room + 101, index));
             return dice.Chance(GhoulPercent) ? EnemyKind.Ghoul : EnemyKind.Skeleton;
+        }
+
+        /// <summary>
+        /// What the enemy with this seed holds. In the first room with enemies of a run nothing that
+        /// takes both hands: those come when one has seen a skeleton or two.
+        /// </summary>
+        public static Loadout HoldsAt(DungeonLayout layout, int room, EnemyKind kind, int seed)
+        {
+            var loadout = Enemies.LoadoutFor(kind, seed);
+            return loadout.IsTwoHanded() && layout.Parameters.Floor == 0 && room <= FirstWithEnemies(layout) ? Loadout.Sword : loadout;
         }
 
         static int FirstWithEnemies(DungeonLayout layout)

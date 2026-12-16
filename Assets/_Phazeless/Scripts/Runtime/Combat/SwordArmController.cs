@@ -234,6 +234,8 @@ namespace Phazeless.Combat
         BodyPart _chest, _upper, _fore, _upperLeft, _foreLeft;
         float _upperLength, _foreLength;
         float _upperSpring0, _upperDamper0, _foreSpring0, _foreDamper0;
+        ConfigurableJoint _secondGrip; // the left hand on a two-handed weapon; null with any other
+        float _gripHold;            // 0..1: how firmly it holds
         float _upperLeftSpring0, _upperLeftDamper0, _foreLeftSpring0, _foreLeftDamper0;
         Vector3 _shieldHand;        // in the shield arm's aim frame
         Loadout _wanted;
@@ -359,6 +361,12 @@ namespace Phazeless.Combat
                 Shield = null;
                 LetGoOfShieldArm();
             }
+            if (_secondGrip != null)
+            {
+                _secondGrip = null; // it was on the old weapon
+                LetGoOfShieldArm();
+            }
+            InAWall = false;
             TakeInHand(pointing);
             Swing.Rearm(Sword.Stats, SwingRules.SwapLockSeconds);
             Parrying = SwingKind.None;
@@ -386,10 +394,122 @@ namespace Phazeless.Combat
                 Shield = Shield.Build(this, _ragdoll, ShieldRules, normal.normalized);
                 _shieldHand = HangingHand;
             }
+            // A long weapon made where a short one pointed may go through a wall, and hold its wielder there like a nail.
+            float length = Weapons.Of(Loadout.Weapon()).Length;
+            var from = pointing ?? _fore.Body.rotation;
+            if (length > WeaponSpec.LongFrom && ThroughAWall(_fore.Body.position + _fore.Body.rotation * SwordBuilder.GripOnForearm, from * Vector3.forward, length)) pointing = Upright(from);
             Sword = Weapons.Build(Loadout.Weapon(), _ragdoll, pointing);
             Sword.Arm = this;
             Sword.Mode = Mode;
+            if (Handling != null) TakeInBothHands();
         }
+
+        readonly RaycastHit[] _wallHits = new RaycastHit[8];
+        int _wallCheck, _throughFor;
+
+        /// <summary>Something that does not move (a wall, a pillar, a closed door) between the hand and nearly the end of a weapon.</summary>
+        bool ThroughAWall(Vector3 hand, Vector3 along, float length)
+        {
+            int bodies = LayerMask.NameToLayer(ActiveRagdoll.BodyLayerName);
+            int mask = Physics.DefaultRaycastLayers;
+            if (bodies >= 0) mask &= ~(1 << bodies);
+            int n = gameObject.scene.GetPhysicsScene().Raycast(hand, along, _wallHits, length - 0.15f, mask, QueryTriggerInteraction.Ignore);
+            bool through = false;
+            for (int i = 0; i < n; i++)
+            {
+                var body = _wallHits[i].rigidbody;
+                through |= body == null || body.isKinematic;
+                _wallHits[i] = default;
+            }
+            return through;
+        }
+
+        /// <summary>Pointing up, and a little the way it points now: there is no ceiling anywhere.</summary>
+        static Quaternion Upright(Quaternion now)
+        {
+            var ahead = now * Vector3.forward;
+            ahead.y = 0f;
+            return Quaternion.LookRotation(Vector3.up + 0.15f * ahead, -ahead.normalized + 0.01f * Vector3.right);
+        }
+
+        /// <summary>
+        /// However it came there: a long weapon that is through a wall touches nothing (and hurts
+        /// nobody) until the arm has drawn it out again. Solid, it would be pushed out on whichever
+        /// side is nearer, and take the hand along.
+        /// </summary>
+        void KeepOutOfWalls()
+        {
+            if (Sword.Spec == null || !Sword.Spec.IsLong || EmptyHanded || ++_wallCheck % 4 != 0) return;
+            var body = Sword.Body;
+            // (From the chest to the hand as well: a ray that begins inside a wall does not see it.)
+            var chest = _chest.Body.position;
+            var toHand = body.position - chest;
+            bool through = ThroughAWall(body.position, body.rotation * Vector3.forward, Sword.Length) || ThroughAWall(chest, toHand.normalized, toHand.magnitude + 0.15f);
+            _throughFor = through == InAWall ? 0 : _throughFor + 1;
+            if (_throughFor < 2) return;
+            _throughFor = 0;
+            InAWall = through;
+            foreach (var c in Sword.GetComponentsInChildren<Collider>()) c.enabled = !through;
+        }
+        /// <summary>The long weapon in hand is through a wall just now, and touches nothing.</summary>
+        public bool InAWall { get; private set; }
+
+        /// <summary>How the weapon in hand is carried and swung if it takes both hands; null for one hand.</summary>
+        WeaponHandling Handling => Sword != null && Sword.Spec != null ? Sword.Spec.TwoHanded : null;
+
+        // The left hand holds like a hand, not like a bolt: pulled towards its place on the shaft
+        // with so much a metre and never more than this, and it slides along it rather than tear.
+        const float GripSpring = 3500f, GripDamper = 120f, GripSlideSpring = 900f, GripStrongest = 450f;
+
+        void TakeInBothHands()
+        {
+            var joint = _secondGrip = Sword.gameObject.AddComponent<ConfigurableJoint>();
+            joint.connectedBody = _foreLeft.Body;
+            joint.autoConfigureConnectedAnchor = false;
+            joint.anchor = new Vector3(0f, 0f, Handling.SecondGrip);
+            joint.connectedAnchor = SwordBuilder.GripOnForearm;
+            joint.axis = Vector3.forward; // its x: along the weapon
+            joint.secondaryAxis = Vector3.up;
+            joint.xMotion = joint.yMotion = joint.zMotion = ConfigurableJointMotion.Free;
+            joint.angularXMotion = joint.angularYMotion = joint.angularZMotion = ConfigurableJointMotion.Free;
+            joint.enablePreprocessing = false;
+            joint.enableCollision = false;
+            _gripHold = 0f;
+            HoldSecondGrip();
+        }
+
+        void HoldSecondGrip()
+        {
+            JointDrive Drive(float spring) => new JointDrive { positionSpring = spring * _gripHold, positionDamper = GripDamper * _gripHold, maximumForce = GripStrongest * _gripHold };
+            _secondGrip.xDrive = Drive(GripSlideSpring);
+            _secondGrip.yDrive = _secondGrip.zDrive = Drive(GripSpring);
+        }
+
+        /// <summary>Metres between the left hand and its place on a two-handed weapon; 0 with any other.</summary>
+        public float SecondGripOff => _secondGrip == null ? 0f
+            : Vector3.Distance(_foreLeft.Body.position + _foreLeft.Body.rotation * SwordBuilder.GripOnForearm, Sword.Body.position + Sword.Body.rotation * _secondGrip.anchor);
+
+        /// <summary>The left arm reaches for its place on the weapon, where the weapon is to be.</summary>
+        void PoseSecondHand(Quaternion frame, float dt)
+        {
+            float drive = Mathf.Lerp(Sword.GuardRules.WeakestDrive, 1f, GuardStability);
+            _upperLeft.BaseSpring = ShoulderSpring * drive; _upperLeft.BaseDamper = ShoulderDamper * drive;
+            _foreLeft.BaseSpring = ElbowSpring * drive; _foreLeft.BaseDamper = ElbowDamper * drive;
+
+            var across = Quaternion.Inverse(frame) * (_upper.Body.position - _upperLeft.Body.position);
+            var goal = _rehanging ? HangingHand : across + _hand + _blade * Handling.SecondGrip;
+            SolveArm(goal, new Vector3(-ElbowPole.x, ElbowPole.y, ElbowPole.z), _upperLength, _foreLength, out var upperRot, out var foreRot);
+            float bend = Quaternion.Angle(upperRot, foreRot);
+            var foreNow = Quaternion.Inverse(_upperLeft.Body.rotation) * _foreLeft.Body.rotation * Vector3.down;
+            float elbowNow = Vector3.SignedAngle(Vector3.down, new Vector3(0f, foreNow.y, foreNow.z), Vector3.right);
+            _ragdoll.SetTargetPose(BodyPartId.UpperArmL, Quaternion.Inverse(_chest.Body.rotation) * (frame * upperRot));
+            _ragdoll.SetTargetPose(BodyPartId.LowerArmL, Quaternion.Euler(-Mathf.Min(bend, 170f - elbowNow), 0f, 0f));
+            _gripHold = _rehanging ? 0f : Mathf.MoveTowards(_gripHold, 1f, dt / 0.4f);
+            HoldSecondGrip();
+        }
+
+        Vector3 GuardHandNow => Handling != null ? Handling.GuardHand : GuardHand;
+        Vector3 GuardBladeNow => (Handling != null ? Handling.GuardBlade : GuardBlade).normalized;
 
         /// <summary>Committed mode: a blow of this impact (m/s, as DamageTuning.Impact) has landed on this arm's sword or shield.</summary>
         public void AbsorbBlow(float impact, bool onShield = false)
@@ -491,7 +611,12 @@ namespace Phazeless.Combat
             _upper.BaseSpring = _upperSpring0; _upper.BaseDamper = _upperDamper0;
             _fore.BaseSpring = _foreSpring0; _fore.BaseDamper = _foreDamper0;
             if (_gait != null) _gait.RightArmOverridden = false;
-            if (Shield != null) LetGoOfShieldArm();
+            if (Shield != null || _secondGrip != null) LetGoOfShieldArm();
+            if (_secondGrip != null)
+            {
+                _gripHold = 0f;
+                HoldSecondGrip();
+            }
             if (Sword != null)
             {
                 Sword.CanDamage = false;
@@ -539,6 +664,7 @@ namespace Phazeless.Combat
             // not come live at once: the arm, pushed off its pose, would whip back into it at
             // cutting speed. In Attack it first goes through the usual harmless blend again (to
             // the pose it is in now, so nothing visibly jumps).
+            KeepOutOfWalls();
             bool rebounding = Sword.IsRebounding;
             float drive = rebounding ? Mathf.Clamp01(ReboundDriveFactor) : 1f;
             if (_wasRebounding && !rebounding && State == SwordArmState.Attack)
@@ -561,11 +687,12 @@ namespace Phazeless.Combat
             _upper.BaseSpring = ShoulderSpring * drive; _upper.BaseDamper = ShoulderDamper * drive;
             _fore.BaseSpring = ElbowSpring * drive; _fore.BaseDamper = ElbowDamper * drive;
             // The wrist is not one of the ragdoll's bones, so it follows Strength here (same curve as BodyPart).
-            Sword.SetWristDrive(WristSpring * strength * drive, Mathf.Lerp(WristDamper * 0.08f, WristDamper, strength) * drive);
+            float wrist = Handling != null ? Handling.Wrist : 1f;
+            Sword.SetWristDrive(WristSpring * strength * drive * wrist, Mathf.Lerp(WristDamper * 0.08f, WristDamper, strength) * drive * wrist);
 
             bool active = !_ragdoll.IsLimp && strength > MinStrength;
             if (_gait != null) _gait.RightArmOverridden = active;
-            if (_gait != null && Shield != null) _gait.LeftArmOverridden = active;
+            if (_gait != null && (Shield != null || _secondGrip != null)) _gait.LeftArmOverridden = active;
 
             // Attack gate: too shaken to attack (a hit staggered it, or it is still getting up).
             // Attack held then means Guard; the attack begins afresh once Strength is back.
@@ -597,6 +724,11 @@ namespace Phazeless.Combat
             {
                 _pendingAimDelta = Vector2.zero;
                 _frameValid = false;
+                if (_secondGrip != null && _gripHold > 0f)
+                {
+                    _gripHold = 0f; // a limp hand lets go
+                    HoldSecondGrip();
+                }
                 return;
             }
 
@@ -621,17 +753,24 @@ namespace Phazeless.Combat
                     if (Committed && Shield != null)
                     {
                         // The shield parries; the weapon stays where it is.
-                        hand = GuardHand;
-                        blade = GuardBlade.normalized;
+                        hand = GuardHandNow;
+                        blade = GuardBladeNow;
                         edgeHint = Vector3.up;
                     }
                     else if (Committed) ParryPose(Parrying, out hand, out blade);
                     break;
                 default:
-                    hand = GuardHand;
-                    blade = GuardBlade.normalized;
+                    hand = GuardHandNow;
+                    blade = GuardBladeNow;
                     edgeHint = Vector3.up; // edge in the vertical plane
                     break;
+            }
+
+            if (InAWall)
+            {
+                // Up, where there is no wall: the pose it has may well point through this one.
+                hand = new Vector3(-0.2f, -0.25f, 0.2f);
+                blade = new Vector3(0f, 1f, 0.08f).normalized;
             }
 
             // Rehang: a joint drive always takes the shortest rotation to its target. After a fall
@@ -693,6 +832,7 @@ namespace Phazeless.Combat
             _ragdoll.SetTargetPose(BodyPartId.LowerArmR, Quaternion.Euler(elbowGoal, 0f, 0f));
             Sword.SetWristTarget(Quaternion.Inverse(foreRot) * swordRot);
             if (Shield != null) PoseShieldArm(frame, dt);
+            else if (_secondGrip != null) PoseSecondHand(frame, dt);
 
             if (_rehanging)
             {
@@ -851,7 +991,7 @@ namespace Phazeless.Combat
             var self = _ragdoll.Pelvis.position;
             var forward = _ragdoll.Pelvis.rotation * Vector3.forward;
             SwordArmController nearest = null;
-            float best = SwingRules.ParryRange;
+            float best = float.PositiveInfinity;
             var all = CharacterRegistry.All;
             for (int i = 0; i < all.Count; i++)
             {
@@ -863,7 +1003,8 @@ namespace Phazeless.Combat
                 var to = other.Ragdoll.Pelvis.position - self;
                 to.y = 0f;
                 float d = to.magnitude;
-                if (d > best || d < 1e-3f || Vector3.Dot(forward, to) < 0f) continue;
+                // A long weapon is answered from as far off as it strikes (an arm's 0.72 m, its length, and a step).
+                if (d > best || d > Mathf.Max(SwingRules.ParryRange, 1.07f + arm.Sword.Length) || d < 1e-3f || Vector3.Dot(forward, to) < 0f) continue;
                 if (Vector3.Angle(Quaternion.Euler(0f, arm._swingYaw, 0f) * Vector3.forward, -to) > SwingRules.ParryAimedAtMe) continue;
                 if (!ReactsTo(arm, out float from) || arm.Swing.Progress < from) continue;
                 best = d;
@@ -914,8 +1055,9 @@ namespace Phazeless.Combat
             if (Swing.Kind == SwingKind.Thrust)
             {
                 Aim = Vector2.zero;
-                hand = Vector3.Lerp(r.ThrustBackHand, r.ThrustOutHand, through / Mathf.Max(r.ThrustExtension, 0.05f));
-                blade = r.ThrustBlade.normalized;
+                var h = Handling;
+                hand = Vector3.Lerp(h != null ? h.ThrustBackHand : r.ThrustBackHand, h != null ? h.ThrustOutHand : r.ThrustOutHand, through / Mathf.Max(r.ThrustExtension, 0.05f));
+                blade = (h != null ? h.ThrustBlade : r.ThrustBlade).normalized;
             }
             else
             {
@@ -941,8 +1083,8 @@ namespace Phazeless.Combat
             else if (p > r.FollowThroughFrom)
             {
                 float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(r.FollowThroughFrom, 1f, p));
-                hand = Vector3.Lerp(hand, GuardHand, t);
-                blade = Vector3.Slerp(blade, GuardBlade.normalized, t).normalized;
+                hand = Vector3.Lerp(hand, GuardHandNow, t);
+                blade = Vector3.Slerp(blade, GuardBladeNow, t).normalized;
             }
         }
 
@@ -963,12 +1105,14 @@ namespace Phazeless.Combat
         public void AttackPose(Vector2 aim, out Vector3 hand, out Vector3 blade)
         {
             aim = ClampAim(aim);
-            float azimuth = AzimuthBias + aim.x * (aim.x >= 0f ? AzimuthRight : AzimuthLeft);
+            var h = Handling;
+            float azimuth = AzimuthBias + aim.x * (aim.x >= 0f ? (h != null ? h.AzimuthRight : AzimuthRight) : h != null ? h.AzimuthLeft : AzimuthLeft);
+            float lead = h != null ? h.BladeLead : BladeLead;
             float elevation = aim.y * (aim.y >= 0f ? ElevationUp : ElevationDown);
-            hand = Direction(azimuth, elevation) * SwingReach;
+            hand = Direction(azimuth, elevation) * (h != null ? h.SwingReach : SwingReach);
             blade = Direction(
-                Mathf.Clamp(azimuth * BladeLead, -120f, 120f),
-                Mathf.Clamp(elevation * BladeLead, -70f, 100f));
+                Mathf.Clamp(azimuth * lead, -120f, 120f),
+                Mathf.Clamp(elevation * BladeLead, -70f, 100f) - (h != null ? h.CutLower * Mathf.Clamp01(1f - aim.y) : 0f));
         }
 
         /// <summary>

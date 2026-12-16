@@ -15,6 +15,13 @@ namespace Phazeless.Combat
         MaceShield = 3,
         Dagger = 4,
         DaggerShield = 5,
+        Spear = 6,
+        Greatsword = 8,
+        Halberd = 10,
+        Axe = 12,
+        AxeShield = 13,
+        Fists = 14,
+        FistsShield = 15,
     }
 
     /// <summary>
@@ -30,19 +37,20 @@ namespace Phazeless.Combat
         public const string CommandLineOption = "-phazelessLoadout";
         const string AndShield = "+shield";
 
-        /// <summary>Every one there is: each weapon, and each with a shield.</summary>
+        /// <summary>Every one to choose from: each weapon, and each one-handed one with a shield. (Bare hands are not a choice, but see <see cref="With"/>.)</summary>
         public static readonly Loadout[] All = MakeAll();
         public static readonly string Names = string.Join(", ", System.Array.ConvertAll(All, l => l.Name()));
-        /// <summary>What the number keys take in hand, from 1 on.</summary>
-        public static readonly Loadout[] Keys = { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Dagger };
+        /// <summary>What the number keys take in hand, from 1 on; the tenth is the 0 key.</summary>
+        public static readonly Loadout[] Keys = { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Dagger, Loadout.Spear, Loadout.Greatsword, Loadout.Halberd, Loadout.Axe, Loadout.AxeShield };
 
         static Loadout[] MakeAll()
         {
             var all = new System.Collections.Generic.List<Loadout>();
             foreach (var w in Weapons.All)
             {
+                if (w.Nothing) continue;
                 all.Add(Of(w.Kind, false));
-                all.Add(Of(w.Kind, true));
+                if (w.TwoHanded == null) all.Add(Of(w.Kind, true));
             }
             return all.ToArray();
         }
@@ -86,11 +94,25 @@ namespace Phazeless.Combat
         public static Loadout Of(ItemKind weapon, bool shield) => (Loadout)((byte)weapon * 2 + (shield ? 1 : 0));
         /// <summary>The weapon in the right hand.</summary>
         public static ItemKind Weapon(this Loadout loadout) => (ItemKind)((byte)loadout >> 1);
-        /// <summary>The same with this taken up: a shield is added, a weapon takes the place of the one held.</summary>
+        public static bool IsTwoHanded(this Loadout loadout) => Weapons.Of(loadout.Weapon()).TwoHanded != null;
+        /// <summary>
+        /// The same with this taken up: a shield is added, a weapon takes the place of the one held.
+        /// A two-handed weapon leaves no arm for a shield: taking one up, the shield goes; taking
+        /// up a shield, the weapon goes, and the right hand is empty (<see cref="ItemKind.Fists"/>).
+        /// What goes lies on the floor afterwards (<see cref="LeftOver"/>).
+        /// </summary>
         public static Loadout With(this Loadout loadout, ItemKind item) =>
-            item == ItemKind.Shield ? Of(loadout.Weapon(), true) : Of(item, loadout.HasShield());
+            item == ItemKind.Shield ? Of(loadout.IsTwoHanded() ? ItemKind.Fists : loadout.Weapon(), true)
+            : Of(item, loadout.HasShield() && Weapons.Of(item).TwoHanded == null);
+
+        /// <summary>Going over from one to the other: does this one's weapon, its shield, have to be put somewhere?</summary>
+        public static void LeftOver(Loadout from, Loadout to, out bool weapon, out bool shield)
+        {
+            weapon = from.Weapon() != to.Weapon() && !Weapons.Of(from.Weapon()).Nothing;
+            shield = from.HasShield() && !to.HasShield();
+        }
         public static Loadout WithoutShield(this Loadout loadout) => Of(loadout.Weapon(), false);
-        public static bool IsKnownItem(byte value) => (ItemKind)value == ItemKind.Shield || Weapons.IsWeapon((ItemKind)value);
+        public static bool IsKnownItem(byte value) => (ItemKind)value == ItemKind.Shield || (Weapons.IsWeapon((ItemKind)value) && !Weapons.Of((ItemKind)value).Nothing);
         public static string Name(this ItemKind item) => item == ItemKind.Shield ? "shield" : Weapons.Of(item).Name;
         public static bool IsKnown(byte value) => System.Array.IndexOf(All, (Loadout)value) >= 0;
 

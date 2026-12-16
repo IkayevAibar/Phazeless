@@ -370,7 +370,7 @@ namespace Phazeless.Net
 
         SkeletonBrain SpawnSkeleton(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed, EnemyKind kind)
         {
-            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.EnemyLoadout(kind, seed));
+            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed));
             if (character == null || character.Brain == null) return null;
             character.name = $"Net {(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}";
             _skeletons.Add(character);

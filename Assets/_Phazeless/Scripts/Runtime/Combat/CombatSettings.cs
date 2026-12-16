@@ -27,6 +27,11 @@ namespace Phazeless.Combat
         public WeaponStats Sword = new WeaponStats();
         public WeaponStats Mace = WeaponStats.NewMace();
         public WeaponStats Dagger = WeaponStats.NewDagger();
+        public WeaponStats Spear = WeaponStats.NewSpear();
+        public WeaponStats Greatsword = WeaponStats.NewGreatsword();
+        public WeaponStats Halberd = WeaponStats.NewHalberd();
+        public WeaponStats Axe = WeaponStats.NewAxe();
+        public WeaponStats Fists = WeaponStats.NewFists();
         public ShieldTuning Shield = new ShieldTuning();
         public DamageTuning Damage = new DamageTuning();
         public PoiseTuning Poise = new PoiseTuning();

@@ -142,6 +142,88 @@ namespace Phazeless.Tests
             AssertNoErrors("dropped items");
         }
 
+        // ------------------------------------------------------------------ things for both hands
+
+        /// <summary>Everything there is of weapons and shields: on the floor and in these hands.</summary>
+        static List<ItemKind> Everything(ItemField field, SwordArmController arm)
+        {
+            var all = field.Items.Select(i => i.Kind).ToList();
+            if (!Weapons.Of(arm.Loadout.Weapon()).Nothing) all.Add(arm.Loadout.Weapon());
+            if (arm.Loadout.HasShield()) all.Add(ItemKind.Shield);
+            all.Sort();
+            return all;
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator Items_ATwoHandedWeaponAndAShield_TakeTurns_AndNothingIsLostOrDoubled()
+        {
+            var boot = MakeBootstrap(7);
+            yield return Run(1f);
+            var field = boot.Run.Items;
+            var arm = boot.Player.GetComponent<SwordArmController>();
+            var hands = boot.Player.GetComponent<ItemHands>();
+            DroppedItem halberd = null, shield = null;
+            yield return LayBefore(boot, ItemKind.Shield, 0.9f, 0.3f, i => shield = i);
+            yield return LayBefore(boot, ItemKind.Halberd, 0.6f, -0.2f, i => halberd = i);
+            var before = Everything(field, arm);
+
+            IEnumerator Take(DroppedItem item, Loadout expected, string prompt)
+            {
+                // Two things in reach: asked for by name, as a press on the marked one would.
+                var held = arm.Loadout;
+                Assert.AreEqual(expected, held.With(item.Kind));
+                if (hands.Focus == item) StringAssert.Contains(prompt, hands.Prompt);
+                field.AskToTake(arm, item.Id);
+                yield return Run(1.2f);
+                Assert.AreEqual(expected, arm.Loadout);
+                CollectionAssert.AreEqual(before, Everything(field, arm), $"{held.Name()} took a {item.Kind.Name()}");
+                Assert.AreEqual(expected.HasShield(), arm.Shield != null);
+            }
+            yield return Take(shield, Loadout.SwordShield, "shield");
+            yield return Take(halberd, Loadout.Halberd, "halberd, and drop the shield");
+            Assert.AreEqual(1, CountItems(field, ItemKind.Shield), "there is no arm for the shield: it does not lie on the floor");
+            Assert.AreEqual(1, CountItems(field, ItemKind.Sword));
+            Assert.That(arm.SecondGripOff, Is.LessThan(0.1f), "the left hand is not on it");
+            yield return RunUntil(() => AllAtRest(field), 8f);
+            yield return Take(field.Items.First(i => i.Kind == ItemKind.Shield), Loadout.FistsShield, "shield, and drop the halberd");
+            Assert.AreEqual(1, CountItems(field, ItemKind.Halberd));
+            yield return RunUntil(() => AllAtRest(field), 8f);
+            yield return Take(field.Items.First(i => i.Kind == ItemKind.Sword), Loadout.SwordShield, "sword");
+            Assert.AreEqual(1, field.Items.Count, "bare hands lie on the floor");
+
+            // Any order, many times over.
+            var dice = new System.Random(5);
+            int taken = 0;
+            for (int n = 0; n < 12; n++)
+            {
+                var item = field.Items[dice.Next(field.Items.Count)];
+                var held = arm.Loadout;
+                if (!ItemField.IsUseful(held, item.Kind)) continue;
+                field.AskToTake(arm, item.Id, 3f);
+                yield return Run(1.1f);
+                if (arm.Loadout != held) taken++;
+                Assert.IsTrue(arm.Loadout == held || arm.Loadout == held.With(item.Kind), $"{held.Name()} -> {arm.Loadout.Name()}");
+                CollectionAssert.AreEqual(before, Everything(field, arm), $"after {held.Name()} -> {arm.Loadout.Name()}");
+                if (n % 4 == 3 && arm.Shield != null)
+                {
+                    field.AskToPutDown(arm);
+                    yield return Run(1.1f);
+                    CollectionAssert.AreEqual(before, Everything(field, arm), "after putting the shield down");
+                }
+            }
+            Assert.That(taken, Is.GreaterThan(4), "hardly anything changed hands: this shows nothing");
+
+            // Bare hands are kept like anything else, and are nothing to drop.
+            arm.Equip(Loadout.Fists);
+            yield return Run(0.3f);
+            int lying = field.Items.Count;
+            Kill(boot.Player.GetComponent<Health>());
+            yield return Run(0.3f);
+            Assert.AreEqual(lying, field.Items.Count);
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("both hands");
+        }
+
         // ------------------------------------------------------------------ who is in the rooms
 
         [Test]
@@ -156,6 +238,13 @@ namespace Phazeless.Tests
                     p.Floor = floor;
                     var layout = DungeonGenerator.Generate(seed, p);
                     int here = 0, firstRoom = -1;
+                    for (int s = 0; floor == 0 && s < 40; s++)
+                        for (int r = 0; r < layout.Rooms.Count; r++)
+                            if (layout.Rooms[r].EnemySpawns.Count > 0)
+                            {
+                                Assert.IsFalse(EnemyMix.HoldsAt(layout, r, EnemyKind.Skeleton, 100 * seed + s).IsTwoHanded(), "a two-handed weapon in the first room with enemies");
+                                break;
+                            }
                     for (int r = 0; r < layout.Rooms.Count; r++)
                     {
                         int n = layout.Rooms[r].EnemySpawns.Count, inRoom = 0;

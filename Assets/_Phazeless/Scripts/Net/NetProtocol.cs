@@ -93,11 +93,12 @@ namespace Phazeless.Net
     /// phz.take, a character's empty hands (NetCharacterInfo.EmptyHanded), and the press bit
     /// beside the loadout in the intent. 8 - the dagger, the second kind of enemy
     /// (NetCharacterInfo.Enemy), and other numbers for an item's kind and the press bit.
+    /// 9 - the spear, the greatsword, the halberd, the axe, and bare hands.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 8;
+        public const ushort Version = 9;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
