@@ -10,6 +10,12 @@ namespace Phazeless.Combat
         Sword = 0,
         Mace = 1,
         Dagger = 2,
+        Spear = 3,
+        Greatsword = 4,
+        Halberd = 5,
+        Axe = 6,
+        /// <summary>Nothing in the right hand: who takes up a shield with a two-handed weapon in hand is left with these. Never lies on a floor.</summary>
+        Fists = 7,
         Shield = 100,
     }
 
@@ -26,6 +32,24 @@ namespace Phazeless.Combat
         {
             Name = name; Shape = shape; At = at; Size = size; Color = color; Turned = turned; Solid = solid;
         }
+    }
+
+    /// <summary>
+    /// How a weapon is carried and swung, where that is not the sword's way: poses in the sword
+    /// arm's aim frame (origin at the right shoulder, +Z ahead, +X right).
+    /// </summary>
+    public sealed class WeaponHandling
+    {
+        /// <summary>Metres from the grip along the weapon to where the left hand holds it; behind the right one.</summary>
+        public float SecondGrip;
+        /// <summary>Times the wrist's drives: two hands turn a long thing better than one.</summary>
+        public float Wrist = 1f;
+        /// <summary>1/s: what keeps a long shaft from swinging to and fro in the hands.</summary>
+        public float Steadiness = 3f;
+        public Vector3 GuardHand, GuardBlade;
+        /// <summary>As the fields of the same names of SwordArmController: the hands stay near the middle, the weapon goes round further than they do.</summary>
+        public float SwingReach = 0.42f, AzimuthRight = 48f, AzimuthLeft = 55f, BladeLead = 2f;
+        public Vector3 ThrustBackHand, ThrustOutHand, ThrustBlade;
     }
 
     /// <summary>
@@ -50,6 +74,15 @@ namespace Phazeless.Combat
         /// <summary>The boxes that strike (middle, size): the blade or shaft, and the head if it has one.</summary>
         public Bounds Blade;
         public Bounds? Head;
+        /// <summary>Null: held in one hand, as the sword is. Otherwise in both, and there is no shield with it.</summary>
+        public WeaponHandling TwoHanded;
+        /// <summary>Metres of it behind the grip: only to be seen while it is held, solid when it lies about.</summary>
+        public float Butt = 0.1f;
+        /// <summary>It has no shape and cannot be dropped.</summary>
+        public bool Nothing;
+        /// <summary>Longer than this it needs other ways in a narrow place, and is eased out of walls.</summary>
+        public const float LongFrom = 1.2f;
+        public bool IsLong => Length > LongFrom;
         /// <summary>Metres from the grip to its middle, where one reaches for it when it lies on the floor.</summary>
         public float Middle = 0.35f;
     }
@@ -94,6 +127,98 @@ namespace Phazeless.Combat
                     new WeaponPiece("Pommel", PrimitiveType.Sphere, new Vector3(0f, 0f, -0.09f), Vector3.one * 0.045f, Iron),
                 },
             },
+            new WeaponSpec
+            {
+                // A long shaft with a broad leaf of a blade. The right hand holds it in the middle, the left near the butt.
+                Kind = ItemKind.Spear, Name = "spear", Stats = s => s.Spear,
+                Mass = 1.7f, Balance = 0.42f, Length = 1.65f, Inertia = new Vector3(0.45f, 0.45f, 0.03f), Butt = 0.55f, Middle = 0.5f,
+                Blade = new Bounds(new Vector3(0f, 0f, 0.755f), new Vector3(0.04f, 0.04f, 1.27f)),
+                Head = new Bounds(new Vector3(0f, 0f, 1.52f), new Vector3(0.04f, 0.07f, 0.26f)),
+                TwoHanded = new WeaponHandling
+                {
+                    SecondGrip = -0.3f, Wrist = 5f,
+                    GuardHand = new Vector3(-0.24f, -0.2f, 0.36f), GuardBlade = new Vector3(-0.05f, 0.72f, 0.7f),
+                    ThrustBackHand = new Vector3(-0.02f, -0.18f, 0.06f), ThrustOutHand = new Vector3(-0.14f, -0.02f, 0.54f), ThrustBlade = new Vector3(-0.1f, 0.08f, 1f),
+                },
+                Looks = new[]
+                {
+                    new WeaponPiece("Shaft", PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.42f), new Vector3(0.032f, 0.97f, 0.032f), Wood, Along),
+                    new WeaponPiece("Socket", PrimitiveType.Cylinder, new Vector3(0f, 0f, 1.38f), new Vector3(0.042f, 0.06f, 0.042f), Iron, Along),
+                    new WeaponPiece("Leaf", PrimitiveType.Cube, new Vector3(0f, 0f, 1.49f), new Vector3(0.012f, 0.075f, 0.15f), Steel),
+                    new WeaponPiece("Point", PrimitiveType.Cube, new Vector3(0f, 0f, 1.565f), new Vector3(0.011f, 0.053f, 0.053f), Steel, new Vector3(45f, 0f, 0f)),
+                    new WeaponPiece("Tip", PrimitiveType.Cube, new Vector3(0f, 0f, 1.61f), new Vector3(0.01f, 0.03f, 0.08f), Steel),
+                    new WeaponPiece("Foot", PrimitiveType.Sphere, new Vector3(0f, 0f, -0.55f), Vector3.one * 0.045f, Iron),
+                },
+            },
+            new WeaponSpec
+            {
+                Kind = ItemKind.Greatsword, Name = "greatsword", Stats = s => s.Greatsword,
+                Mass = 2.4f, Balance = 0.28f, BladeStart = 0.17f, Length = 1.3f, Inertia = new Vector3(0.3f, 0.3f, 0.03f), Butt = 0.28f, Middle = 0.45f,
+                Blade = new Bounds(new Vector3(0f, 0f, 0.735f), new Vector3(0.04f, 0.075f, 1.13f)),
+                TwoHanded = new WeaponHandling
+                {
+                    SecondGrip = -0.17f, Wrist = 4f,
+                    GuardHand = new Vector3(-0.2f, -0.28f, 0.34f), GuardBlade = new Vector3(-0.12f, 0.75f, 0.66f),
+                    ThrustBackHand = new Vector3(-0.06f, -0.16f, 0.1f), ThrustOutHand = new Vector3(-0.18f, -0.02f, 0.52f), ThrustBlade = new Vector3(-0.12f, 0.1f, 1f),
+                },
+                Looks = new[]
+                {
+                    new WeaponPiece("Blade", PrimitiveType.Cube, new Vector3(0f, 0f, 0.71f), new Vector3(0.014f, 0.07f, 1.08f), Steel),
+                    new WeaponPiece("Point", PrimitiveType.Cube, new Vector3(0f, 0f, 1.25f), new Vector3(0.013f, 0.049f, 0.049f), Steel, new Vector3(45f, 0f, 0f)),
+                    new WeaponPiece("Fuller", PrimitiveType.Cube, new Vector3(0f, 0f, 0.5f), new Vector3(0.017f, 0.014f, 0.62f), Iron),
+                    new WeaponPiece("Guard", PrimitiveType.Cube, new Vector3(0f, 0f, 0.15f), new Vector3(0.035f, 0.3f, 0.035f), Iron, solid: true),
+                    new WeaponPiece("Grip", PrimitiveType.Capsule, new Vector3(0f, 0f, -0.06f), new Vector3(0.036f, 0.2f, 0.036f), Leather, Along),
+                    new WeaponPiece("Pommel", PrimitiveType.Sphere, new Vector3(0f, 0f, -0.28f), Vector3.one * 0.065f, Iron),
+                },
+            },
+            new WeaponSpec
+            {
+                // An axe blade, a beak behind it and a spike on top, on the longest shaft there is.
+                Kind = ItemKind.Halberd, Name = "halberd", Stats = s => s.Halberd,
+                Mass = 2.6f, Balance = 0.6f, Length = 1.85f, Inertia = new Vector3(0.6f, 0.6f, 0.04f), Butt = 0.5f, Middle = 0.6f,
+                Blade = new Bounds(new Vector3(0f, 0f, 0.77f), new Vector3(0.045f, 0.045f, 1.3f)),
+                Head = new Bounds(new Vector3(0f, 0.04f, 1.635f), new Vector3(0.045f, 0.26f, 0.43f)),
+                TwoHanded = new WeaponHandling
+                {
+                    SecondGrip = -0.3f, Wrist = 7f,
+                    GuardHand = new Vector3(-0.24f, -0.2f, 0.34f), GuardBlade = new Vector3(-0.05f, 0.82f, 0.57f),
+                    ThrustBackHand = new Vector3(-0.02f, -0.18f, 0.06f), ThrustOutHand = new Vector3(-0.14f, -0.02f, 0.52f), ThrustBlade = new Vector3(-0.1f, 0.08f, 1f),
+                },
+                Looks = new[]
+                {
+                    new WeaponPiece("Shaft", PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.5f), new Vector3(0.036f, 1f, 0.036f), Wood, Along),
+                    new WeaponPiece("Langet", PrimitiveType.Cube, new Vector3(0f, 0f, 1.42f), new Vector3(0.044f, 0.03f, 0.34f), Iron),
+                    new WeaponPiece("Neck", PrimitiveType.Cube, new Vector3(0f, 0.06f, 1.55f), new Vector3(0.02f, 0.1f, 0.12f), Steel),
+                    new WeaponPiece("Axe", PrimitiveType.Cube, new Vector3(0f, 0.125f, 1.55f), new Vector3(0.016f, 0.08f, 0.27f), Steel),
+                    new WeaponPiece("Beak", PrimitiveType.Cube, new Vector3(0f, -0.07f, 1.54f), new Vector3(0.018f, 0.12f, 0.035f), Steel, new Vector3(-20f, 0f, 0f)),
+                    new WeaponPiece("Spike", PrimitiveType.Cube, new Vector3(0f, 0f, 1.73f), new Vector3(0.018f, 0.024f, 0.24f), Steel),
+                    new WeaponPiece("Foot", PrimitiveType.Sphere, new Vector3(0f, 0f, -0.5f), Vector3.one * 0.05f, Iron),
+                },
+            },
+            new WeaponSpec
+            {
+                // Two bits, so either way it comes an edge lands.
+                Kind = ItemKind.Axe, Name = "axe", Stats = s => s.Axe,
+                Mass = 1.6f, Balance = 0.42f, Length = 0.74f, Inertia = new Vector3(0.1f, 0.1f, 0.02f),
+                Blade = new Bounds(new Vector3(0f, 0f, 0.335f), new Vector3(0.04f, 0.04f, 0.43f)),
+                Head = new Bounds(new Vector3(0f, 0f, 0.645f), new Vector3(0.05f, 0.24f, 0.19f)),
+                Looks = new[]
+                {
+                    new WeaponPiece("Haft", PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.31f), new Vector3(0.034f, 0.43f, 0.034f), Wood, Along),
+                    new WeaponPiece("Eye", PrimitiveType.Cube, new Vector3(0f, 0f, 0.645f), new Vector3(0.048f, 0.07f, 0.09f), Iron),
+                    new WeaponPiece("Bit", PrimitiveType.Cube, new Vector3(0f, 0.085f, 0.645f), new Vector3(0.018f, 0.06f, 0.16f), Steel),
+                    new WeaponPiece("Edge", PrimitiveType.Cube, new Vector3(0f, 0.115f, 0.645f), new Vector3(0.01f, 0.02f, 0.2f), Steel),
+                    new WeaponPiece("Bit", PrimitiveType.Cube, new Vector3(0f, -0.085f, 0.645f), new Vector3(0.018f, 0.06f, 0.16f), Steel),
+                    new WeaponPiece("Edge", PrimitiveType.Cube, new Vector3(0f, -0.115f, 0.645f), new Vector3(0.01f, 0.02f, 0.2f), Steel),
+                },
+            },
+            new WeaponSpec
+            {
+                Kind = ItemKind.Fists, Name = "fists", Stats = s => s.Fists, Nothing = true,
+                Mass = 0.3f, Balance = 0.03f, BladeStart = 0f, Length = 0.1f, Inertia = new Vector3(0.02f, 0.02f, 0.02f),
+                Blade = new Bounds(new Vector3(0f, 0f, 0.02f), Vector3.one * 0.09f),
+                Looks = System.Array.Empty<WeaponPiece>(),
+            },
         };
 
         static WeaponPiece Flange(int i) =>
@@ -128,6 +253,14 @@ namespace Phazeless.Combat
             weapon.Head = head;
             weapon.BladeStart = spec.BladeStart;
             weapon.Stats = spec.Stats(CombatSettings.Active).Clone();
+            weapon.Spec = spec;
+            if (spec.TwoHanded != null) weapon.Body.angularDamping = spec.TwoHanded.Steadiness;
+            if (spec.IsLong)
+            {
+                // A tip two metres out: no faster than a swing needs, and a shaft made inside a wall or a body is eased out of it.
+                weapon.Body.maxAngularVelocity = 25f;
+                weapon.Body.maxDepenetrationVelocity = 2f;
+            }
             return weapon;
         }
 

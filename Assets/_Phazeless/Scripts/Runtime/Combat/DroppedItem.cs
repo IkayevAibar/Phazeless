@@ -74,8 +74,9 @@ namespace Phazeless.Combat
                 item._center = new Vector3(0f, 0f, spec.Middle);
                 // The grip, which no held weapon needs a collider for: so that this end lies on the floor too.
                 var grip = go.AddComponent<BoxCollider>();
-                grip.center = new Vector3(0f, 0f, 0f);
-                grip.size = new Vector3(0.04f, 0.04f, 0.2f);
+                float butt = Weapons.Of(kind).Butt;
+                grip.center = new Vector3(0f, 0f, 0.05f - 0.5f * butt);
+                grip.size = new Vector3(0.04f, 0.04f, 0.1f + butt);
             }
 
             // Rough, unlike a blade in use: it stays where it lands.

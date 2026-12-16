@@ -111,7 +111,7 @@ namespace Phazeless.Combat
             bool hasShield = arm.Shield != null;
             var kind = arm.Loadout.Weapon();
             arm.LetGo();
-            Drop(kind, weapon);
+            if (!Weapons.Of(kind).Nothing) Drop(kind, weapon);
             if (hasShield) Drop(ItemKind.Shield, shield);
         }
 
@@ -197,12 +197,16 @@ namespace Phazeless.Combat
 
             var kind = item.Kind;
             var before = arm.Loadout;
-            var pose = arm.WeaponPose;
+            var after = before.With(kind);
+            Loadouts.LeftOver(before, after, out bool weapon, out bool shield);
+            ItemPose pose = arm.WeaponPose, board = arm.ShieldPose;
             Remove(item);
-            arm.Equip(before.With(kind));
+            arm.Equip(after);
             // Let go of beside the body, not thrown: half the hand's speed.
             pose.Velocity *= 0.5f;
-            if (kind != ItemKind.Shield) Drop(before.Weapon(), pose);
+            board.Velocity *= 0.5f;
+            if (weapon) Drop(before.Weapon(), pose);
+            if (shield) Drop(ItemKind.Shield, board);
             Taken?.Invoke(arm, kind, id);
             Changed?.Invoke();
             return ItemRefusal.None;

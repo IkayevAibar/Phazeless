@@ -74,6 +74,8 @@ namespace Phazeless.Combat
         public float DamageFactor = 0.88f;
         [Tooltip("Times the damage of its heavy swing and of its thrust, on top of SwingTuning's multipliers: what it is good at.")]
         public float HeavyStrength = 1f, ThrustStrength = 1f;
+        [Tooltip("Times how often an AI makes a heavy swing or a thrust with it: what it is for.")]
+        public float HeavyOften = 1f, ThrustOften = 1f;
         [Tooltip("Times what it costs its own wielder's guard to parry with it. Above 1: a poor guard.")]
         public float GuardWear = 1f;
         [Tooltip("Times what a blow of it on a weapon or a shield takes from the guard.")]
@@ -133,6 +135,54 @@ namespace Phazeless.Combat
             GuardWear = 1.8f,
             GuardDamage = 0.5f,
             GuardShove = 0f,
+        };
+
+        /// <summary>A spear: the thrust first, and from further away than anything but a halberd; next to nothing with the shaft.</summary>
+        public static WeaponStats NewSpear() => new WeaponStats
+        {
+            SwingRate = 0.95f, EndSlowdown = 0.5f, RecoveryFactor = 0.6f, TurnFactor = 0.85f,
+            HeadStart = 0.82f, HaftFactor = 0.2f,
+            // (A broad blade: between ribs it breaks what it does not find.)
+            Cut = new DamageSplit(0.4f, 0.6f, 0f), Heavy = new DamageSplit(0.4f, 0.6f, 0f), Thrust = new DamageSplit(0.15f, 0.25f, 0.6f),
+            DamageFactor = 0.75f, ThrustStrength = 1.3f, ThrustOften = 4f,
+        };
+
+        /// <summary>A two-handed sword: wide, heavy cuts, slow.</summary>
+        public static WeaponStats NewGreatsword() => new WeaponStats
+        {
+            SwingRate = 0.75f, EndSlowdown = 0.6f, RecoveryFactor = 1f, TurnFactor = 0.8f,
+            SweetStart = 0.4f, SweetEnd = 0.9f,
+            Cut = new DamageSplit(0.2f, 0.8f, 0f), Heavy = new DamageSplit(0.25f, 0.75f, 0f), Thrust = new DamageSplit(0.1f, 0f, 0.9f),
+            DamageFactor = 1.2f, GuardWear = 0.85f,
+            GuardDamage = 1.8f, GuardShove = 0.1f, GuardShake = 0.01f,
+        };
+
+        /// <summary>A halberd: the longest; a chop that cuts and crushes and goes through a guard; very slow.</summary>
+        public static WeaponStats NewHalberd() => new WeaponStats
+        {
+            SwingRate = 0.62f, EndSlowdown = 0.7f, RecoveryFactor = 1.4f, ReboundFactor = 0.8f, TurnFactor = 0.7f,
+            HeadStart = 0.75f, HaftFactor = 0.2f,
+            Cut = new DamageSplit(0.45f, 0.55f, 0f), Heavy = new DamageSplit(0.45f, 0.55f, 0f), Thrust = new DamageSplit(0.1f, 0.1f, 0.8f),
+            DamageFactor = 1.3f, HeavyOften = 2.5f,
+            GuardDamage = 3f, GuardShove = 0.2f, GuardShake = 0.03f,
+        };
+
+        /// <summary>A one-handed axe: between the sword and the mace.</summary>
+        public static WeaponStats NewAxe() => new WeaponStats
+        {
+            SwingRate = 0.9f, EndSlowdown = 0.6f, RecoveryFactor = 0.85f, ReboundFactor = 0.85f, TurnFactor = 0.92f,
+            HeadStart = 0.7f, HaftFactor = 0.25f, CanThrust = false,
+            Cut = new DamageSplit(0.4f, 0.6f, 0f), Heavy = new DamageSplit(0.4f, 0.6f, 0f), Thrust = new DamageSplit(0.4f, 0.6f, 0f),
+            DamageFactor = 1f,
+            GuardDamage = 2f, GuardShove = 0.12f, GuardShake = 0.015f,
+        };
+
+        /// <summary>Bare hands: better than nothing, hardly.</summary>
+        public static WeaponStats NewFists() => new WeaponStats
+        {
+            SwingRate = 1.5f, RecoveryFactor = 0f, SweetStart = 0f, SweetEnd = 1f, HasEdge = false, CanThrust = false,
+            Cut = new DamageSplit(1f, 0f, 0f), Heavy = new DamageSplit(1f, 0f, 0f), Thrust = new DamageSplit(1f, 0f, 0f),
+            DamageFactor = 0.3f, GuardDamage = 0.3f, GuardShove = 0f, GuardWear = 4f,
         };
 
         public float StrengthOf(SwingKind kind) => kind == SwingKind.Thrust ? ThrustStrength : kind == SwingKind.Heavy ? HeavyStrength : 1f;

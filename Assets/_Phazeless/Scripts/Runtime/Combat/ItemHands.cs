@@ -24,7 +24,19 @@ namespace Phazeless.Combat
 
         /// <summary>What <see cref="Take"/> would ask for now; null if there is nothing in reach.</summary>
         public DroppedItem Focus { get; private set; }
-        public string Prompt => Focus != null ? $"[{TakeKey}] {Focus.Kind.Name()}" : "";
+        public string Prompt
+        {
+            get
+            {
+                if (Focus == null) return "";
+                string prompt = $"[{TakeKey}] {Focus.Kind.Name()}";
+                if (_arm == null) return prompt;
+                // What else it costs, where that is not what one expects: with both hands full one thing is for the other.
+                Loadouts.LeftOver(_arm.Loadout, _arm.Loadout.With(Focus.Kind), out bool weapon, out bool shield);
+                if (Focus.Kind == ItemKind.Shield && weapon) return prompt + $", and drop the {_arm.Loadout.Weapon().Name()}";
+                return shield ? prompt + ", and drop the shield" : prompt;
+            }
+        }
 
         ActiveRagdoll _ragdoll;
         Health _health;

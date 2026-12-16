@@ -71,6 +71,8 @@ namespace Phazeless.Combat
 
         [Header("Built by SwordBuilder")]
         public Rigidbody Body;
+        /// <summary>Which weapon this is; null for one not built from <see cref="Weapons"/>.</summary>
+        public WeaponSpec Spec;
         [Tooltip("Only contacts on this collider can deal damage (not the crossguard).")]
         public Collider Blade;
         [Tooltip("A mace's head; it strikes as well. Null for a sword.")]

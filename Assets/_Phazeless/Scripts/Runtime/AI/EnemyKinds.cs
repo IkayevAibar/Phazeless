@@ -74,7 +74,7 @@ namespace Phazeless.AI
             {
                 Kind = EnemyKind.Skeleton, Name = "skeleton", Body = SkeletonBuilder.BoneColor, Limbs = SkeletonBuilder.BoneColor,
                 MaxHealth = SkeletonBuilder.DefaultMaxHealth, Takes = s => s.SkeletonTakes, Tuning = s => s.Skeletons,
-                Holds = new[] { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield },
+                Holds = new[] { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Spear, Loadout.Greatsword, Loadout.Halberd, Loadout.Axe, Loadout.AxeShield },
             },
             // Bent double, thin and quick: runs in, stabs two or three times and is gone again. It
             // does not parry and takes no notice of a raised weapon, and one good blow is nearly

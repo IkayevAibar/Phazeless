@@ -181,7 +181,7 @@ namespace Phazeless.Net
             if (!_held.TryGetValue(clientId, out var held)) return;
             _held.Remove(clientId);
             if (!Hosting || _field == null || CombatSettings.CurrentMode != CombatMode.Committed) return;
-            _field.Drop(held.Loadout.Weapon(), held.Weapon);
+            if (!Weapons.Of(held.Loadout.Weapon()).Nothing) _field.Drop(held.Loadout.Weapon(), held.Weapon);
             if (held.Loadout.HasShield()) _field.Drop(ItemKind.Shield, held.Shield);
         }
 
