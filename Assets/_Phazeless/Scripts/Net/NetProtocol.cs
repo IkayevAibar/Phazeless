@@ -39,8 +39,10 @@ namespace Phazeless.Net
     ///                             <see cref="SwingUnitsPerAim"/> per aim unit, wrapping
     ///               byte          number of ToggleLimp presses so far, wrapping
     ///               byte          number of Shove presses so far, wrapping
-    ///               byte          the Loadout the sender wants to hold (it goes on saying so; the
-    ///                             host gives it when the body is free to change)
+    ///               byte          what the sender chose to hold: 2 bits Loadout, 6 bits how many
+    ///                             times it pressed a key for one, wrapping. It goes on saying so;
+    ///                             the host takes the first as what it starts with and a change as
+    ///                             a key pressed (where keys change weapons: NetWorld.WeaponKeys)
     ///             The host takes differences of the cumulative values, so a lost packet loses
     ///             nothing: the next one carries it. The swing total only grows in frames with
     ///             Attack held, so growth that arrives in a packet whose Attack flag is already
@@ -64,6 +66,20 @@ namespace Phazeless.Net
     ///             and puts the client out if they differ; until then it sends the client no
     ///             loose-body snapshots for that floor.
     ///
+    ///  phz.items  host -> clients that have built the floor, the dungeon only, reliable
+    ///             (ReliableSequenced): all the weapons and shields lying about, sent whenever one
+    ///             appears, goes, is set in motion or comes to rest, and to a client once it has
+    ///             built the floor. 9 bytes and 19 per item:
+    ///               uint          floor epoch
+    ///               uint          host time of these poses
+    ///               byte          how many
+    ///               per item:     ushort id, byte ItemKind (bit 7: at rest), Vector3 position, uint rotation
+    ///  phz.imove  host -> the same clients, unreliable, 30 Hz, only while an item is moving and
+    ///             only about those that are: the same layout.
+    ///  phz.take   client -> host, the dungeon only, reliable: "my character wants item I" or "puts
+    ///             its shield down". 7 bytes: uint floor epoch, byte what (0, 1), ushort id. There
+    ///             is no answer but what comes of it: the items and what the character holds.
+    ///
     /// Everything else (who exists, what kind and colour, health, hits) goes through Netcode's
     /// reliable channel: spawn messages, NetworkVariables and an RPC on <see cref="NetCharacter"/>.
     ///
@@ -73,12 +89,14 @@ namespace Phazeless.Net
     /// health pool in a character's health, and the intent flags Thrust and Heavy. The combat mode itself is not on the wire: only the
     /// host simulates, so its mode is the session's. 5 - loadouts: what a character holds is in
     /// its NetCharacterInfo, what its player wants in the intent. A shield needs nothing in the
-    /// pose: it is part of the forearm. 6 - the type of a hit's damage goes with its number.
+    /// pose: it is part of the forearm. 6 - the type of a hit's damage goes with its number. 7 - items: phz.items, phz.imove,
+    /// phz.take, a character's empty hands (NetCharacterInfo.EmptyHanded), and the press count
+    /// beside the loadout in the intent.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 6;
+        public const ushort Version = 7;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
@@ -88,6 +106,9 @@ namespace Phazeless.Net
         public const string IntentMessage = "phz.intent";
         public const string DungeonStateMessage = "phz.dstate";
         public const string DungeonReadyMessage = "phz.dready";
+        public const string ItemsMessage = "phz.items";
+        public const string ItemMotionMessage = "phz.imove";
+        public const string TakeMessage = "phz.take";
 
         /// <summary>A snapshot is sent every this many physics steps: 30 Hz at 60 Hz physics.</summary>
         public const int SnapshotEveryFixedSteps = 2;

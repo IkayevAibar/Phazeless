@@ -33,6 +33,8 @@ namespace Phazeless.Dungeon
     ///    lagging or away, and the whole party is put at the next floor's start anyway.)
     ///  - Skeletons find their way round walls and through open doors on a
     ///    <see cref="DungeonNavGrid"/> (<see cref="TryGetWaypoint"/>).
+    ///  - A skeleton that dies lets go of what it fought with (Committed combat mode): it lies on
+    ///    the floor for the players to take (<see cref="Items"/>), and goes with the floor.
     /// Who the players are is not its business: it reads them from <see cref="CharacterRegistry"/>
     /// (living characters of the players' side in this scene), and whoever made them moves them
     /// when a floor starts (<see cref="FloorStarted"/>).
@@ -59,6 +61,8 @@ namespace Phazeless.Dungeon
         public IDungeonModules Modules { get; set; }
         /// <summary>The skeletons of each room of the present floor, in spawn order.</summary>
         public IReadOnlyList<List<SkeletonBrain>> Skeletons => _skeletons;
+        /// <summary>The weapons and shields lying on the present floor; null without a floor.</summary>
+        public ItemField Items { get; private set; }
         /// <summary>The furthest room a player has walked into on this floor.</summary>
         public int FurthestRoom { get; private set; }
         public bool ExitOpen => World != null && World.ExitActive;
@@ -70,6 +74,8 @@ namespace Phazeless.Dungeon
         public event System.Action<int> RoomCleared;
         public event System.Action<int, bool> DoorChanged;
         public event System.Action<SkeletonBrain> SkeletonDied;
+        /// <summary>A floor's <see cref="Items"/> have been made, empty, before anything else can happen on it.</summary>
+        public event System.Action<ItemField> ItemsMade;
         /// <summary>
         /// Something a co-op client must be told changed (a door, a room woken or cleared, the
         /// exit): read <see cref="State"/>. Not raised while following a host.
@@ -161,6 +167,7 @@ namespace Phazeless.Dungeon
             if (Modules == null) Modules = new PrimitiveDungeonModules();
             World = DungeonBuilder.Build(Layout, Modules, transform);
             Nav = new DungeonNavGrid(Layout, doorsClosed: true);
+            MakeItems();
             int rooms = Layout.Rooms.Count;
             _awake = new bool[rooms];
             _cleared = new bool[rooms];
@@ -227,6 +234,8 @@ namespace Phazeless.Dungeon
                 World.gameObject.SetActive(false);
                 Destroy(World.gameObject);
                 World = null;
+                if (Items != null) _nextItemId = Items.NextId;
+                Items = null; // a child of the floor: gone with it
             }
             Layout = null;
             Nav = null;
@@ -237,6 +246,40 @@ namespace Phazeless.Dungeon
             foreach (var list in _skeletons)
                 foreach (var s in list)
                     if (s != null) s.World = null;
+        }
+
+        ushort _nextItemId = 1;
+
+        void MakeItems()
+        {
+            Items = new GameObject("Items").AddComponent<ItemField>();
+            Items.transform.SetParent(World.transform, false);
+            Items.NextId = _nextItemId; // numbers go on from floor to floor
+            Items.Follows = FollowsHost;
+            Items.MayLie = p => p.y < 1f && AreaAt(p) >= 0 && !InASolid(p);
+            Items.NearestFloor = NearestFloor;
+            Items.Dropped += item => Log($"item id={item.Id} kind={item.Kind.Name()} dropped at={FormatPos(item.Center)}");
+            Items.Taken += (arm, kind, id) => Log($"item id={id} kind={kind.Name()} taken by={NameOf(arm)} holds={arm.Loadout.Name()}");
+            ItemsMade?.Invoke(Items);
+        }
+
+        bool InASolid(Vector3 p)
+        {
+            var flat = new Vector2(p.x, p.z);
+            foreach (var s in Layout.Solids)
+                if (s.Area.Contains(flat)) return true;
+            return false;
+        }
+
+        /// <summary>The walkable place nearest to a point; from far outside, the middle of the nearest room.</summary>
+        Vector3 NearestFloor(Vector3 p)
+        {
+            var flat = new Vector2(p.x, p.z);
+            if (Nav.TrySnap(flat, out var at)) return new Vector3(at.x, 0f, at.y);
+            var best = Layout.Rooms[0].Interior.Center;
+            foreach (var room in Layout.Rooms)
+                if ((room.Interior.Center - flat).sqrMagnitude < (best - flat).sqrMagnitude) best = room.Interior.Center;
+            return Nav.TrySnap(best, out at) ? new Vector3(at.x, 0f, at.y) : new Vector3(best.x, 0f, best.y);
         }
 
         SkeletonBrain MakeSkeleton(RoomLayout room, int index)
@@ -277,6 +320,7 @@ namespace Phazeless.Dungeon
         {
             if (Layout == null || room >= _skeletons.Count || !_skeletons[room].Contains(brain)) return;
             Log($"died skeleton={NameOf(brain)} room={room}");
+            if (Items != null) Items.DropAll(brain.GetComponent<SwordArmController>());
             SkeletonDied?.Invoke(brain);
             foreach (var s in _skeletons[room])
                 if (s != null && !s.GetComponent<Health>().IsDead) return;

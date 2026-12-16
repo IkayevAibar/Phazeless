@@ -62,6 +62,17 @@ namespace Phazeless.Dungeon
         /// <summary>Seconds after which the offline player gets up again where it fell (as in the sandbox).</summary>
         public const float PlayerRespawnDelay = 5f;
 
+        /// <summary>
+        /// What this game's own player holds, from body to body: the next floor, a fall out of the
+        /// dungeon and hosting begin with it. At the start of the game: the sword, or -phazelessLoadout.
+        /// </summary>
+        public Loadout Held
+        {
+            get => _held ?? Loadouts.Choice;
+            set => _held = value;
+        }
+        Loadout? _held;
+
         public DungeonRun Run { get; private set; }
         /// <summary>The offline player; a new one is made at the start of every floor.</summary>
         public GameObject Player { get; private set; }
@@ -152,7 +163,9 @@ namespace Phazeless.Dungeon
             cutaway.KeepInView = h => h != null && follow.Target != null && Run.SamePart(h.Ragdoll.Pelvis.position, follow.Target.position);
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
-            gameObject.AddComponent<DungeonHud>().Run = Run;
+            var hud = gameObject.AddComponent<DungeonHud>();
+            hud.Run = Run;
+            hud.Holder = () => follow.Target != null ? follow.Target.GetComponentInParent<SwordArmController>() : null;
             if (CommandLine.Any) gameObject.AddComponent<DungeonCli>().Init(this);
 
             Run.StartFloor(0); // builds the floor; OnFloorStarted puts the player at its start
@@ -180,11 +193,12 @@ namespace Phazeless.Dungeon
 
         /// <summary>
         /// The offline player at the start of a floor: the one before (if any) goes, and a new
-        /// one stands there (full health: a new floor is a fresh start for now).
+        /// one stands there (full health: a new floor is a fresh start for now) with what the old one held.
         /// </summary>
         void RemovePlayer()
         {
             if (Player == null) return;
+            if (Player.TryGetComponent<SwordArmController>(out var arm) && arm.Sword != null) Held = arm.Wanted;
             // Out of the physics world at once (Destroy only acts at the end of the frame).
             Player.SetActive(false);
             Destroy(Player);
@@ -203,8 +217,9 @@ namespace Phazeless.Dungeon
             health.Faction = Faction.Players;
             health.MaxHealth = Mathf.Max(1f, PlayerHealth);
             health.RespawnDelay = PlayerRespawnDelay;
-            player.AddComponent<SwordArmController>().Equip(Loadouts.Choice); // it builds that when it starts
-            player.AddComponent<PlayerController>();
+            player.AddComponent<SwordArmController>().Equip(Held); // it builds that when it starts
+            player.AddComponent<PlayerController>().WeaponKeys = CombatSettings.DungeonWeaponKeys;
+            player.AddComponent<ItemHands>().Field = () => Run.Items;
             Player = player;
             if (FollowCamera != null)
             {

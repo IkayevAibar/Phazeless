@@ -149,6 +149,19 @@ namespace Phazeless.Combat
         public Loadout Loadout { get; private set; }
         /// <summary>Raised after another weapon or shield was taken in hand: <see cref="Sword"/> and <see cref="Shield"/> are new.</summary>
         public event System.Action Rearmed;
+        /// <summary>
+        /// It has let go of what it held (<see cref="LetGo"/>): <see cref="Sword"/> and
+        /// <see cref="Shield"/> are still there, as everything that reads them expects, but
+        /// nobody sees or touches them. Ends when the character gets up again or is given something.
+        /// </summary>
+        public bool EmptyHanded { get; private set; }
+        /// <summary>Raised by <see cref="LetGo"/>.</summary>
+        public event System.Action HandsEmptied;
+        /// <summary>What it holds, or will as soon as it can (<see cref="Want"/>).</summary>
+        public Loadout Wanted => _wanted;
+        /// <summary>Standing, not in the middle of a swing and with nothing to parry: it may take something else in hand now.</summary>
+        public bool CanChangeHands => _initialized && isActiveAndEnabled && !EmptyHanded && !Swing.IsSwinging && Parrying == SwingKind.None && !_rehanging &&
+                                      !_ragdoll.IsLimp && _ragdoll.Strength >= AttackMinStrength && (_health == null || !_health.IsDead);
 
         /// <summary>
         /// True while Attack is held but not allowed: Strength is below <see cref="AttackMinStrength"/>
@@ -294,8 +307,46 @@ namespace Phazeless.Combat
         /// </summary>
         public void Want(Loadout loadout) => _wanted = Loadouts.InMode(loadout, Mode);
 
+        /// <summary>
+        /// The hands open (a character that dies and whose weapon is to lie on the floor from now
+        /// on): what it held is neither seen nor touched any more. What falls instead is made by
+        /// whoever asked (<see cref="ItemField"/>).
+        /// </summary>
+        public void LetGo()
+        {
+            if (!EnsureInitialized() || EmptyHanded) return;
+            EmptyHanded = true;
+            Sword.CanDamage = false;
+            KeepHandsEmpty();
+            HandsEmptied?.Invoke();
+        }
+
+        /// <summary>After somebody switched all the renderers of this body on: what it has let go of stays unseen.</summary>
+        public void KeepHandsEmpty()
+        {
+            if (!EmptyHanded) return;
+            foreach (var c in Sword.GetComponentsInChildren<Collider>()) c.enabled = false;
+            foreach (var r in Sword.GetComponentsInChildren<Renderer>())
+                if (r.name != SwordBuilder.HandName) r.enabled = false;
+            if (Shield != null) Shield.gameObject.SetActive(false);
+        }
+
+        /// <summary>The weapon's place and motion, and the shield's (if there is one), as bodies that fall from here would begin.</summary>
+        public ItemPose WeaponPose => new ItemPose
+        {
+            Position = Sword.Body.position, Rotation = Sword.Body.rotation, Velocity = Sword.Body.linearVelocity, Spin = Sword.Body.angularVelocity,
+        };
+        public ItemPose ShieldPose => Shield != null ? Shield.Pose : WeaponPose;
+
+        /// <summary>After <see cref="LetGo"/>: holds the same again, made anew.</summary>
+        public void TakeUpAgain()
+        {
+            if (EmptyHanded) Rearm();
+        }
+
         void Rearm()
         {
+            EmptyHanded = false;
             var old = Sword;
             var pointing = old.Body.rotation;
             _ragdoll.UnregisterAttachment(old.Body); // its weight is off at once, not when it is destroyed
@@ -357,6 +408,7 @@ namespace Phazeless.Combat
             GuardBroken = false;
             _parryHold = 0f;
             if (Swing != null) Swing.Reset();
+            TakeUpAgain();
         }
 
         /// <summary>Committed mode, once per physics step. Returns the factor on the arm's drives.</summary>
@@ -466,8 +518,7 @@ namespace Phazeless.Combat
             float dt = Time.fixedDeltaTime;
             float strength = _ragdoll.Strength;
             if (_gait == null) _gait = GetComponent<ProceduralGait>(); // may have been added later
-            if (_wanted != Loadout && !Swing.IsSwinging && Parrying == SwingKind.None && !_rehanging && !_ragdoll.IsLimp && strength >= AttackMinStrength)
-                Equip(_wanted);
+            if (_wanted != Loadout && CanChangeHands) Equip(_wanted);
 
             // Input that stopped arriving (controller disabled, control handed over, stream dropped)
             // must not hold the buttons forever. Simulated time alone is not enough: a long frame (a

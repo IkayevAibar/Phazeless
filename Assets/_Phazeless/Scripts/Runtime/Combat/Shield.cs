@@ -27,24 +27,11 @@ namespace Phazeless.Combat
         public static Shield Build(SwordArmController arm, ActiveRagdoll holder, ShieldTuning tuning, Vector3 normal)
         {
             var forearm = holder.Part(BodyPartId.LowerArmL);
-            var wood = RuntimeMaterials.Create(new Color(0.36f, 0.24f, 0.14f));
-            var iron = RuntimeMaterials.Create(new Color(0.45f, 0.46f, 0.48f));
-
-            var go = Piece(forearm.transform, "Shield", PrimitiveType.Cube, wood);
+            var go = Looks(forearm.transform, tuning);
             // Its long side along the forearm's plane upwards when the arm is raised across the body.
             var along = Vector3.Cross(normal, Vector3.down);
             go.transform.localRotation = Quaternion.LookRotation(normal, along);
             go.transform.localPosition = Vector3.down * tuning.AlongForearm + normal * (0.06f + tuning.Size.z * 0.5f);
-            go.transform.localScale = tuning.Size;
-
-            // The rim and the boss are to look at only.
-            foreach (float side in new[] { -1f, 1f })
-            {
-                Trim(go.transform, iron, new Vector3(side * 0.48f, 0f, 0.1f), new Vector3(0.05f, 1.02f, 1.3f), PrimitiveType.Cube);
-                Trim(go.transform, iron, new Vector3(0f, side * 0.48f, 0.1f), new Vector3(1.02f, 0.05f, 1.3f), PrimitiveType.Cube);
-            }
-            Trim(go.transform, iron, new Vector3(0f, 0f, 0.5f), new Vector3(0.13f / tuning.Size.x, 0.13f / tuning.Size.y, 0.07f / tuning.Size.z), PrimitiveType.Sphere);
-
             var shield = go.AddComponent<Shield>();
             shield.Arm = arm;
             shield.Board = go.GetComponent<Collider>();
@@ -66,6 +53,34 @@ namespace Phazeless.Combat
             if (Arm != null && _forearm != null && _forearm.Owner != null) _forearm.Owner.AddWeight(_forearm, -_mass);
             gameObject.SetActive(false);
             Destroy(gameObject);
+        }
+
+        /// <summary>The board with its rim and boss, on no arm: its face looks along +Z. It has the board's collider and no other.</summary>
+        internal static GameObject Looks(Transform parent, ShieldTuning tuning)
+        {
+            var wood = RuntimeMaterials.Create(new Color(0.36f, 0.24f, 0.14f));
+            var iron = RuntimeMaterials.Create(new Color(0.45f, 0.46f, 0.48f));
+            var go = Piece(parent, "Shield", PrimitiveType.Cube, wood);
+            go.transform.localScale = tuning.Size;
+            // The rim and the boss are to look at only.
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Trim(go.transform, iron, new Vector3(side * 0.48f, 0f, 0.1f), new Vector3(0.05f, 1.02f, 1.3f), PrimitiveType.Cube);
+                Trim(go.transform, iron, new Vector3(0f, side * 0.48f, 0.1f), new Vector3(1.02f, 0.05f, 1.3f), PrimitiveType.Cube);
+            }
+            Trim(go.transform, iron, new Vector3(0f, 0f, 0.5f), new Vector3(0.13f / tuning.Size.x, 0.13f / tuning.Size.y, 0.07f / tuning.Size.z), PrimitiveType.Sphere);
+            return go;
+        }
+
+        /// <summary>Where the board is now and how it moves, from the bones' bodies (their Transforms lag a step behind).</summary>
+        internal ItemPose Pose
+        {
+            get
+            {
+                var bone = _forearm.Body;
+                var at = bone.position + bone.rotation * transform.localPosition;
+                return new ItemPose { Position = at, Rotation = bone.rotation * transform.localRotation, Velocity = bone.GetPointVelocity(at), Spin = bone.angularVelocity };
+            }
         }
 
         static GameObject Piece(Transform parent, string name, PrimitiveType shape, Material material)

@@ -29,6 +29,8 @@ namespace Phazeless.Net
         public bool Armed;
         /// <summary>What it holds, if armed. The host changes it when the character takes something else in hand.</summary>
         public Loadout Loadout;
+        /// <summary>It has let go of that (a dead skeleton in the dungeon): nothing is seen in its hands.</summary>
+        public bool EmptyHanded;
         /// <summary>
         /// The dungeon: which floor (the session's count of floors built) this character belongs
         /// to, set by the host when it spawns it. A client does not show a character of a floor
@@ -42,10 +44,11 @@ namespace Phazeless.Net
             serializer.SerializeValue(ref Slot);
             serializer.SerializeValue(ref Armed);
             serializer.SerializeValue(ref Loadout);
+            serializer.SerializeValue(ref EmptyHanded);
             serializer.SerializeValue(ref Epoch);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Epoch == other.Epoch;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && EmptyHanded == other.EmptyHanded && Epoch == other.Epoch;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
         public override int GetHashCode() => ((int)Kind << 16) ^ ((int)Loadout << 12) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
@@ -190,6 +193,8 @@ namespace Phazeless.Net
         CharacterIntent _held;
         Vector2 _pendingSwing;
         bool _pendingToggleLimp, _pendingShove;
+        bool _wantKnown; // the owner has said what it starts with
+        byte _lastWant;  // the loadout byte of its last packet
         bool _carryingSwing; // Attack is held on for swing that came with its release (see ApplyRemoteIntent)
         double _carryFixedTime;
 
@@ -210,13 +215,15 @@ namespace Phazeless.Net
             public double LastTime;
             public int LastSwingX, LastSwingY;
             public byte LastLimp, LastShove;
+            public bool WantKnown;
+            public byte LastWant;
         }
 
         internal IntentCounters SaveIntentCounters() => new IntentCounters
         {
             SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount,
             Any = _intentAny, LastSeq = _lastSeq, LastTime = _lastIntentTime, LastSwingX = _lastSwingX, LastSwingY = _lastSwingY,
-            LastLimp = _lastLimpCount, LastShove = _lastShoveCount,
+            LastLimp = _lastLimpCount, LastShove = _lastShoveCount, WantKnown = _wantKnown, LastWant = _lastWant,
         };
 
         internal void RestoreIntentCounters(in IntentCounters c)
@@ -233,6 +240,8 @@ namespace Phazeless.Net
             _lastSwingY = c.LastSwingY;
             _lastLimpCount = c.LastLimp;
             _lastShoveCount = c.LastShove;
+            _wantKnown = c.WantKnown;
+            _lastWant = c.LastWant;
         }
 
         void Awake()
@@ -287,7 +296,11 @@ namespace Phazeless.Net
         {
             _health.OnValueChanged -= OnHealthChanged;
             _info.OnValueChanged -= OnInfoChanged;
-            if (SwordArm != null) SwordArm.Rearmed -= OnHostRearmed;
+            if (SwordArm != null)
+            {
+                SwordArm.Rearmed -= OnHostRearmed;
+                SwordArm.HandsEmptied -= OnHostRearmed;
+            }
             if (Health != null) Health.Damaged -= OnHostDamaged;
             if (Session != null) Session.OnCharacterDespawned(this);
             // Netcode destroys the object next, but Destroy only acts at the end of the frame, and
@@ -324,6 +337,7 @@ namespace Phazeless.Net
                     SwordArm.Equip(info.Loadout);
                     SwordArm.EnsureInitialized(); // builds the weapon now
                     SwordArm.Rearmed += OnHostRearmed;
+                    SwordArm.HandsEmptied += OnHostRearmed;
                 }
                 if (info.Kind == NetCharacterKind.Player)
                 {
@@ -355,6 +369,7 @@ namespace Phazeless.Net
                     SwordArm.EnsureInitialized();
                     SwordArm.enabled = false;
                     if (SwordArm.Sword != null) SwordArm.Sword.AppliesDamage = false;
+                    if (info.EmptyHanded) SwordArm.LetGo();
                 }
                 Ragdoll.SetPuppet(true);
                 OnHealthChanged(default, _health.Value);
@@ -399,19 +414,27 @@ namespace Phazeless.Net
             if (!IsSpawned) return;
             var info = _info.Value;
             info.Loadout = SwordArm.Loadout;
+            info.EmptyHanded = SwordArm.EmptyHanded;
             _info.Value = info;
         }
 
         /// <summary>Client: what the host's character holds has changed. (As many bodies as before: the snapshots go on.)</summary>
         void OnInfoChanged(NetCharacterInfo previous, NetCharacterInfo current)
         {
-            if (SwordArm == null || Body == null || SwordArm.Loadout == current.Loadout) return;
-            SwordArm.Equip(current.Loadout, asTold: true);
+            if (SwordArm == null || Body == null) return;
+            // The body is shown a little in the past: its hands open when that moment is on the screen.
+            _handsOpenAt = current.EmptyHanded && !SwordArm.EmptyHanded ? Time.timeAsDouble + NetProtocol.InterpolationDelay : double.PositiveInfinity;
+            bool takesUpAgain = SwordArm.EmptyHanded && !current.EmptyHanded;
+            if (SwordArm.Loadout == current.Loadout && !takesUpAgain) return;
+            if (SwordArm.Loadout == current.Loadout) SwordArm.TakeUpAgain();
+            else SwordArm.Equip(current.Loadout, asTold: true);
             SwordArm.Sword.AppliesDamage = false;
             ListBodies();
             _renderers = Body.GetComponentsInChildren<Renderer>();
             if (!HasPose) SetVisible(false);
         }
+
+        double _handsOpenAt = double.PositiveInfinity;
 
         /// <summary>Input for the character this peer owns: the devices, or the session's bot script.</summary>
         void AttachLocalControl()
@@ -429,6 +452,7 @@ namespace Phazeless.Net
             {
                 Controller = Body.AddComponent<PlayerController>(); // brings a CharacterIntentDriver if there is none
                 Controller.ApplyLocally = applyLocally;
+                Controller.WeaponKeys = Session.World.WeaponKeys;
             }
             if (Driver == null) Driver = Body.GetComponent<CharacterIntentDriver>();
             if (Session.World.Camera != null)
@@ -444,11 +468,17 @@ namespace Phazeless.Net
             if (_renderers == null) return;
             foreach (var r in _renderers)
                 if (r != null) r.enabled = visible;
+            if (visible && SwordArm != null) SwordArm.KeepHandsEmpty();
         }
 
         void Update()
         {
             if (!IsSpawned || Session == null || Body == null) return;
+            if (Time.timeAsDouble >= _handsOpenAt)
+            {
+                _handsOpenAt = double.PositiveInfinity;
+                if (SwordArm != null) SwordArm.LetGo();
+            }
             if (IsServer)
             {
                 PushHealth();
@@ -672,7 +702,7 @@ namespace Phazeless.Net
                 writer.WriteValueSafe(SwingUnits(_sentSwingY));
                 writer.WriteValueSafe(_sentLimpCount);
                 writer.WriteValueSafe(_sentShoveCount);
-                writer.WriteValueSafe((byte)(WantedLoadout ?? Loadouts.Choice));
+                writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | (Loadouts.Presses & 63) << 2));
                 if (Session.SendIntent(writer)) IntentsSent++;
             }
         }
@@ -731,7 +761,11 @@ namespace Phazeless.Net
             if (shoveCount != _lastShoveCount) _pendingShove = true;
             _lastLimpCount = limpCount;
             _lastShoveCount = shoveCount;
-            if (SwordArm != null && Loadouts.IsKnown(loadout)) SwordArm.Want((Loadout)loadout);
+            // It goes on saying the same, so that no lost packet matters: only a change of it is a
+            // key pressed. (Taken for a wish every time, it would undo every weapon picked up.)
+            if (SwordArm != null && (!_wantKnown || (loadout != _lastWant && Session.World.WeaponKeys))) SwordArm.Want((Loadout)(loadout & 3));
+            _wantKnown = true;
+            _lastWant = loadout;
 
             bool hasAim = (flags & NetProtocol.IntentHasAim) != 0 && NetProtocol.IsFinite(aim) &&
                           Mathf.Abs(aim.x) <= NetProtocol.MaxAimCoordinate &&

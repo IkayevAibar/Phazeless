@@ -21,6 +21,8 @@ namespace Phazeless.Core
         public bool BlockHeld;        // RMB: block
         public bool ThrustHeld;       // Left Alt: attack with a thrust (Committed combat mode)
         public int LoadoutPressed;    // 1..4: take that loadout in hand (Committed combat mode); 0: no such key
+        public bool TakePressed;      // G: pick up the marked item (dungeon)
+        public bool PutDownPressed;   // X: put the shield down (dungeon)
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
     }
@@ -108,6 +110,7 @@ namespace Phazeless.Core
                 f.Run = false;
                 f.ThrustHeld = false;
                 f.LoadoutPressed = 0;
+                f.TakePressed = f.PutDownPressed = false;
                 f.ToggleLimpPressed = false;
                 f.ShoveDebugPressed = false;
             }
@@ -134,6 +137,8 @@ namespace Phazeless.Core
                 f.ThrustHeld = kb.leftAltKey.isPressed;
                 f.LoadoutPressed = kb.digit1Key.wasPressedThisFrame ? 1 : kb.digit2Key.wasPressedThisFrame ? 2
                     : kb.digit3Key.wasPressedThisFrame ? 3 : kb.digit4Key.wasPressedThisFrame ? 4 : 0;
+                f.TakePressed = kb.gKey.wasPressedThisFrame;
+                f.PutDownPressed = kb.xKey.wasPressedThisFrame;
                 f.ToggleLimpPressed = kb.rKey.wasPressedThisFrame;
                 f.ShoveDebugPressed = kb.fKey.wasPressedThisFrame;
             }
@@ -154,6 +159,8 @@ namespace Phazeless.Core
             f.ThrustHeld = Input.GetKey(KeyCode.LeftAlt);
             f.LoadoutPressed = Input.GetKeyDown(KeyCode.Alpha1) ? 1 : Input.GetKeyDown(KeyCode.Alpha2) ? 2
                 : Input.GetKeyDown(KeyCode.Alpha3) ? 3 : Input.GetKeyDown(KeyCode.Alpha4) ? 4 : 0;
+            f.TakePressed = Input.GetKeyDown(KeyCode.G);
+            f.PutDownPressed = Input.GetKeyDown(KeyCode.X);
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
             f.MouseScreen = Input.mousePosition;

@@ -17,9 +17,13 @@ namespace Phazeless.Combat
     {
         public const string ResourcePath = "Combat/CombatSettings";
         public const string CommandLineOption = "-phazelessCombat";
+        public const string WeaponKeysOption = "-phazelessWeaponKeys";
 
         [Tooltip("Committed: swings, automatic parry, poise, two health pools. FreeAim: the mouse carries the blade, as before.")]
         public CombatMode Mode = CombatMode.Committed;
+        [Tooltip("Keys 1 to 4 change what the player holds in the dungeon too (for testing). Off: there one fights with what one finds. " +
+                 "The command line's -phazelessWeaponKeys turns it on as well. The sandbox always has the keys.")]
+        public bool WeaponKeysInDungeon;
         public WeaponStats Sword = new WeaponStats();
         public WeaponStats Mace = WeaponStats.NewMace();
         public ShieldTuning Shield = new ShieldTuning();
@@ -34,6 +38,7 @@ namespace Phazeless.Combat
 
         static CombatSettings s_active;
         static CombatMode? s_mode;
+        static bool? s_dungeonKeys;
 
         // Domain reload may be off: every Play session reads the asset and the command line anew.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -41,6 +46,19 @@ namespace Phazeless.Combat
         {
             s_active = null;
             s_mode = null;
+            s_dungeonKeys = null;
+        }
+
+        /// <summary>Do keys 1 to 4 change weapons in the dungeon (the asset, or <see cref="WeaponKeysOption"/>)? In co-op the host's answer counts.</summary>
+        public static bool DungeonWeaponKeys
+        {
+            get
+            {
+                if (!s_dungeonKeys.HasValue)
+                    s_dungeonKeys = Active.WeaponKeysInDungeon || System.Array.IndexOf(System.Environment.GetCommandLineArgs(), WeaponKeysOption) >= 0;
+                return s_dungeonKeys.Value;
+            }
+            set => s_dungeonKeys = value;
         }
 
         /// <summary>The settings in use: a copy, so nothing at runtime writes into the asset.</summary>

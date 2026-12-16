@@ -28,6 +28,15 @@ namespace Phazeless.Dungeon
         [Tooltip("Metres from a skeleton at which it stops and cuts.")]
         public float Reach = 1.5f;
 
+        [Tooltip("With nobody left to fight it picks up one weapon or shield that it does not hold (through ItemHands, as a person would), then goes on.")]
+        public bool TakesItems;
+        [Tooltip("Seconds it stands before the item first.")]
+        public float LooksFor = 1.5f;
+
+        ItemHands _hands;
+        Loadout? _began;
+        float _looked, _searched;
+
         ActiveRagdoll _ragdoll;
         Health _health;
         CharacterIntentDriver _driver;
@@ -87,6 +96,8 @@ namespace Phazeless.Dungeon
             _cutting = false;
             if (OpenField) return intent;
 
+            if (TakesItems && GoesForAnItem(ref intent, self, dt)) return intent;
+
             var layout = Run.Layout;
             Vector3 goal;
             if (Run.ExitOpen) goal = new Vector3(layout.Exit.x, 0f, layout.Exit.y);
@@ -105,6 +116,42 @@ namespace Phazeless.Dungeon
             }
             WalkTowards(ref intent, self, goal);
             return intent;
+        }
+
+        /// <summary>True while it is on its way to an item, looks at it or waits to be given it.</summary>
+        bool GoesForAnItem(ref CharacterIntent intent, Vector3 self, float dt)
+        {
+            var field = Run.Items;
+            var arm = GetComponent<SwordArmController>();
+            if (_hands == null) _hands = GetComponent<ItemHands>();
+            if (field == null || arm == null || _hands == null || _searched > 30f) return false;
+            if (!_began.HasValue) _began = arm.Loadout;
+            if (arm.Loadout != _began.Value) return false; // it has had its one
+            DroppedItem nearest = null;
+            float best = float.MaxValue;
+            foreach (var item in field.Items)
+            {
+                if (item == null || !item.Shown || !item.AtRest || !ItemField.IsUseful(arm.Loadout, item.Kind) || !Run.SamePart(self, item.Center)) continue;
+                float d = (item.Center - self).sqrMagnitude;
+                if (d < best) { best = d; nearest = item; }
+            }
+            if (nearest == null) return false;
+            _searched += dt;
+            if (_hands.Focus == null)
+            {
+                _looked = 0f;
+                WalkTowards(ref intent, self, nearest.Center);
+                return true;
+            }
+            intent.HasAim = true;
+            intent.AimPoint = new Vector3(_hands.Focus.Center.x, self.y, _hands.Focus.Center.z);
+            _looked += dt;
+            if (_looked >= LooksFor)
+            {
+                _hands.Take();
+                _looked = LooksFor - 0.5f; // again in half a second, if it was not given
+            }
+            return true;
         }
 
         Health NearestEnemy(Vector3 self)
