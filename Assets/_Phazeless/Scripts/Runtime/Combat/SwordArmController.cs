@@ -128,6 +128,9 @@ namespace Phazeless.Combat
         public bool AutoParry = true;
         [Tooltip("The share of opponents' swings it reacts to.")]
         [Range(0f, 1f)] public float ParryChance = 1f;
+        [Tooltip("How much further than SwingRules.ParryFrom (in the opponent's progress) a swing has to be before it is answered, " +
+                 "and how much that varies from swing to swing. 0, as for a player: at once.")]
+        public float ParryLate, ParryLateSpread;
 
         [Tooltip("The shield and the arm that carries it. This arm's own copy.")]
         public ShieldTuning ShieldRules;
@@ -180,6 +183,9 @@ namespace Phazeless.Combat
                 return carried * SwingRules.AttackTurnRate * (1f - SwingRules.AttackTurnFade * Swing.Progress) * Sword.Stats.TurnFactor;
             }
         }
+
+        /// <summary>Committed mode: the world direction (degrees) the swing under way is aimed along.</summary>
+        public float SwingYaw => _swingYaw;
 
         /// <summary>No blocking until the stability is back (GuardTuning.RestoredAt).</summary>
         public bool GuardBroken { get; private set; }
@@ -234,6 +240,7 @@ namespace Phazeless.Combat
             public SwordArmController Arm;
             public int Swing;
             public bool Parry;
+            public float From; // the opponent's progress at which it is answered
         }
 
         uint _parryRandom = 2463534242u;
@@ -806,7 +813,7 @@ namespace Phazeless.Combat
                 float d = to.magnitude;
                 if (d > best || d < 1e-3f || Vector3.Dot(forward, to) < 0f) continue;
                 if (Vector3.Angle(Quaternion.Euler(0f, arm._swingYaw, 0f) * Vector3.forward, -to) > SwingRules.ParryAimedAtMe) continue;
-                if (!ReactsTo(arm)) continue;
+                if (!ReactsTo(arm, out float from) || arm.Swing.Progress < from) continue;
                 best = d;
                 nearest = arm;
             }
@@ -814,13 +821,19 @@ namespace Phazeless.Combat
         }
 
         /// <summary>One throw of the dice for every swing, however often it is asked about and whoever else is swinging.</summary>
-        bool ReactsTo(SwordArmController arm)
+        bool ReactsTo(SwordArmController arm, out float from)
         {
             int swing = arm.Swing.Count;
             for (int i = 0; i < _judged.Length; i++)
-                if (_judged[i].Arm == arm && _judged[i].Swing == swing) return _judged[i].Parry;
+                if (_judged[i].Arm == arm && _judged[i].Swing == swing)
+                {
+                    from = _judged[i].From;
+                    return _judged[i].Parry;
+                }
             bool parry = NextParryRandom() < ParryChance;
-            _judged[_nextJudgement] = new Judgement { Arm = arm, Swing = swing, Parry = parry };
+            from = SwingRules.ParryFrom + ParryLate;
+            if (ParryLateSpread > 0f) from += ParryLateSpread * (2f * NextParryRandom() - 1f);
+            _judged[_nextJudgement] = new Judgement { Arm = arm, Swing = swing, Parry = parry, From = from };
             _nextJudgement = (_nextJudgement + 1) % _judged.Length;
             return parry;
         }

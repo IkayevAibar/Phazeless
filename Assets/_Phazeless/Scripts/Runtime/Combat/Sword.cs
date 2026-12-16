@@ -108,6 +108,9 @@ namespace Phazeless.Combat
         /// <summary>Raised after Health accepted a hit: (hit, target, final damage after multipliers).</summary>
         public event System.Action<HitInfo, Health, float> Hit;
 
+        /// <summary>Metres from the grip to the middle of the stretch that does most: a mace's head, the far half of a blade.</summary>
+        public float BestAt => Mathf.Lerp(BladeStart, Length, Stats.HeadStart > 0f ? 0.5f * (Stats.HeadStart + 1f) : 0.5f * (Stats.SweetStart + Stats.SweetEnd));
+
         public Vector3 TipPosition => transform.TransformPoint(0f, 0f, Length);
         public Vector3 TipVelocity => Body.GetPointVelocity(TipPosition);
 
