@@ -104,7 +104,7 @@ namespace Phazeless.Combat
             Cut = new DamageSplit(0.95f, 0.05f, 0f),
             Heavy = new DamageSplit(0.95f, 0.05f, 0f),
             Thrust = new DamageSplit(0.95f, 0.05f, 0f),
-            DamageFactor = 1.1f,
+            DamageFactor = 1f,
             GuardDamage = 4.8f,
             GuardShove = 0.26f,
             GuardShake = 0.035f,
@@ -144,16 +144,16 @@ namespace Phazeless.Combat
             HeadStart = 0.82f, HaftFactor = 0.2f,
             // (A broad blade: between ribs it breaks what it does not find.)
             Cut = new DamageSplit(0.4f, 0.6f, 0f), Heavy = new DamageSplit(0.4f, 0.6f, 0f), Thrust = new DamageSplit(0.15f, 0.25f, 0.6f),
-            DamageFactor = 0.75f, ThrustStrength = 1.3f, ThrustOften = 4f,
+            DamageFactor = 0.98f, ThrustStrength = 1.3f, ThrustOften = 4f,
         };
 
         /// <summary>A two-handed sword: wide, heavy cuts, slow.</summary>
         public static WeaponStats NewGreatsword() => new WeaponStats
         {
-            SwingRate = 0.75f, EndSlowdown = 0.6f, RecoveryFactor = 1f, TurnFactor = 0.8f,
+            SwingRate = 0.76f, EndSlowdown = 0.6f, RecoveryFactor = 0.8f, TurnFactor = 0.8f,
             SweetStart = 0.4f, SweetEnd = 0.9f,
             Cut = new DamageSplit(0.2f, 0.8f, 0f), Heavy = new DamageSplit(0.25f, 0.75f, 0f), Thrust = new DamageSplit(0.1f, 0f, 0.9f),
-            DamageFactor = 1.2f, GuardWear = 0.85f,
+            DamageFactor = 1.5f, GuardWear = 0.85f,
             GuardDamage = 2.2f, GuardShove = 0.1f, GuardShake = 0.01f,
         };
 

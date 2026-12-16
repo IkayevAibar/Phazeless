@@ -185,6 +185,70 @@ namespace Phazeless.Tests
             AssertNoErrors("ghouls in co-op");
         }
 
+        [UnityTest, Timeout(600000)]
+        public IEnumerator DungeonCoop_TwoHanders_OnEveryScreen_ARaceALateJoinerAndALeaver_NothingLostOrDoubled()
+        {
+            var host = MakePeer("Host", ownPhysics: false, seed: 40, rooms: 3, noEnemies: true);
+            var a = MakePeer("A", ownPhysics: true, seed: 3);
+            var b = MakePeer("B", ownPhysics: true, seed: 4);
+            var late = MakePeer("Late", ownPhysics: true, seed: 5);
+            foreach (var p in new[] { host, a, b, late }) Drive(p, null);
+            yield return StartHost(host);
+            yield return Join(host, a);
+            yield return Join(host, b);
+            yield return RunFor(0.5f);
+            NetCharacter Of(Peer p) => OnHost(host, p);
+            Dictionary<ItemKind, int> Count() => Weapons.All.Where(w => !w.Nothing).Select(w => w.Kind).Append(ItemKind.Shield).ToDictionary(k => k, k => Everywhere(host, k));
+
+            // Both hold a shield and go for the same halberd: whoever gets it lays the shield down.
+            Of(a).SwordArm.Equip(Loadout.SwordShield);
+            Of(b).SwordArm.Equip(Loadout.MaceShield);
+            ushort id = 0;
+            yield return Lay(host, ItemKind.Halberd, 0.5f * (Of(a).Ragdoll.Pelvis.position + Of(b).Ragdoll.Pelvis.position), made => id = made);
+            yield return RunFor(1f);
+            var before = Count();
+            a.Net.Items.Ask(false, id);
+            b.Net.Items.Ask(false, id);
+            yield return RunFor(1.5f);
+            bool first = Of(a).SwordArm.Loadout == Loadout.Halberd, second = Of(b).SwordArm.Loadout == Loadout.Halberd;
+            Assert.IsTrue(first ^ second, $"{(first ? "both" : "neither")} got it ({host.Net.Items.LastRefusal})");
+            CollectionAssert.AreEquivalent(before, Count(), "the race");
+            Assert.AreEqual(1, Field(host).Items.Count(i => i.Kind == ItemKind.Shield), "the shield that has no arm any more");
+            var has = first ? a : b;
+            AssertSameHands(host, has, "the one who got it");
+            AssertSameItems(host, has, "the one who got it");
+            // On a client's screen the left hand is on it too.
+            var shown = has.Session.LocalPlayer;
+            yield return RunFor(1f);
+            var left = shown.Ragdoll.Part(BodyPartId.LowerArmL).Body;
+            var place = shown.SwordArm.Sword.Body.position + shown.SwordArm.Sword.Body.rotation * (Vector3.forward * Weapons.Of(ItemKind.Halberd).TwoHanded.SecondGrip);
+            Assert.That(Vector3.Distance(left.position + left.rotation * SwordBuilder.GripOnForearm, place), Is.LessThan(0.12f), "the client sees the left hand beside the halberd");
+
+            // It takes a shield again: the halberd goes, the right hand is empty.
+            yield return RunUntil(() => AtRest(host), 8f);
+            yield return RunFor(0.3f);
+            ushort shield = 0;
+            yield return Lay(host, ItemKind.Shield, Of(has).Ragdoll.Pelvis.position + Vector3.right * 0.4f, made => shield = made);
+            yield return RunFor(0.3f);
+            before = Count();
+            has.Net.Items.Ask(false, shield);
+            yield return RunFor(1.2f);
+            Assert.AreEqual(Loadout.FistsShield, Of(has).SwordArm.Loadout, $"({host.Net.Items.LastRefusal})");
+            CollectionAssert.AreEquivalent(before, Count(), "a shield for a halberd");
+
+            yield return Join(host, late);
+            yield return RunFor(0.5f);
+            AssertSameHands(host, late, "late joiner");
+            AssertSameItems(host, late, "late joiner");
+
+            // Whoever leaves with bare hands and a shield leaves a shield.
+            before = Count();
+            has.Net.Disconnect();
+            yield return RunFor(1.5f);
+            CollectionAssert.AreEquivalent(before, Count(), "the leaver's things");
+            AssertNoErrors("both hands in co-op");
+        }
+
         [UnityTest]
         public IEnumerator DungeonCoop_Items_TwoPlayersAskForOneAtOnce_ExactlyOneGetsIt_NothingIsDoubledOrLost()
         {
