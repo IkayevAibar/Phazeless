@@ -86,6 +86,10 @@ namespace Phazeless.Net
         /// <summary>Host: the networked skeletons of the present floor.</summary>
         public IReadOnlyList<NetCharacter> Skeletons => _skeletons;
 
+        /// <summary>The session's weapons and shields on the floor, as messages.</summary>
+        public NetItems Items => _items ?? (_items = new NetItems(this));
+        NetItems _items;
+
         readonly CoopPanel _panel = new CoopPanel();
         readonly List<NetCharacter> _skeletons = new List<NetCharacter>();
         readonly Dictionary<ulong, uint> _readyEpoch = new Dictionary<ulong, uint>();
@@ -112,6 +116,8 @@ namespace Phazeless.Net
             run.FloorStarting += OnFloorStarting;
             run.StateChanged += OnRunStateChanged;
             run.PlayerOutOfBounds += OnPlayerOutOfBounds;
+            run.ItemsMade += Items.Watch;
+            if (run.Items != null) Items.Watch(run.Items);
         }
 
         /// <summary>Host: a new floor begins: what is spawned for it from now on (skeletons, then players) carries its epoch.</summary>
@@ -152,6 +158,7 @@ namespace Phazeless.Net
                 _hookedRun.FloorStarting -= OnFloorStarting;
                 _hookedRun.StateChanged -= OnRunStateChanged;
                 _hookedRun.PlayerOutOfBounds -= OnPlayerOutOfBounds;
+                _hookedRun.ItemsMade -= Items.Watch;
             }
             if (Session != null)
             {
@@ -177,6 +184,8 @@ namespace Phazeless.Net
                 Camera = Bootstrap.FollowCamera,
                 PlayerRespawnDelay = DungeonBootstrap.PlayerRespawnDelay,
             };
+            world.WeaponKeys = CombatSettings.DungeonWeaponKeys;
+            world.HostHolds = () => Bootstrap.Held;
             world.MayStand = feet => Run != null && Run.Nav != null && Run.Nav.IsWalkableAt(new Vector2(feet.x, feet.z));
             SetSpawns(world);
             return world;
@@ -212,6 +221,8 @@ namespace Phazeless.Net
             else if (UseAutopilot) session.LocalControlFactory = Autopilot;
             session.Started += OnSessionStarted;
             session.Stopped += OnSessionStopped;
+            session.CharacterSpawned += OnCharacterSpawned;
+            session.CharacterDespawned += OnCharacterDespawned;
             return session;
         }
 
@@ -220,6 +231,7 @@ namespace Phazeless.Net
             var pilot = body.AddComponent<DungeonAutopilot>();
             pilot.Run = Run;
             pilot.ApplyLocally = applyLocally;
+            pilot.TakesItems = Bootstrap.CommandLine != null && Bootstrap.CommandLine.AutoTake;
             return pilot;
         }
 
@@ -240,6 +252,7 @@ namespace Phazeless.Net
             var messaging = session.Manager.CustomMessagingManager;
             messaging.RegisterNamedMessageHandler(NetProtocol.DungeonReadyMessage, OnReadyMessage);
             messaging.RegisterNamedMessageHandler(NetProtocol.DungeonStateMessage, OnForgedState);
+            Items.Begin(session);
             session.ClientJoined += OnClientJoined;
             session.ClientLeft += OnClientLeft;
             session.WorldSnapshotFilter = id => _readyEpoch.TryGetValue(id, out uint e) && e == Epoch;
@@ -266,6 +279,7 @@ namespace Phazeless.Net
             _anyStateApplied = false;
             _lastSeqApplied = 0;
             session.Manager.CustomMessagingManager.RegisterNamedMessageHandler(NetProtocol.DungeonStateMessage, OnStateMessage);
+            Items.Begin(session);
             return true;
         }
 
@@ -310,6 +324,9 @@ namespace Phazeless.Net
             session.Stopped -= OnSessionStopped;
             session.ClientJoined -= OnClientJoined;
             session.ClientLeft -= OnClientLeft;
+            session.CharacterSpawned -= OnCharacterSpawned;
+            session.CharacterDespawned -= OnCharacterDespawned;
+            Items.End();
             bool wasOnline = _online;
             _online = false;
             if (Session == session) Session = null;
@@ -393,7 +410,40 @@ namespace Phazeless.Net
 
         void OnClientJoined(NetSession session, ulong clientId) => Send(clientId);
 
-        void OnClientLeft(NetSession session, ulong clientId) => _readyEpoch.Remove(clientId);
+        void OnClientLeft(NetSession session, ulong clientId)
+        {
+            _readyEpoch.Remove(clientId);
+            Items.DropWhatItHeld(clientId);
+        }
+
+        /// <summary>This peer's own player can reach for what lies about.</summary>
+        void OnCharacterSpawned(NetCharacter character)
+        {
+            if (!character.IsLocalCharacter || character.Body == null) return;
+            var hands = character.Body.AddComponent<ItemHands>();
+            hands.Field = () => character.IsServer || character.HasPose ? Run.Items : null;
+            if (!character.IsServer) hands.Send = Items.Ask;
+        }
+
+        void OnCharacterDespawned(NetCharacter character)
+        {
+            if (character.Info.Kind != NetCharacterKind.Player || character.SwordArm == null || !character.IsServer) return;
+            // The host goes on with what it holds, on the next floor and offline again. (A client
+            // goes back to what it had before it joined: what it held here stays here.)
+            if (character.IsOwner) Bootstrap.Held = character.SwordArm.Wanted;
+            else Items.Remember(character);
+        }
+
+        /// <summary>The clients that have built the floor being played.</summary>
+        internal IEnumerable<ulong> ReadyClients()
+        {
+            if (Session == null) yield break;
+            foreach (var id in Session.RemoteClients)
+                if (_readyEpoch.TryGetValue(id, out uint e) && e == Epoch) yield return id;
+        }
+        internal uint BuiltEpoch => Session != null && Session.IsHost ? Epoch : _clientBuiltEpoch;
+
+        void FixedUpdate() => Items.Step();
 
         void Broadcast()
         {
@@ -450,6 +500,7 @@ namespace Phazeless.Net
             // Logged once per client and floor: a client repeating its message does not fill the log.
             if (_readyEpoch.TryGetValue(sender, out uint known) && known == epoch) return;
             _readyEpoch[sender] = epoch;
+            Items.SendAll(sender);
             Log($"client id={sender} built floor epoch={epoch} signature={signature:X8}");
         }
 
@@ -471,6 +522,7 @@ namespace Phazeless.Net
 
         void Update()
         {
+            Items.Show();
             for (int i = 0; i < _delayedStates.Count; i++)
             {
                 var d = _delayedStates[i];

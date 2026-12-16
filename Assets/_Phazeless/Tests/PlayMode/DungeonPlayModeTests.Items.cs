@@ -1,0 +1,533 @@
+using System.Collections;
+using System.Collections.Generic;
+using NUnit.Framework;
+using Phazeless.Character;
+using Phazeless.Combat;
+using Phazeless.Dungeon;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Phazeless.Tests
+{
+    /// <summary>
+    /// What lies on the dungeon's floor (ItemField): what a dead skeleton lets go of, picking it
+    /// up, putting the shield down, and what carries over. Skeletons are killed here with one hit
+    /// from nowhere: how they die is tested elsewhere.
+    /// </summary>
+    public partial class DungeonPlayModeTests
+    {
+        static void Kill(Health health)
+        {
+            var hit = new HitInfo { Part = BodyPartId.Chest, Point = health.Ragdoll.Pelvis.position, Damage = 1e5f };
+            health.ApplyHit(in hit);
+            Assert.IsTrue(health.IsDead);
+        }
+
+        static DungeonBootstrap MakeBootstrap(int seed, bool noEnemies = true)
+        {
+            var go = new GameObject("Dungeon");
+            go.SetActive(false);
+            var boot = go.AddComponent<DungeonBootstrap>();
+            boot.ReadCommandLine = false;
+            boot.Seed = seed;
+            boot.RoomCount = 3;
+            boot.NoEnemies = noEnemies;
+            go.SetActive(true);
+            return boot;
+        }
+
+        static int CountItems(ItemField field, ItemKind kind)
+        {
+            int n = 0;
+            foreach (var item in field.Items) if (item.Kind == kind) n++;
+            return n;
+        }
+
+        static bool AllAtRest(ItemField field)
+        {
+            foreach (var item in field.Items) if (!item.AtRest) return false;
+            return true;
+        }
+
+        /// <summary>An item at rest this far in front of (and to the right of) the player.</summary>
+        static IEnumerator LayBefore(DungeonBootstrap boot, ItemKind kind, float ahead, float right, System.Action<DroppedItem> made)
+        {
+            var body = boot.Player.GetComponent<ActiveRagdoll>();
+            var forward = body.Pelvis.rotation * Vector3.forward;
+            forward.y = 0f;
+            forward.Normalize();
+            var at = body.Pelvis.position + forward * ahead + Vector3.Cross(Vector3.up, forward) * right;
+            at.y = 0.4f;
+            var rotation = Quaternion.LookRotation(Vector3.Cross(Vector3.up, forward), Vector3.up);
+            float center = kind == ItemKind.Shield ? 0f : 0.35f;
+            var item = boot.Run.Items.Drop(kind, new ItemPose { Position = at - rotation * Vector3.forward * center, Rotation = rotation });
+            yield return RunUntil(() => item.AtRest, 8f);
+            Assert.IsTrue(item.AtRest, "the item does not come to rest");
+            made(item);
+        }
+
+        // ------------------------------------------------------------------ falling
+
+        [UnityTest]
+        public IEnumerator Items_ASkeletonThatDies_DropsItsWeaponAndItsShield_TheyFallWithTheSpeedTheyHad_AndStay()
+        {
+            foreach (var loadout in new[] { Loadout.MaceShield, Loadout.Sword })
+            {
+                var run = MakeRun();
+                var p = DungeonParameters.Default;
+                p.RoomCount = 3;
+                run.Parameters = p;
+                run.Seed = 21;
+                run.SkeletonLoadout = _ => loadout;
+                run.StartFloor(0);
+                yield return Run(1f);
+                Assert.AreEqual(0, run.Items.Items.Count, "something lies about before anybody died");
+                var brain = run.Skeletons[1][0];
+                var health = brain.GetComponent<Health>();
+                var arm = brain.GetComponent<SwordArmController>();
+                Assert.IsTrue(brain.GetComponent<ItemHands>() == null, "a skeleton can pick things up");
+                arm.Sword.Body.linearVelocity = new Vector3(2f, 1f, 0f);
+                var at = arm.Sword.Body.position;
+                Kill(health);
+
+                var items = run.Items.Items;
+                Assert.AreEqual(loadout.HasShield() ? 2 : 1, items.Count, "what fell");
+                Assert.AreEqual(loadout.Weapon(), items[0].Kind);
+                Assert.That(Vector3.Distance(items[0].Body.position, at), Is.LessThan(0.01f), "the weapon does not fall from the hand");
+                Assert.That(Vector3.Distance(items[0].Body.linearVelocity, new Vector3(2f, 1f, 0f)), Is.LessThan(0.01f), "the weapon lost its motion");
+                if (loadout.HasShield())
+                {
+                    Assert.AreEqual(ItemKind.Shield, items[1].Kind);
+                    var forearm = brain.GetComponent<ActiveRagdoll>().Part(BodyPartId.LowerArmL).Body;
+                    Assert.That(Vector3.Distance(items[1].Body.position, forearm.position), Is.LessThan(0.4f), "the shield does not fall from the arm");
+                }
+                // The hands are empty: nothing seen, nothing touched.
+                Assert.IsTrue(arm.EmptyHanded);
+                foreach (var c in arm.Sword.GetComponentsInChildren<Collider>()) Assert.IsFalse(c.enabled, "the dead hand's weapon can still be touched");
+                foreach (var r in arm.Sword.GetComponentsInChildren<Renderer>()) Assert.IsTrue(!r.enabled || r.name == "Hand", r.name + " is still seen in the dead hand");
+                if (loadout.HasShield()) Assert.IsFalse(arm.Shield.gameObject.activeInHierarchy);
+
+                double died = Time.timeAsDouble;
+                yield return RunUntil(() => AllAtRest(run.Items), 8f);
+                string where = "";
+                foreach (var item in items)
+                {
+                    where += $" {item.Kind.Name()} {N(Flat(item.Center, at))} m away, {N(item.Center.y)} m high, rescues {item.Rescues};";
+                    Assert.IsTrue(item.AtRest, item.Kind + " does not come to rest");
+                    Assert.That(item.Center.y, Is.InRange(-0.02f, 0.6f), item.Kind + " does not lie on the floor");
+                    Assert.AreEqual(1, run.Layout.AreaAt(new Vector2(item.Center.x, item.Center.z)), item.Kind + " left the room");
+                }
+                Debug.Log($"[TEST] dropped {loadout.Name()}: at rest after {N(Time.timeAsDouble - died)} s:{where}");
+                Assert.IsTrue(run.IsCleared(1));
+                var lying = new List<Vector3>();
+                foreach (var item in items) lying.Add(item.Center);
+                yield return Run(3f);
+                for (int i = 0; i < items.Count; i++) Assert.That(Vector3.Distance(lying[i], items[i].Center), Is.LessThan(1e-3f), "it did not stay where it lay");
+                // They go with the floor; numbers go on.
+                var first = items[0];
+                ushort last = items[items.Count - 1].Id;
+                Assert.IsTrue(run.NextFloor());
+                yield return null;
+                Assert.IsTrue(first == null, "an item of the old floor is still there");
+                Assert.AreEqual(0, run.Items.Items.Count);
+                Assert.That(run.Items.NextId, Is.GreaterThan(last), "an item's number is used again");
+                Object.Destroy(run.gameObject);
+                yield return null;
+            }
+            AssertNoErrors("dropped items");
+        }
+
+        [UnityTest, InCombatMode(CombatMode.FreeAim)]
+        public IEnumerator Items_InTheFreeAimMode_NothingIsDropped_AndTheDeadKeepTheirSwords()
+        {
+            var run = MakeRun();
+            run.Seed = 21;
+            run.StartFloor(0);
+            yield return Run(0.5f);
+            var brain = run.Skeletons[1][0];
+            Kill(brain.GetComponent<Health>());
+            yield return Run(0.5f);
+            Assert.AreEqual(0, run.Items.Items.Count);
+            Assert.IsFalse(brain.GetComponent<SwordArmController>().EmptyHanded);
+            Object.Destroy(run.gameObject);
+            AssertNoErrors("free aim");
+        }
+
+        [UnityTest]
+        public IEnumerator Items_HurtNobody_PushNobody_StopNoBlade_AndNobodyTripsOverThem()
+        {
+            var boot = MakeBootstrap(7);
+            yield return Run(1f);
+            var body = boot.Player.GetComponent<ActiveRagdoll>();
+            var health = boot.Player.GetComponent<Health>();
+            var arm = boot.Player.GetComponent<SwordArmController>();
+            boot.Player.GetComponent<PlayerController>().ApplyLocally = false;
+            int damaged = 0, rebounds = 0;
+            health.Damaged += (_, __) => damaged++;
+            arm.Sword.Rebounded += (_, __, ___) => rebounds++;
+
+            // Each kind flies through the body at the speed it may be dropped with at most. The
+            // control: the same with the one thing that keeps it off bodies taken away.
+            float[] pushed = new float[2];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int kind = 0; kind < 3; kind++)
+                {
+                    yield return Run(1.5f);
+                    var chest = body.Part(BodyPartId.Chest).Body;
+                    var before = chest.position;
+                    var from = before + Vector3.left * 1.2f;
+                    var item = boot.Run.Items.Drop((ItemKind)kind, new ItemPose { Position = from, Rotation = Quaternion.LookRotation(Vector3.right), Velocity = new Vector3(6f, 1f, 0f) });
+                    item.Body.mass = 20f; // or even a solid one would hardly be noticed
+                    if (pass == 1) foreach (var c in item.GetComponentsInChildren<Collider>()) c.excludeLayers = 0;
+                    float furthest = 0f;
+                    yield return Run(0.5f, () => furthest = Mathf.Max(furthest, Vector3.Distance(chest.position, before)));
+                    pushed[pass] = Mathf.Max(pushed[pass], furthest);
+                }
+            }
+            Debug.Log($"[TEST] thrown through a standing body: chest moved {N(pushed[0], "F3")} m at most; with the items made solid to bodies {N(pushed[1], "F3")} m");
+            Assert.That(pushed[0], Is.LessThan(0.03f), "an item pushed a body");
+            Assert.That(pushed[1], Is.GreaterThan(pushed[0] + 0.02f), "the control moved nothing either: this test shows nothing");
+            Assert.AreEqual(0, damaged, "an item hurt somebody");
+
+            // Walking over a heap of them takes as long as over the bare floor.
+            boot.Run.StartFloor(0);
+            float[] seconds = new float[2];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                boot.Run.StartFloor(0);
+                yield return Run(1f);
+                var player = boot.Player;
+                player.GetComponent<PlayerController>().ApplyLocally = false;
+                var ragdoll = player.GetComponent<ActiveRagdoll>();
+                var driver = player.GetComponent<CharacterIntentDriver>();
+                var start = ragdoll.Pelvis.position;
+                var face = boot.Run.Layout.PlayersFace.normalized;
+                var ahead = V3(face);
+                if (pass == 1)
+                {
+                    for (int i = 0; i < 9; i++)
+                        boot.Run.Items.Drop((ItemKind)(i % 3), new ItemPose { Position = start + ahead * (0.6f + 0.2f * i) + Vector3.down * 0.5f, Rotation = Quaternion.Euler(0f, 40f * i, 90f) });
+                    yield return RunUntil(() => AllAtRest(boot.Run.Items), 8f);
+                }
+                double began = Time.timeAsDouble;
+                bool fell = false;
+                yield return RunUntil(() => Vector3.Dot(ragdoll.Pelvis.position - start, ahead) > 2.5f, 5f, () =>
+                {
+                    driver.Apply(new CharacterIntent { Move = face, HasAim = true, AimPoint = start + ahead * 10f }, Time.deltaTime);
+                    fell |= ragdoll.IsLimp;
+                });
+                seconds[pass] = (float)(Time.timeAsDouble - began);
+                Assert.IsFalse(fell, "somebody fell over an item");
+            }
+            Debug.Log($"[TEST] 2.5 m walked: bare floor {N(seconds[0])} s, over nine items {N(seconds[1])} s");
+            Assert.That(seconds[1], Is.EqualTo(seconds[0]).Within(0.1f), "items hold a walker up");
+
+            // A live swing through an item that hangs in its way meets nothing.
+            arm = boot.Player.GetComponent<SwordArmController>();
+            arm.Sword.Rebounded += (_, __, ___) => rebounds++;
+            yield return Run(1f);
+            var facing = boot.Player.GetComponent<ActiveRagdoll>().Pelvis;
+            for (int i = 0; i < 60; i++)
+            {
+                arm.Submit(new SwordArmInput { Attack = true });
+                if (i % 6 == 0)
+                    boot.Run.Items.Drop(ItemKind.Shield, new ItemPose { Position = facing.position + facing.rotation * new Vector3(0f, 0.4f, 0.8f), Rotation = facing.rotation });
+                yield return null;
+            }
+            Assert.That(arm.Swing.Count, Is.GreaterThan(0), "it did not swing: this shows nothing");
+            Assert.AreEqual(0, rebounds, "an item stopped a blade");
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("harmless items");
+        }
+
+        [UnityTest]
+        public IEnumerator Items_ThereAreNeverTooMany_AndOneLostInAWallOrUnderTheFloor_LiesWhereItCanBeReached()
+        {
+            var boot = MakeBootstrap(7);
+            yield return Run(0.5f);
+            var field = boot.Run.Items;
+            var layout = boot.Run.Layout;
+            // In the middle of a wall, on top of one, far outside, and under the floor.
+            var wall = layout.Solids[0].Area.Center;
+            var places = new[] { V3(wall, 1f), V3(wall, DungeonLayout.WallHeight + 0.3f), new Vector3(layout.Bounds().MinX - 20f, 1f, layout.Bounds().MinZ - 20f), V3(layout.Rooms[0].Interior.Center, -3f) };
+            foreach (var place in places) field.Drop(ItemKind.Mace, new ItemPose { Position = place, Rotation = Quaternion.identity });
+            yield return RunUntil(() => AllAtRest(field), 10f);
+            string where = "";
+            int rescued = 0;
+            foreach (var item in field.Items)
+            {
+                var at = item.Center;
+                where += $" ({N(at.x)}, {N(at.y)}, {N(at.z)}) rescues {item.Rescues};";
+                rescued += item.Rescues;
+                Assert.IsTrue(item.AtRest && field.MayLie(at) && at.y > -0.05f && at.y < 1f, $"item {item.Id} lies out of reach at {at}");
+                Assert.IsTrue(boot.Run.Nav.TrySnap(new Vector2(at.x, at.z), out var near) && Flat(V3(near), at) < ItemField.Reach, "nobody can walk up to it");
+            }
+            Debug.Log("[TEST] lost items:" + where);
+            Assert.That(rescued, Is.GreaterThanOrEqualTo(3), "none had to be fetched: this shows nothing");
+
+            var oldest = field.Items[0];
+            var centre = V3(layout.Rooms[0].Interior.Center, 0.5f);
+            for (int i = 0; i < ItemField.MaxItems + 5; i++) field.Drop(ItemKind.Sword, new ItemPose { Position = centre, Rotation = Quaternion.Euler(0f, 20f * i, 0f) });
+            yield return null;
+            Assert.AreEqual(ItemField.MaxItems, field.Items.Count);
+            Assert.IsTrue(oldest == null, "the oldest was not the one to go");
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("bounded items");
+        }
+
+        [UnityTest]
+        public IEnumerator Items_LyingOnACrate_FallWhenTheCrateIsPushedAway()
+        {
+            var boot = MakeBootstrap(7);
+            yield return Run(0.5f);
+            Rigidbody crate = null;
+            foreach (var c in boot.Run.World.Crates)
+                if (crate == null || c.transform.localScale.x > crate.transform.localScale.x) crate = c;
+            Assert.IsNotNull(crate, "no crate on this floor");
+            float top = crate.position.y * 2f;
+            var item = boot.Run.Items.Drop(ItemKind.Shield, new ItemPose { Position = crate.position + Vector3.up * (top * 0.5f + 0.1f), Rotation = Quaternion.LookRotation(Vector3.up) });
+            yield return RunUntil(() => item.AtRest, 8f);
+            float high = item.Center.y;
+            Assert.That(high, Is.GreaterThan(top - 0.05f), "it does not lie on the crate");
+            crate.position += V3(boot.Run.Layout.Rooms[0].Interior.Center - new Vector2(crate.position.x, crate.position.z)).normalized * 1.5f;
+            yield return RunUntil(() => item.Center.y < high - 0.2f && item.AtRest, 8f);
+            Debug.Log($"[TEST] on a crate {N(high)} m high; the crate gone: {N(item.Center.y)} m");
+            Assert.That(item.Center.y, Is.LessThan(0.2f), "it hangs in the air where the crate was");
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("crate pushed away");
+        }
+
+        // ------------------------------------------------------------------ picking up
+
+        [UnityTest]
+        public IEnumerator Items_PickedUp_AWeaponChangesPlaces_AShieldIsAdded_AndCanBePutDown()
+        {
+            var boot = MakeBootstrap(7);
+            yield return Run(1f);
+            var field = boot.Run.Items;
+            var arm = boot.Player.GetComponent<SwordArmController>();
+            var hands = boot.Player.GetComponent<ItemHands>();
+            Assert.AreEqual(Loadout.Sword, arm.Loadout);
+            Assert.IsNull(hands.Focus);
+            Assert.AreEqual("", hands.Prompt);
+            Assert.IsFalse(hands.Take(), "it took nothing");
+
+            DroppedItem mace = null, shield = null, behind = null, sword = null;
+            yield return LayBefore(boot, ItemKind.Mace, 0.9f, 0.2f, i => mace = i);
+            yield return LayBefore(boot, ItemKind.Shield, 1.2f, -0.4f, i => shield = i);
+            yield return LayBefore(boot, ItemKind.Mace, -1.1f, 0f, i => behind = i);
+            yield return LayBefore(boot, ItemKind.Sword, 0.7f, 0f, i => sword = i);
+            yield return null;
+            // The nearest, the sword, would change nothing: the mace is marked. The one behind is not looked at.
+            Assert.AreSame(mace, hands.Focus, "the wrong item is marked");
+            Assert.IsTrue(mace.Marked && !shield.Marked && !behind.Marked && !sword.Marked);
+            Assert.AreEqual("[G] mace", hands.Prompt);
+
+            ushort id = mace.Id;
+            int count = field.Items.Count;
+            Assert.IsTrue(hands.Take());
+            yield return Run(0.3f);
+            Assert.AreEqual(Loadout.Mace, arm.Loadout, "it did not take the mace");
+            Assert.IsNotNull(arm.Sword.Head, "what it holds is not a mace");
+            Assert.IsNull(field.Find(id), "the mace is still on the floor too");
+            Assert.AreEqual(count, field.Items.Count, "an item too many or too few");
+            Assert.AreEqual(2, CountItems(field, ItemKind.Sword), "its sword does not lie on the floor");
+            yield return Run(1.5f);
+
+            // Now the shield (a mace in hand: the swords are marked as well, so this one by name).
+            field.AskToTake(arm, shield.Id);
+            yield return Run(0.3f);
+            Assert.AreEqual(Loadout.MaceShield, arm.Loadout);
+            Assert.IsNotNull(arm.Shield);
+            Assert.AreEqual(0, CountItems(field, ItemKind.Shield));
+            yield return Run(1.5f);
+            Assert.IsTrue(hands.PutDownShield());
+            yield return Run(0.3f);
+            Assert.AreEqual(Loadout.Mace, arm.Loadout, "the shield was not put down");
+            Assert.IsNull(arm.Shield);
+            Assert.AreEqual(1, CountItems(field, ItemKind.Shield), "the shield put down does not lie on the floor");
+            Assert.IsFalse(hands.PutDownShield(), "it put down a shield it has not");
+            yield return Run(2f);
+            var body = boot.Player.GetComponent<ActiveRagdoll>();
+            Assert.That(body.Pelvis.position.y, Is.InRange(0.85f, 1.1f), "it does not stand as before");
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("picking up");
+        }
+
+        [UnityTest]
+        public IEnumerator Items_NotInMidSwing_NotLimp_NotDead_NotFromAfar_NotThroughAWall()
+        {
+            var boot = MakeBootstrap(7);
+            yield return Run(1f);
+            var field = boot.Run.Items;
+            var player = boot.Player;
+            player.GetComponent<PlayerController>().ApplyLocally = false;
+            var arm = player.GetComponent<SwordArmController>();
+            var body = player.GetComponent<ActiveRagdoll>();
+            var health = player.GetComponent<Health>();
+            var hands = player.GetComponent<ItemHands>();
+            DroppedItem mace = null;
+            yield return LayBefore(boot, ItemKind.Mace, 0.9f, 0f, i => mace = i);
+            ItemRefusal? answer = null;
+            void Answer(ItemRefusal why) => answer = why;
+
+            // In mid swing: not given while it lasts, however long it waits...
+            yield return RunUntil(() => arm.IsSwinging, 2f, () => arm.Submit(new SwordArmInput { Attack = true }));
+            Assert.IsTrue(arm.IsSwinging);
+            int swing = arm.Swing.Count;
+            field.AskToTake(arm, mace.Id, 0f, Answer);
+            // (Taking something in hand would end the swing: so whether it goes on is what tells.)
+            yield return Run(0.15f, () => arm.Submit(new SwordArmInput { Attack = true }));
+            Assert.IsTrue(arm.IsSwinging && arm.Swing.Count == swing && arm.Loadout == Loadout.Sword, "it changed weapons in the middle of a swing");
+            bool changedInSwing = false;
+            yield return RunUntil(() => answer.HasValue, 3f, () =>
+            {
+                arm.Submit(new SwordArmInput { Attack = arm.IsSwinging });
+                changedInSwing |= arm.IsSwinging && arm.Loadout != Loadout.Sword;
+            });
+            Assert.IsFalse(changedInSwing, "it changed weapons in the middle of a swing");
+            Assert.IsTrue(answer == ItemRefusal.None || answer == ItemRefusal.Busy, "answered: " + answer);
+            Debug.Log($"[TEST] asked in mid swing: answered {answer}, holds {arm.Loadout.Name()}");
+            yield return Run(1.5f);
+            if (arm.Loadout == Loadout.Sword)
+            {
+                // ...and after it, at once.
+                answer = null;
+                field.AskToTake(arm, mace.Id, 0f, Answer);
+                yield return Run(0.2f);
+                Assert.AreEqual(ItemRefusal.None, answer);
+            }
+            Assert.AreEqual(Loadout.Mace, arm.Loadout);
+            yield return Run(1.5f);
+
+            // Limp.
+            DroppedItem sword = null;
+            yield return LayBefore(boot, ItemKind.Sword, 0.8f, 0f, i => sword = i);
+            body.SetLimp(true);
+            yield return null;
+            Assert.IsFalse(hands.Take(), "a limp body was offered something");
+            answer = null;
+            field.AskToTake(arm, sword.Id, 0f, Answer);
+            yield return Run(0.1f);
+            Assert.AreEqual(ItemRefusal.Down, answer, "limp");
+            body.SetLimp(false);
+            yield return Run(4f);
+
+            // From afar, and what is not there.
+            answer = null;
+            DroppedItem far = null;
+            yield return LayBefore(boot, ItemKind.Sword, ItemField.Reach + 0.5f, 0f, i => far = i);
+            field.AskToTake(arm, far.Id, 0f, Answer);
+            yield return Run(0.1f);
+            Assert.AreEqual(ItemRefusal.TooFar, answer);
+            answer = null;
+            field.AskToTake(arm, 60000, 0f, Answer);
+            yield return Run(0.1f);
+            Assert.AreEqual(ItemRefusal.Gone, answer);
+
+            // A wall between: one made for this, 0.5 m in front of the body.
+            var forward = body.Pelvis.rotation * Vector3.forward;
+            forward.y = 0f;
+            forward.Normalize();
+            var self = body.Pelvis.position;
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.transform.SetPositionAndRotation(self + forward * 0.75f, Quaternion.LookRotation(forward));
+            wall.transform.localScale = new Vector3(4f, 3f, 0.1f);
+            Physics.SyncTransforms();
+            var beyond = field.Drop(ItemKind.Sword, new ItemPose { Position = self + forward * 1.1f + Vector3.down * 0.8f - Vector3.Cross(Vector3.up, forward) * 0.35f, Rotation = Quaternion.LookRotation(Vector3.Cross(Vector3.up, forward)) });
+            yield return RunUntil(() => beyond.AtRest, 8f);
+            answer = null;
+            field.AskToTake(arm, beyond.Id, 0.3f, Answer);
+            yield return Run(0.1f);
+            Assert.AreEqual(ItemRefusal.Blocked, answer, "through a wall");
+            Object.Destroy(wall);
+            yield return Run(0.2f);
+
+            // Dead.
+            Kill(health);
+            yield return null;
+            answer = null;
+            field.AskToTake(arm, sword != null ? sword.Id : beyond.Id, 5f, Answer);
+            yield return Run(0.1f);
+            Assert.AreEqual(ItemRefusal.Down, answer, "dead");
+            Assert.AreEqual(Loadout.Mace, arm.Loadout);
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("refusals");
+        }
+
+        [UnityTest]
+        public IEnumerator Items_WhatThePlayerHolds_IsKeptThroughDeath_AFallOutOfTheDungeon_AndTheNextFloor()
+        {
+            var boot = MakeBootstrap(7);
+            yield return Run(1f);
+            DroppedItem mace = null, shield = null;
+            yield return LayBefore(boot, ItemKind.Mace, 0.9f, 0f, i => mace = i);
+            yield return LayBefore(boot, ItemKind.Shield, 0.9f, 0.3f, i => shield = i);
+            var arm = boot.Player.GetComponent<SwordArmController>();
+            boot.Run.Items.AskToTake(arm, mace.Id);
+            yield return Run(1.5f);
+            boot.Run.Items.AskToTake(arm, shield.Id);
+            yield return Run(1.5f);
+            Assert.AreEqual(Loadout.MaceShield, arm.Loadout);
+
+            // Dead and up again: it never let go.
+            var health = boot.Player.GetComponent<Health>();
+            health.RespawnDelay = 1f;
+            int lying = boot.Run.Items.Items.Count;
+            Kill(health);
+            yield return Run(0.5f);
+            Assert.AreEqual(lying, boot.Run.Items.Items.Count, "a dead player dropped something");
+            yield return RunUntil(() => !health.IsDead, 3f);
+            yield return Run(3f);
+            Assert.AreEqual(Loadout.MaceShield, arm.Loadout, "after a death");
+
+            // Out of the dungeon and back.
+            var old = boot.Player;
+            Throw(old, new Vector3(0f, 0f, boot.Run.Layout.Bounds().MinZ - 30f));
+            yield return RunUntil(() => boot.Player != old, 10f);
+            yield return Run(0.5f);
+            Assert.AreEqual(Loadout.MaceShield, boot.Player.GetComponent<SwordArmController>().Loadout, "after a fall out of the dungeon");
+
+            Assert.IsTrue(boot.Run.NextFloor());
+            yield return Run(0.5f);
+            Assert.AreEqual(Loadout.MaceShield, boot.Player.GetComponent<SwordArmController>().Loadout, "on the next floor");
+            Assert.AreEqual(Loadout.Sword, Loadouts.Choice, "what one finds is not what one starts with");
+            Assert.AreEqual(0, boot.Run.Items.Items.Count);
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("carrying over");
+        }
+
+        [UnityTest]
+        public IEnumerator WeaponKeys_DoNothingInTheDungeon_UnlessTheSwitchIsOn()
+        {
+            bool before = CombatSettings.DungeonWeaponKeys;
+            var choice = Loadouts.Choice;
+            try
+            {
+                Assert.IsFalse(before, "the keys are on by default");
+                var boot = MakeBootstrap(7);
+                yield return Run(1f);
+                boot.Player.GetComponent<PlayerController>().TakeLoadout(4);
+                yield return Run(0.5f);
+                Assert.AreEqual(Loadout.Sword, boot.Player.GetComponent<SwordArmController>().Loadout, "key 4 gave a mace and a shield in the dungeon");
+                Object.Destroy(boot.gameObject);
+                yield return null;
+
+                CombatSettings.DungeonWeaponKeys = true;
+                boot = MakeBootstrap(7);
+                yield return Run(1f);
+                boot.Player.GetComponent<PlayerController>().TakeLoadout(4);
+                yield return Run(0.5f);
+                Assert.AreEqual(Loadout.MaceShield, boot.Player.GetComponent<SwordArmController>().Loadout, "the switch is on and key 4 does nothing");
+                Object.Destroy(boot.gameObject);
+            }
+            finally
+            {
+                CombatSettings.DungeonWeaponKeys = before;
+                Loadouts.Choice = choice;
+            }
+            AssertNoErrors("weapon keys");
+        }
+    }
+}

@@ -36,6 +36,9 @@
 # down the exit; client F joins late, after the first room is clear, and stands at the start.
 # The client must build the host's floor (same signature), see the same doors open, the same
 # skeletons die, the same floor number, and the same positions (trace lines, as above).
+# A sixth round, the dungeon again, is about what the dead drop (-phazelessAutoTake): the host's
+# player and client G's each pick up something they do not hold; both sides must agree on who
+# holds what and on where the rest lies, and client L, who joins afterwards, sees it too.
 #
 # Every process logs "[PhazelessNet] trace ht=<host time> net=<id>|crate=0 pos=x,y,z" about twice a
 # second: the host what it simulated at that host time, a client what it shows for that host
@@ -57,7 +60,7 @@ if [ ! -f "$EXE" ]; then
 fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
-rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log
+rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log "$OUT"/ihost.log "$OUT"/iclientG.log "$OUT"/iclientL.log
 winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 PIDS=()
@@ -548,6 +551,55 @@ for f in "$DH" "$E" "$F"; do
   [ -f "$f" ] || continue
   n=$(count "$f" "Exception: |\[PhazelessNet\] failed|Crash!!!|built a different dungeon")
   if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash or failure line"; else fail "$(basename "$f"): $n exception / failure line(s)"; facts "$f" "Exception: |\[PhazelessNet\] failed" | head -5; fi
+done
+
+# --- sixth round: what the dead drop, picked up by the host's player and by a client's
+echo
+echo "== sixth round: weapons and shields picked up in the dungeon, on UDP port $((PORT + 4))"
+IH="$OUT/ihost.log"; G="$OUT/iclientG.log"; L="$OUT/iclientL.log"
+launch_dungeon ihost -phazelessHost "$((PORT + 4))" -phazelessDungeonSeed 12 -phazelessRooms 4 -phazelessAutopilot -phazelessAutoTake -phazelessQuitAfter 110
+IH_PID=$LAST_PID; G_PID=""; L_PID=""
+if wait_for "$IH" "\[PhazelessNet\] floor epoch=1 " 90 "the sixth round's host to build its floor"; then
+  # The client says it starts with a mace: the two players then want different things.
+  launch_dungeon iclientG -phazelessJoin "127.0.0.1:$((PORT + 4))" -phazelessAutopilot -phazelessAutoTake -phazelessLoadout mace -phazelessQuitAfter 100
+  G_PID=$LAST_PID
+  wait_for "$G" "\[PhazelessNet\] holds net=[0-9]+ kind=Player mine=1 " 60 "client G to have a player"
+  G_NET=$(facts "$G" "\[PhazelessNet\] holds net=[0-9]+ kind=Player mine=1 " | head -1 | value x net)
+  wait_for "$IH" "\[PhazelessNet\] holds net=$G_NET kind=Player mine=0 loadout=mace" 20 "the host to give client G the mace it starts with" && pass "dungeon host: client G (net=$G_NET) starts with the mace it asked for"
+  wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ kind=(sword|mace|shield) dropped" 90 "a dead skeleton to drop its weapon" && pass "dungeon host: a dead skeleton dropped its weapon"
+  wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_0" 90 "the host's player to pick something up" && pass "dungeon host: its own player picked something up"
+  wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_1" 90 "client G's player to pick something up" && pass "dungeon host: client G's player picked something up"
+  launch_dungeon iclientL -phazelessJoin "127.0.0.1:$((PORT + 4))" -phazelessQuitAfter 18
+  L_PID=$LAST_PID
+fi
+[ -n "$L_PID" ] && wait_exit "$L_PID" 60 "dungeon client L"
+[ -n "$G_PID" ] && wait_exit "$G_PID" 130 "dungeon client G"
+wait_exit "$IH_PID" 140 "the sixth round's host"
+taken=$(facts "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_1" | head -1)
+got=$(echo "$taken" | value x holds)
+if [ -n "$got" ]; then
+  item=$(echo "$taken" | value x id)
+  check "client G: saw its own hands hold the $got it was given" has "$G" "\[PhazelessNet\] holds net=$G_NET kind=Player mine=1 loadout=${got/+/\\+}"
+  check "host: item $item was given once only" test "$(count "$IH" "\[PhazelessDungeon\] item id=$item .*taken by=")" -eq 1
+fi
+other=$(facts "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_0" | head -1 | value x holds)
+[ -n "$other" ] && check "client G: saw the host's player hold its $other" has "$G" "\[PhazelessNet\] holds net=[0-9]+ kind=Player mine=0 loadout=${other/+/\\+}"
+# Every item a client saw at rest lay there on the host too.
+for f in "$G" "$L"; do
+  [ -f "$f" ] || continue
+  read n max <<<"$(awk '
+    { sub(/\r$/, "") }
+    / lies epoch=/ { split($6, a, "="); split(a[2], p, ","); key = $3 " " $4 " " $5
+      if (FNR == NR) { m[key]++; i = m[key]; x[key, i] = p[1]; y[key, i] = p[2]; z[key, i] = p[3]; next }
+      best = 999; for (i = 1; i <= m[key]; i++) { d = sqrt((p[1] - x[key, i]) ^ 2 + (p[2] - y[key, i]) ^ 2 + (p[3] - z[key, i]) ^ 2); if (d < best) best = d }
+      n++; if (best > max) max = best }
+    END { printf "%d %.4f\n", n, max }' "$IH" "$f")"
+  if [ "${n:-0}" -ge 3 ] && less_than "$max" "$TOLERANCE"; then pass "$(basename "$f"): $n sightings of items at rest, at most $max m from the host's"; else fail "$(basename "$f"): $n sightings of items at rest, at most $max m from the host's, tolerance $TOLERANCE"; fi
+done
+for f in "$IH" "$G" "$L"; do
+  [ -f "$f" ] || continue
+  n=$(count "$f" "Exception: |\[PhazelessNet\] failed|\[PhazelessDungeon\] failed|Crash!!!|items .*malformed=[1-9]")
+  if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash, failure or malformed item message"; else fail "$(basename "$f"): $n such line(s)"; facts "$f" "Exception: |failed|malformed=[1-9]" | head -5; fi
 done
 
 echo

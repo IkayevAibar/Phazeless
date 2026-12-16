@@ -23,7 +23,7 @@ namespace Phazeless.Tests
     /// own that nothing simulates, so their offline player and skeletons are switched off as soon
     /// as they are made. Every blow is a real collision of a blade with a body.
     /// </summary>
-    public class DungeonCoopPlayModeTests
+    public partial class DungeonCoopPlayModeTests
     {
         const float Dt = 1f / 60f;
         int _nextPort = 48411;

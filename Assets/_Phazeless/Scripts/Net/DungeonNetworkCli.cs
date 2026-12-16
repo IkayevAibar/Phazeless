@@ -23,7 +23,8 @@ namespace Phazeless.Net
     /// Lines start with "[PhazelessNet]": "died net=id", "damaged net=id ...", "sword net=id
     /// hit=id ..." (host), "trace ht=... net=id pos=x,y,z" and "trace ht=... crate=0 pos=..."
     /// (with -phazelessTrace; a client's are what it shows for that host time), and "tick ..."
-    /// once a second. The dungeon's own facts ("[PhazelessDungeon] door=1 open=True", "floor=2
+    /// once a second; for what is picked up "holds net=id loadout=mace" when it changes, and once a
+    /// second "items ..." and "lies epoch=1 item=3 kind=mace pos=x,y,z" for each one at rest. The dungeon's own facts ("[PhazelessDungeon] door=1 open=True", "floor=2
     /// ...", "woke room=3", "cleared room=3") are logged by DungeonRun on every peer.
     /// </summary>
     [DefaultExecutionOrder(50)]
@@ -166,6 +167,12 @@ namespace Phazeless.Net
                 c.Health.Died += () => Log($"died net={id} kind={kind}");
                 c.Health.Revived += () => Log($"revived net={id} kind={kind}");
                 var arm = c.SwordArm;
+                if (arm != null)
+                {
+                    void Holds() => Log($"holds net={id} kind={kind} mine={(c.IsLocalCharacter ? 1 : 0)} loadout={arm.Loadout.Name()}");
+                    Holds();
+                    arm.Rearmed += Holds;
+                }
                 if (arm != null && session.IsHost)
                 {
                     void Watch() => arm.Sword.Hit += (hit, target, damage) =>
@@ -224,6 +231,14 @@ namespace Phazeless.Net
                 : "";
             Log($"tick t={F(Time.realtimeSinceStartup)} role={_role} state={state} players={players} chars={chars}{dungeon}");
             if (session == null) return;
+            if (run != null && run.Items != null)
+            {
+                var items = _network.Items;
+                Log($"items epoch={_network.Epoch} count={run.Items.Items.Count} lists={items.ListsSent} motions={items.MotionsSent} bytes={items.LastListBytes}" +
+                    $" asked={items.RequestsSent} requests={items.RequestsReceived} refused={items.RequestsRefused} malformed={items.Malformed}");
+                foreach (var item in run.Items.Items)
+                    if (item.AtRest && item.Shown) Log($"lies epoch={_network.Epoch} item={item.Id} kind={item.Kind.Name()} pos={NetSession.Format(item.Center)}");
+            }
             foreach (var c in session.Characters)
             {
                 if (c == null || c.Ragdoll == null) continue;

@@ -29,12 +29,16 @@ namespace Phazeless.Dungeon
     ///   -phazelessAutopilot              the player plays by itself: fights the awake skeletons
     ///                                    it can reach, walks on into the next room once a door
     ///                                    opens, and down the exit (for screenshots and checks)
+    ///   -phazelessAutoTake               with the autopilot: once on every floor it goes and picks
+    ///                                    up a weapon or shield it does not hold
+    ///   -phazelessWeaponKeys             keys 1 to 4 change weapons in the dungeon too (read by
+    ///                                    CombatSettings; the host's counts in co-op)
     ///   -phazelessPlayerHealth N         the player's health (default 100)
     ///   -phazelessCombat free|committed  the combat mode, in either scene (read by CombatSettings);
     ///                                    without it the one in Resources/Combat/CombatSettings
     ///
     ///   -phazelessLoadout sword|sword+shield|mace|mace+shield
-    ///                                    what the player holds, in either scene (Loadouts; keys 1 to 4 change it)
+    ///                                    what the player holds at the start, in either scene (Loadouts)
     ///
     /// And -phazelessDuel left,right with its own options: no dungeon at all but two AI fighters
     /// in an arena (see <see cref="Phazeless.Duel.AiDuelShow"/>).
@@ -51,6 +55,7 @@ namespace Phazeless.Dungeon
         public const string ScreenshotEveryOption = "-phazelessScreenshotEvery";
         public const string QuitOption = "-phazelessQuitAfter";
         public const string AutopilotOption = "-phazelessAutopilot";
+        public const string AutoTakeOption = "-phazelessAutoTake";
         public const string DuelOption = "-phazelessDuel";
         public const string DuelSeedOption = "-phazelessDuelSeed";
         public const string DuelRoundsOption = "-phazelessDuelRounds";
@@ -73,6 +78,7 @@ namespace Phazeless.Dungeon
         public float ScreenshotEvery;
         public float QuitAfter = -1f;
         public bool Autopilot;
+        public bool AutoTake;
         /// <summary>Two AI fighters in an arena instead of any of the game's scenes.</summary>
         public (DuelFighter Left, DuelFighter Right)? Duel;
         public (Loadout Left, Loadout Right) DuelLoadouts;
@@ -172,6 +178,9 @@ namespace Phazeless.Dungeon
                         if (next != null && TryFloat(next, out float limit) && limit > 0f) { o.DuelTimeLimit = limit; i++; }
                         else o.Problems.Add($"{DuelTimeLimitOption} wants seconds");
                         break;
+                    case AutoTakeOption:
+                        o.AutoTake = true;
+                        break;
                     case AutopilotOption:
                         o.Autopilot = true;
                         break;
@@ -230,7 +239,9 @@ namespace Phazeless.Dungeon
             if (!_options.Autopilot || player == null) return;
             var pc = player.GetComponent<PlayerController>();
             if (pc != null) pc.ApplyLocally = false;
-            player.AddComponent<DungeonAutopilot>().Run = _bootstrap.Run;
+            var pilot = player.AddComponent<DungeonAutopilot>();
+            pilot.Run = _bootstrap.Run;
+            pilot.TakesItems = _options.AutoTake;
         }
 
         void Update()

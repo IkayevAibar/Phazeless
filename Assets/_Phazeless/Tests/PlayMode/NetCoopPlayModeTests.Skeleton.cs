@@ -86,14 +86,14 @@ namespace Phazeless.Tests
         }
 
         [Test]
-        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion6()
+        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion7()
         {
             Assert.AreEqual(Faction.Players, NetCharacter.FactionOf(NetCharacterKind.Player));
             Assert.AreEqual(Faction.Neutral, NetCharacter.FactionOf(NetCharacterKind.Dummy));
             Assert.AreEqual(Faction.Undead, NetCharacter.FactionOf(NetCharacterKind.Skeleton));
             Assert.AreEqual(2, (int)NetCharacterKind.Skeleton);
-            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts; 6: the type of a hit.
-            Assert.AreEqual(6, NetProtocol.Version, "a change on the wire needs a new protocol version");
+            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts; 6: the type of a hit; 7: items on the floor.
+            Assert.AreEqual(7, NetProtocol.Version, "a change on the wire needs a new protocol version");
         }
 
         static void AssertShows(NetCharacter character, Loadout loadout, string who)
@@ -909,6 +909,7 @@ namespace Phazeless.Tests
             // the tests on the bare floor are for): this one never attacks, counts a player at
             // its usual distance as on top of it, and every shove of its is the hard one.
             brain.AttackRange = 0f;
+            brain.Tuning.StrikeAt = float.PositiveInfinity; // the same for the Tactical mind, which does not look at AttackRange
             brain.TooClose = 2.5f;
             brain.ShoveRange = 3.5f; // further than TooClose: it gives ground up to that
             brain.CrowdedPatience = 0.2f;

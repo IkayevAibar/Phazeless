@@ -28,6 +28,9 @@ namespace Phazeless.Combat
         /// <summary>Wrist position in LowerArmR's local space (the forearm is 0.30 m long).</summary>
         public static readonly Vector3 GripOnForearm = new Vector3(0f, -0.30f, 0f);
 
+        /// <summary>The wielder's hand round the grip: part of the weapon's object, but not of the weapon.</summary>
+        internal const string HandName = "Hand";
+
         const float GripLength = 0.20f;
         const float GuardZ = 0.105f;
         const float BladeStart = 0.12f;
@@ -42,33 +45,42 @@ namespace Phazeless.Combat
         {
             var go = InHand(wielder, "Sword", rotation);
 
-            var steel = new Color(0.78f, 0.80f, 0.84f);
-            var dark = new Color(0.20f, 0.15f, 0.11f);
-
-            // Visuals. Only the crossguard keeps its primitive collider.
-            Visual(go.transform, "Blade", PrimitiveType.Cube, new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f),
-                new Vector3(BladeVisualThickness, BladeWidth, BladeLength), Quaternion.identity, steel, false);
-            Visual(go.transform, "Grip", PrimitiveType.Capsule, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength * 0.5f),
-                new Vector3(0.032f, GripLength * 0.5f, 0.032f), Quaternion.Euler(90f, 0f, 0f), dark, false);
-            Visual(go.transform, "Pommel", PrimitiveType.Sphere, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength - 0.015f),
-                Vector3.one * 0.05f, Quaternion.identity, steel, false);
+            var guard = Looks(go.transform);
             Hand(go.transform, wielder);
-            var guard = Visual(go.transform, "Guard", PrimitiveType.Cube, new Vector3(0f, 0f, GuardZ),
-                new Vector3(0.03f, 0.20f, 0.03f), Quaternion.identity, dark, true).GetComponent<Collider>();
-
-            var material = Steel();
-
-            // Colliders: the blade (deals damage) and the crossguard (catches things, no damage).
-            var blade = go.AddComponent<BoxCollider>();
-            blade.center = new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f);
-            blade.size = new Vector3(BladeColliderThickness, BladeColliderWidth, BladeLength);
-            blade.sharedMaterial = material;
-            guard.sharedMaterial = material;
+            var blade = BladeCollider(go);
+            guard.sharedMaterial = blade.sharedMaterial;
 
             // Balance point about 10 cm in front of the crossguard. About the centre of mass a real
             // arming sword has roughly 0.09 kg*m^2 across the blade; around the blade's own axis it is
             // almost nothing, which is raised here so the wrist drive stays well conditioned.
             return Hold(go, wielder, blade, BladeStart + BladeLength, Mass, 0.20f, new Vector3(0.09f, 0.09f, 0.02f));
+        }
+
+        /// <summary>What a sword looks like, without a hand. Returns the crossguard's collider, the only one of these.</summary>
+        internal static Collider Looks(Transform sword)
+        {
+            var steel = new Color(0.78f, 0.80f, 0.84f);
+            var dark = new Color(0.20f, 0.15f, 0.11f);
+
+            // Visuals. Only the crossguard keeps its primitive collider.
+            Visual(sword, "Blade", PrimitiveType.Cube, new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f),
+                new Vector3(BladeVisualThickness, BladeWidth, BladeLength), Quaternion.identity, steel, false);
+            Visual(sword, "Grip", PrimitiveType.Capsule, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength * 0.5f),
+                new Vector3(0.032f, GripLength * 0.5f, 0.032f), Quaternion.Euler(90f, 0f, 0f), dark, false);
+            Visual(sword, "Pommel", PrimitiveType.Sphere, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength - 0.015f),
+                Vector3.one * 0.05f, Quaternion.identity, steel, false);
+            return Visual(sword, "Guard", PrimitiveType.Cube, new Vector3(0f, 0f, GuardZ),
+                new Vector3(0.03f, 0.20f, 0.03f), Quaternion.identity, dark, true).GetComponent<Collider>();
+        }
+
+        internal static BoxCollider BladeCollider(GameObject go)
+        {
+            // Colliders: the blade (deals damage) and the crossguard (catches things, no damage).
+            var blade = go.AddComponent<BoxCollider>();
+            blade.center = new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f);
+            blade.size = new Vector3(BladeColliderThickness, BladeColliderWidth, BladeLength);
+            blade.sharedMaterial = Steel();
+            return blade;
         }
 
         /// <summary>An empty object at the end of the right forearm, not yet a body.</summary>
@@ -82,7 +94,7 @@ namespace Phazeless.Combat
         }
 
         internal static void Hand(Transform weapon, ActiveRagdoll wielder) =>
-            Visual(weapon, "Hand", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.095f, Quaternion.identity, wielder.SkinColor, false);
+            Visual(weapon, HandName, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.095f, Quaternion.identity, wielder.SkinColor, false);
 
         internal static PhysicsMaterial Steel() => new PhysicsMaterial("SwordSteel")
         {

@@ -194,6 +194,14 @@ namespace Phazeless.Dungeon
             return found >= 0;
         }
 
+        /// <summary>The middle of the cell <see cref="Snap"/> finds.</summary>
+        public bool TrySnap(Vector2 p, out Vector2 center)
+        {
+            bool found = Snap(p, out int cell);
+            center = found ? CellCenter(cell) : p;
+            return found;
+        }
+
         // ------------------------------------------------------------------ lines and paths
 
         /// <summary>

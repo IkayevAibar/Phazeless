@@ -44,6 +44,14 @@ namespace Phazeless.Net
         /// </summary>
         public float PlayerRespawnDelay;
 
+        /// <summary>
+        /// May players change what they hold with keys 1 to 4? The host's answer counts: without
+        /// it (the dungeon) it only hears from a client's packets what that client starts with.
+        /// </summary>
+        public bool WeaponKeys = true;
+        /// <summary>What the host's own player begins with. Null: Loadouts.Choice.</summary>
+        public System.Func<Phazeless.Combat.Loadout> HostHolds;
+
         /// <summary>Follows the local player's character once it exists. May be null (headless tests).</summary>
         public FollowCamera Camera;
 

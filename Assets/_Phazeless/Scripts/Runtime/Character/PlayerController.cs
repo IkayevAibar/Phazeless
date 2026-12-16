@@ -8,7 +8,7 @@ namespace Phazeless.Character
     /// <summary>
     /// Local player: WASD moves relative to the camera, the body turns to face the mouse
     /// cursor (Exanima-style), Shift runs. 1 to 4 choose what it holds (Loadout; Committed combat
-    /// mode). Debug keys: R = go limp / get up, F = shove self.
+    /// mode; not in the dungeon unless <see cref="WeaponKeys"/>). Debug keys: R = go limp / get up, F = shove self.
     ///
     /// With a SwordArmController on the same object the mouse also works the sword:
     ///  - nothing held: guard; the body faces the cursor.
@@ -38,6 +38,9 @@ namespace Phazeless.Character
         [Tooltip("On: apply the captured intent to this body every frame (offline / host's own player). " +
                  "Off: only capture it; someone else reads Intent / ConsumeIntent.")]
         public bool ApplyLocally = true;
+
+        [Tooltip("Keys 1 to 4 change what it holds. Off in the dungeon (CombatSettings.WeaponKeysInDungeon): there it fights with what it finds.")]
+        public bool WeaponKeys = true;
 
         [Header("Sword")]
         [Tooltip("Aim units per screen height of mouse travel while LMB is held. The aim square is 2 units wide.")]
@@ -114,8 +117,8 @@ namespace Phazeless.Character
         /// </summary>
         public void TakeLoadout(int key)
         {
-            if (key < 1 || key > Loadouts.Count) return;
-            Loadouts.Choice = (Loadout)(key - 1);
+            if (!WeaponKeys || key < 1 || key > Loadouts.Count) return;
+            Loadouts.Choose((Loadout)(key - 1));
             if (ApplyLocally && TryGetComponent<SwordArmController>(out var arm)) arm.Want(Loadouts.Choice);
         }
 

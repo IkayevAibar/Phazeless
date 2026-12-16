@@ -22,18 +22,34 @@ namespace Phazeless.Combat
         public static Sword Build(ActiveRagdoll wielder, Quaternion? rotation = null)
         {
             var go = SwordBuilder.InHand(wielder, "Mace", rotation);
+            Looks(go.transform);
+            SwordBuilder.Hand(go.transform, wielder);
+            var (shaft, head) = Colliders(go);
+
+            var mace = SwordBuilder.Hold(go, wielder, shaft, Length, Mass, 0.48f, new Vector3(0.11f, 0.11f, 0.02f));
+            mace.Head = head;
+            mace.BladeStart = HaftStart;
+            mace.Stats = CombatSettings.Active.Mace.Clone();
+            return mace;
+        }
+
+        /// <summary>What a mace looks like, without a hand.</summary>
+        internal static void Looks(Transform mace)
+        {
             var wood = new Color(0.33f, 0.21f, 0.12f);
             var iron = new Color(0.30f, 0.31f, 0.34f);
 
-            SwordBuilder.Visual(go.transform, "Haft", PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.24f),
+            SwordBuilder.Visual(mace, "Haft", PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.24f),
                 new Vector3(0.034f, 0.36f, 0.034f), Quaternion.Euler(90f, 0f, 0f), wood, false);
-            SwordBuilder.Visual(go.transform, "Core", PrimitiveType.Sphere, new Vector3(0f, 0f, HeadZ),
+            SwordBuilder.Visual(mace, "Core", PrimitiveType.Sphere, new Vector3(0f, 0f, HeadZ),
                 new Vector3(0.09f, 0.09f, 0.12f), Quaternion.identity, iron, false);
             for (int i = 0; i < 4; i++)
-                SwordBuilder.Visual(go.transform, "Flange", PrimitiveType.Cube, new Vector3(0f, 0f, HeadZ),
+                SwordBuilder.Visual(mace, "Flange", PrimitiveType.Cube, new Vector3(0f, 0f, HeadZ),
                     new Vector3(0.014f, 0.135f, 0.11f), Quaternion.Euler(0f, 0f, 45f * i), iron, false);
-            SwordBuilder.Hand(go.transform, wielder);
+        }
 
+        internal static (BoxCollider Shaft, BoxCollider Head) Colliders(GameObject go)
+        {
             var steel = SwordBuilder.Steel();
             float haft = HeadZ - HeadSize * 0.5f - HaftStart;
             var shaft = go.AddComponent<BoxCollider>();
@@ -44,12 +60,7 @@ namespace Phazeless.Combat
             head.center = new Vector3(0f, 0f, HeadZ);
             head.size = Vector3.one * HeadSize;
             head.sharedMaterial = steel;
-
-            var mace = SwordBuilder.Hold(go, wielder, shaft, Length, Mass, 0.48f, new Vector3(0.11f, 0.11f, 0.02f));
-            mace.Head = head;
-            mace.BladeStart = HaftStart;
-            mace.Stats = CombatSettings.Active.Mace.Clone();
-            return mace;
+            return (shaft, head);
         }
     }
 }
