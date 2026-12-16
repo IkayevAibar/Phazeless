@@ -398,32 +398,36 @@ namespace Phazeless.Tests
         public IEnumerator Arms_ASkeletonUsesEachFromItsOwnDistance_AndForWhatItIsGoodAt()
         {
             var kinds = new[] { Loadout.Dagger, Loadout.Axe, Loadout.Sword, Loadout.Greatsword, Loadout.Spear, Loadout.Halberd };
+            const int each = 4; // of every weapon, side by side: one alone swings a dozen times, too few to tell a share by
             var struck = new float[kinds.Length];
             var swings = new Dictionary<SwingKind, int>[kinds.Length];
             var pairs = new List<(Fighter S, Fighter T)>();
-            for (int i = 0; i < kinds.Length; i++)
+            for (int i = 0; i < kinds.Length; i++) swings[i] = new Dictionary<SwingKind, int>();
+            for (int n = 0; n < kinds.Length * each; n++)
             {
-                var at = new Vector3(40f * i, 0f, 0f);
+                var at = new Vector3(40f * (n / each), 0f, 40f * (n % each));
                 MakeBox("Floor of its own", at + new Vector3(0f, -0.25f, 0f), new Vector3(38f, 0.5f, 38f), loose: false);
                 Physics.SyncTransforms();
-                var s = MakeEnemy(EnemyKind.Skeleton, at + new Vector3(0f, 0f, -4f), 0f, 3, kinds[i]);
+                var s = MakeEnemy(EnemyKind.Skeleton, at + new Vector3(0f, 0f, -4f), 0f, 3 + n % each, kinds[n / each]);
                 var t = MakeCharacter("Target", at, 180f, Faction.Players);
                 t.Health.MaxHealth = s.Health.MaxHealth = 100000f;
                 t.Health.PoiseRules.CollapsePoise = 0f;
                 t.Arm.AutoParry = false;
                 t.Feed.Source = _ => new CharacterIntent { HasAim = true, AimPoint = s.Position };
                 pairs.Add((s, t));
-                swings[i] = new Dictionary<SwingKind, int>();
             }
             var count = new int[kinds.Length];
+            var seen = new int[pairs.Count];
             yield return Run(40f, () =>
             {
-                for (int i = 0; i < kinds.Length; i++)
+                for (int n = 0; n < pairs.Count; n++)
                 {
-                    var arm = pairs[i].S.Arm;
-                    if (arm.Swing.Count == count[i] || !arm.IsSwinging) continue;
-                    count[i] = arm.Swing.Count;
-                    struck[i] += Flat(pairs[i].S.Position, pairs[i].T.Position);
+                    var arm = pairs[n].S.Arm;
+                    if (arm.Swing.Count == seen[n] || !arm.IsSwinging) continue;
+                    seen[n] = arm.Swing.Count;
+                    int i = n / each;
+                    count[i]++;
+                    struck[i] += Flat(pairs[n].S.Position, pairs[n].T.Position);
                     swings[i].TryGetValue(arm.Swing.Kind, out int k);
                     swings[i][arm.Swing.Kind] = k + 1;
                 }
@@ -431,7 +435,7 @@ namespace Phazeless.Tests
             string all = "";
             for (int i = 0; i < kinds.Length; i++)
             {
-                Assert.That(count[i], Is.GreaterThan(6), kinds[i].Name() + " hardly strikes");
+                Assert.That(count[i], Is.GreaterThan(6 * each), kinds[i].Name() + " hardly strikes");
                 struck[i] /= count[i];
                 all += $"\n    {kinds[i].Name()}: {count[i]} swings from {N(struck[i])} m on average ({string.Join(", ", swings[i].Select(p => $"{p.Key} {p.Value}"))})";
             }
