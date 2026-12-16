@@ -98,10 +98,10 @@ namespace Phazeless.Combat
             Cut = new DamageSplit(0.95f, 0.05f, 0f),
             Heavy = new DamageSplit(0.95f, 0.05f, 0f),
             Thrust = new DamageSplit(0.95f, 0.05f, 0f),
-            DamageFactor = 1.3f,
-            GuardDamage = 2.2f,
-            GuardShove = 0.12f,
-            GuardShake = 0.02f,
+            DamageFactor = 1.2f,
+            GuardDamage = 3f,
+            GuardShove = 0.26f,
+            GuardShake = 0.035f,
             CanThrust = false,
             HasEdge = false,
             HeadStart = 0.74f,
@@ -171,7 +171,7 @@ namespace Phazeless.Combat
 
         [Header("Poise (0..1)")]
         [Tooltip("Share of the poise that is left which one point of blunt / penetrating damage takes.")]
-        public float LossPerBlunt = 0.03f;
+        public float LossPerBlunt = 0.036f;
         public float LossPerPenetrating = 0.012f;
         [Tooltip("One blow takes at most this share of the poise that is left.")]
         [Range(0f, 1f)] public float MaxLossShare = 0.9f;

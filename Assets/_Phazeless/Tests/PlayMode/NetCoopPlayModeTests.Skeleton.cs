@@ -197,6 +197,38 @@ namespace Phazeless.Tests
             AssertSame(skeleton, "the skeleton, later");
         }
 
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_AHitsType_ReachesTheClientWithItsNumber_AndTheHostAloneResists()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            SetSkeletons(host, 1);
+            var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
+            yield return StartHost(host);
+            yield return Join(host, client);
+            var skeleton = SkeletonOf(host);
+            Assert.AreEqual(CombatSettings.Active.SkeletonTakes.Piercing, skeleton.Health.Takes.Piercing, "a skeleton of the host's has a skeleton's bones");
+            Assert.AreEqual(1f, host.Session.LocalPlayer.Health.Takes.Piercing);
+            skeleton.Health.MaxHealth = 1000f;
+            var seen = new List<(DamageType Type, float Damage)>();
+            On(client, skeleton).Health.Damaged += (hit, damage) => seen.Add((hit.Type, damage));
+            yield return WaitUntil(() => On(client, skeleton).HasPose, 5f, "the client to see the skeleton");
+            foreach (var (hit, type) in new[]
+            {
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Blunt = 8f, Cutting = 2f }, DamageType.Blunt),
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Blunt = 2f, Cutting = 8f }, DamageType.Cutting),
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f, Piercing = 10f }, DamageType.Piercing),
+                (new HitInfo { Part = BodyPartId.Chest, Damage = 10f }, DamageType.None),
+            })
+            {
+                seen.Clear();
+                float final = skeleton.Health.ApplyHit(in hit);
+                yield return WaitUntil(() => seen.Count > 0, 5f, "the client to hear of the hit: " + type);
+                Assert.AreEqual(1, seen.Count);
+                Assert.AreEqual(type, seen[0].Type);
+                Assert.AreEqual(final, seen[0].Damage, 1e-3f);
+            }
+        }
+
         [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_WhatAClientChooses_IsTheSwordAllTheSame_InTheFreeAimMode()
         {
