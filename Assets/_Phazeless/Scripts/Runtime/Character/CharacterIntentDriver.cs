@@ -28,6 +28,7 @@ namespace Phazeless.Character
 
         ActiveRagdoll _ragdoll;
         SwordArmController _swordArm;
+        Armour _armour;
 
         ActiveRagdoll Ragdoll => _ragdoll != null ? _ragdoll : (_ragdoll = GetComponent<ActiveRagdoll>());
 
@@ -54,6 +55,7 @@ namespace Phazeless.Character
 
             var move = new Vector3(intent.Move.x, 0f, intent.Move.y);
             float speed = intent.Run ? RunSpeed : WalkSpeed;
+            if (_armour != null || TryGetComponent(out _armour)) speed *= _armour.Speed; // may be put on later
             ragdoll.DesiredVelocity = move * speed;
 
             if (_swordArm == null) _swordArm = GetComponent<SwordArmController>(); // may be added later

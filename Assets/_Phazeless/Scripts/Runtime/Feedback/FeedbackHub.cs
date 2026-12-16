@@ -92,6 +92,7 @@ namespace Phazeless.Feedback
             public SwordArmController Arm;
             public Sword Sword;
             public Loadout Loadout;
+            public Outfit? Outfit;
             public System.Action<HitInfo, float> OnDamaged;
             public System.Action OnDied;
             public System.Action<ClashInfo> OnClashed;
@@ -239,17 +240,23 @@ namespace Phazeless.Feedback
                 case DamageType.Piercing: sound = bone ? SoundKind.BonePierce : SoundKind.FleshPierce; break;
                 default: sound = bone ? SoundKind.BoneCut : SoundKind.FleshCut; break; // (FreeAim does not say: it is a sword)
             }
+            var armour = w.Health.TryGetComponent<Armour>(out var worn) ? worn.Over(hit.Part) : null;
             var attacker = hit.Attacker != null ? hit.Attacker.GetComponent<Health>() : null;
             var from = attacker != null && attacker.Ragdoll != null ? hit.Point - attacker.Ragdoll.Pelvis.transform.position : Vector3.zero;
             from.y = 0f;
+            // On steel it rings, whatever is under it; a fist does not make it ring.
+            bool rings = armour != null && armour.Metal && !IsBareHanded(attacker);
+            if (rings) sound = SoundKind.BladeOnBlade;
             Tell(w.Health, new Told
             {
                 Sound = sound, Point = hit.Point, Way = from.normalized, Strength = Mathf.Clamp01(final / FullDamage),
-                Particles = bone ? ParticleKind.Chips : ParticleKind.Drops,
+                Particles = rings ? ParticleKind.Sparks : bone ? ParticleKind.Chips : ParticleKind.Drops,
                 KickStrength = final < HardDamage ? 0f : Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(HardDamage, FullDamage, final)),
                 KickIf = w.Health, OrIf = attacker,
             });
         }
+
+        static bool IsBareHanded(Health who) => who != null && who.TryGetComponent<SwordArmController>(out var arm) && Weapons.Of(arm.Loadout.Weapon()).Nothing;
 
         void Died(Watched w)
         {
@@ -305,6 +312,11 @@ namespace Phazeless.Feedback
                 if (TookSomething(w.Loadout, w.Arm.Loadout)) Now(SoundKind.PickUp, sword.transform.position, 0.6f);
                 w.Loadout = w.Arm.Loadout;
             }
+
+            var outfit = Armour.WornBy(w.Health);
+            if (w.Outfit.HasValue && w.Outfit.Value != outfit && ((outfit.Body.HasValue && outfit.Body != w.Outfit.Value.Body) || (outfit.Head.HasValue && outfit.Head != w.Outfit.Value.Head)))
+                Now(SoundKind.PickUp, body.Pelvis.transform.position, 0.6f);
+            w.Outfit = outfit;
 
             var pelvis = body.Pelvis.transform.position;
             var tip = sword != null ? sword.TipPosition : pelvis;
@@ -405,7 +417,9 @@ namespace Phazeless.Feedback
                 f.Fastest = Mathf.Max(f.Fastest, down);
                 if (!item.AtRest && !(f.Fastest > 0.8f && down < 0.4f * f.Fastest)) continue;
                 f.Landed = true;
-                Now(item.Kind == ItemKind.Shield ? SoundKind.OnShield : SoundKind.ItemDrop, item.Center, item.Kind == ItemKind.Shield ? 0.25f : Mathf.InverseLerp(0.5f, 5f, f.Fastest));
+                if (item.Kind == ItemKind.Shield) Now(SoundKind.OnShield, item.Center, 0.25f);
+                else if (Armours.Of(item.Kind) is ArmourSpec soft && !soft.Metal) Now(SoundKind.FleshBlunt, item.Center, 0f); // cloth: a dull thud
+                else Now(SoundKind.ItemDrop, item.Center, Mathf.InverseLerp(0.5f, 5f, f.Fastest));
             }
             _goneItems.Clear();
             foreach (var pair in _items) if (!pair.Value.Seen) _goneItems.Add(pair.Key);

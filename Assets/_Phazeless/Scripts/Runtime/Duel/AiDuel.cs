@@ -105,7 +105,7 @@ namespace Phazeless.Duel
 
         /// <summary>The arena, around this transform's position, and the two fighters in it. The fight begins at once.</summary>
         public static AiDuel Create(Vector3 center, DuelFighter left, DuelFighter right, int seed, float timeLimit = DefaultTimeLimit,
-            Loadout leftLoadout = Loadout.Sword, Loadout rightLoadout = Loadout.Sword)
+            Loadout leftLoadout = Loadout.Sword, Loadout rightLoadout = Loadout.Sword, Outfit leftOutfit = default, Outfit rightOutfit = default)
         {
             var go = new GameObject($"Duel {left} vs {right}, seed {seed}");
             go.transform.position = center;
@@ -123,6 +123,8 @@ namespace Phazeless.Duel
             var rightAt = new Vector3(half, 0f, Next(-0.5f, 0.5f));
             duel.Left = duel.BuildFighter(left, leftLoadout, Faction.Players, leftAt, 90f + Next(-25f, 25f), dice.Next(1, 1 << 20), false);
             duel.Right = duel.BuildFighter(right, rightLoadout, Faction.Undead, rightAt, -90f + Next(-25f, 25f), dice.Next(1, 1 << 20), true);
+            if (!leftOutfit.Nothing) Armour.On(duel.Left.Body).Wear(leftOutfit);
+            if (!rightOutfit.Nothing) Armour.On(duel.Right.Body).Wear(rightOutfit);
             Physics.SyncTransforms();
             return duel;
         }
@@ -256,7 +258,7 @@ namespace Phazeless.Duel
                    $"attacks {s.Attacks}{swings}, hits {s.Hits} for {F(s.Damage, "F0")}, parries {s.Parries}, blocked {s.Blocked}, knocked down {s.Knockdowns}";
         }
 
-        static string Holding(DuelSide s) => s.Loadout == Loadout.Sword ? "" : $" ({s.Loadout.Name()})";
+        static string Holding(DuelSide s) => (s.Loadout == Loadout.Sword ? "" : $" ({s.Loadout.Name()})") + (Armour.WornBy(s.Arm).Nothing ? "" : $" in {Armour.WornBy(s.Arm)}");
 
         public string Summary() =>
             $"{Left.Kind}{Holding(Left)} vs {Right.Kind}{Holding(Right)} seed {Seed}: {Outcome} after {F(Seconds)} s; left {Describe(Left)}; right {Describe(Right)}; longest lull {F(LongestLull)} s";

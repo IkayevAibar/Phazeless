@@ -40,6 +40,10 @@ namespace Phazeless.Dungeon
     ///   -phazelessLoadout sword|sword+shield|mace|mace+shield
     ///                                    what the player holds at the start, in either scene (Loadouts)
     ///
+    ///   -phazelessNoArmour               nobody wears any (ArmourSettings; the host's counts in co-op)
+    ///   -phazelessWear padded-coat|mail|breastplate|helmet, or one with +helmet, and
+    ///   -phazelessSkeletonWears ...      what the player and the skeletons wear in the sandbox
+    ///
     /// And -phazelessDuel left,right with its own options: no dungeon at all but two AI fighters
     /// in an arena (see <see cref="Phazeless.Duel.AiDuelShow"/>).
     ///
@@ -64,14 +68,14 @@ namespace Phazeless.Dungeon
         public const string DuelTimeLimitOption = "-phazelessDuelTimeLimit";
         public const string PlayerHealthOption = "-phazelessPlayerHealth";
         // Options only the sandbox has: they mean the sandbox.
-        static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents" };
+        static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents", ArmourSettings.PlayerOption, ArmourSettings.SkeletonOption };
 
         public bool GoToSandbox;
         public string SandboxReason;
         /// <summary>Why this scene, in words, for the one log line about it.</summary>
         public string SceneReason => GoToSandbox
             ? SandboxReason
-            : "neither -phazelessSandbox nor a sandbox-only option (-phazelessBot, -phazelessSkeletons, -phazelessTestEvents) was given" +
+            : "neither -phazelessSandbox nor a sandbox-only option (-phazelessBot, -phazelessSkeletons, -phazelessTestEvents, -phazelessWear, -phazelessSkeletonWears) was given" +
               " (-phazelessHost, -phazelessJoin, -phazelessTrace, -phazelessQuitAfter and -phazelessScreenshot work in both scenes)";
         public int? Seed, Rooms;
         public float? PlayerHealth;
@@ -86,6 +90,7 @@ namespace Phazeless.Dungeon
         /// <summary>Two AI fighters in an arena instead of any of the game's scenes.</summary>
         public (DuelFighter Left, DuelFighter Right)? Duel;
         public (Loadout Left, Loadout Right) DuelLoadouts;
+        public (Outfit Left, Outfit Right) DuelOutfits;
         public int DuelSeed = 1, DuelRounds;
         public float DuelTimeLimit = AiDuel.DefaultTimeLimit;
         /// <summary>Set by the network side when it takes over -phazelessQuitAfter (it says goodbye to the session first).</summary>
@@ -99,19 +104,25 @@ namespace Phazeless.Dungeon
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
         static bool TryInt(string s, out int v) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out v);
 
-        static bool TryFighters(string s, out (DuelFighter, DuelFighter) pair, out (Loadout, Loadout) loadouts)
+        static bool TryFighters(string s, out (DuelFighter, DuelFighter) pair, out (Loadout, Loadout) loadouts, out (Outfit, Outfit) outfits)
         {
             pair = default;
+            outfits = default;
             loadouts = default;
             var parts = (s ?? "").Split(',');
-            if (parts.Length != 2 || !TryFighter(parts[0], out var left, out var holdsLeft) || !TryFighter(parts[1], out var right, out var holdsRight)) return false;
+            if (parts.Length != 2 || !TryFighter(parts[0], out var left, out var holdsLeft, out var wearsLeft) || !TryFighter(parts[1], out var right, out var holdsRight, out var wearsRight)) return false;
             pair = (left, right);
             loadouts = (holdsLeft, holdsRight);
+            outfits = (wearsLeft, wearsRight);
             return true;
         }
 
-        static bool TryFighter(string s, out DuelFighter fighter, out Loadout loadout)
+        static bool TryFighter(string s, out DuelFighter fighter, out Loadout loadout, out Outfit outfit)
         {
+            outfit = default;
+            int slash = s.IndexOf('/');
+            if (slash >= 0 && !Outfit.TryParse(s.Substring(slash + 1), out outfit)) { fighter = default; loadout = default; return false; }
+            if (slash >= 0) s = s.Substring(0, slash);
             loadout = s == "ghoul" ? Loadout.Dagger : Loadout.Sword;
             int colon = s.IndexOf(':');
             bool known = colon < 0 || Loadouts.TryParse(s.Substring(colon + 1), out loadout);
@@ -167,8 +178,8 @@ namespace Phazeless.Dungeon
                         else o.Problems.Add($"{QuitOption} wants seconds");
                         break;
                     case DuelOption:
-                        if (TryFighters(next, out var pair, out var holds)) { o.Duel = pair; o.DuelLoadouts = holds; i++; }
-                        else o.Problems.Add($"{DuelOption} wants two of skeleton, ghoul, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names})");
+                        if (TryFighters(next, out var pair, out var holds, out var wear)) { o.Duel = pair; o.DuelLoadouts = holds; o.DuelOutfits = wear; i++; }
+                        else o.Problems.Add($"{DuelOption} wants two of skeleton, ghoul, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names}) and /armour ({ArmourSettings.Names})");
                         break;
                     case EnemiesOption:
                         if (next == "mixed" || next == "skeletons" || next == "ghouls")

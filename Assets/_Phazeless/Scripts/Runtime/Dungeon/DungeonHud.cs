@@ -33,7 +33,7 @@ namespace Phazeless.Dungeon
         {
             var arm = Holder?.Invoke();
             if (arm == null) return "";
-            return (CombatSettings.DungeonWeaponKeys ? $"[1-{Loadouts.Keys.Length}] " : "") + arm.Loadout.Name() + (arm.Loadout.HasShield() ? $"   [{ItemHands.PutDownKey}] put the shield down" : "");
+            return (CombatSettings.DungeonWeaponKeys ? $"[1-{Loadouts.Keys.Length}] " : "") + arm.Loadout.Name() + (arm.Loadout.HasShield() ? $"   [{ItemHands.PutDownKey}] put the shield down" : "") + (Armour.WornBy(arm).Nothing ? "" : $"   wearing {Armour.WornBy(arm)}");
         }
 
         void OnGUI()

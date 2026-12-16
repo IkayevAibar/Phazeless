@@ -23,7 +23,7 @@ namespace Phazeless.AI
         /// offline player has, with <see cref="SkeletonBrain"/> in the place of PlayerController.
         /// </summary>
         /// <param name="maxHealth">Null: what its kind has.</param>
-        public static SkeletonBrain Build(GameObject go, int seed = 1, float? maxHealth = null, Color? look = null, Loadout loadout = Loadout.Sword, EnemyKind kind = EnemyKind.Skeleton)
+        public static SkeletonBrain Build(GameObject go, int seed = 1, float? maxHealth = null, Color? look = null, Loadout loadout = Loadout.Sword, EnemyKind kind = EnemyKind.Skeleton, Outfit wears = default)
         {
             // Inactive while the ragdoll is added, so that its colours are there before its Awake.
             bool wasActive = go.activeSelf;
@@ -41,6 +41,7 @@ namespace Phazeless.AI
             var brain = Enemies.Animate(go, kind);
             if (maxHealth.HasValue) health.MaxHealth = maxHealth.Value;
             brain.Seed = seed;
+            if (!wears.Nothing) Armour.On(go).Wear(wears);
             return brain;
         }
     }

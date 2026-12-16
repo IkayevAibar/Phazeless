@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b7263517291345bfac65e5855e445493, type: 3}
+  m_Name: ArmourSettings
+  m_EditorClassIdentifier:
+  On: 1
+  PaddedCoat:
+    Cutting: 0.8
+    Piercing: 0.9
+    Blunt: 0.7
+    Speed: 0.98
+    Recovery: 1
+  Mail:
+    Cutting: 0.35
+    Piercing: 0.65
+    Blunt: 0.9
+    Speed: 0.93
+    Recovery: 0.88
+  Breastplate:
+    Cutting: 0.25
+    Piercing: 0.35
+    Blunt: 0.8
+    Speed: 0.9
+    Recovery: 0.8
+  Helmet:
+    Cutting: 0.35
+    Piercing: 0.45
+    Blunt: 0.75
+    Speed: 0.99
+    Recovery: 0.95
+  StoppedIsFelt: 0.3
+  LeastThrough: 0.1
+  FirstFloorPercent: 12
+  MorePerFloor: 10
+  MostPercent: 45

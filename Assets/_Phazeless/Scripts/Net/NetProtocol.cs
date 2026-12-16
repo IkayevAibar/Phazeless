@@ -95,12 +95,13 @@ namespace Phazeless.Net
     /// (NetCharacterInfo.Enemy), and other numbers for an item's kind and the press bit.
     /// 9 - the spear, the greatsword, the halberd, the axe, and bare hands. 10 - for what is heard
     /// and seen only: an unreliable RPC when a weapon is stopped by a weapon or a shield (14 bytes of
-    /// its own), and which player struck a blow, in the hit's RPC.
+    /// its own), and which player struck a blow, in the hit's RPC. 11 - armour: what a character
+    /// wears (NetCharacterInfo.Worn, a byte the host alone writes), and its kinds among the items.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 10;
+        public const ushort Version = 11;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;

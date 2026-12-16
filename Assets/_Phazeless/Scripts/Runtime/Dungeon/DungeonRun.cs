@@ -98,6 +98,10 @@ namespace Phazeless.Dungeon
         /// <summary>What the enemy of this kind with this brain seed holds; tests may pin it. Null: <see cref="EnemyMix.HoldsAt"/>.</summary>
         public System.Func<EnemyKind, int, Loadout> EnemyLoadout;
         /// <summary>The same for an enemy of this room.</summary>
+        /// <summary>What the enemies wear. Null: <see cref="EnemyMix.WearsAt"/>.</summary>
+        public System.Func<EnemyKind, int, Outfit> EnemyWears;
+        /// <summary>What the enemy with this seed in this room wears, on the floor being built.</summary>
+        public Outfit OutfitFor(int room, EnemyKind kind, int seed) => EnemyWears != null ? EnemyWears(kind, seed) : EnemyMix.WearsAt(Layout, room, kind, seed);
         public Loadout LoadoutFor(int room, EnemyKind kind, int seed) => EnemyLoadout != null ? EnemyLoadout(kind, seed) : EnemyMix.HoldsAt(Layout, room, kind, seed);
         /// <summary>Who stands on an enemy spawn point (layout, room, index in the room). By default <see cref="EnemyMix"/>; tests and the command line may pin it.</summary>
         public System.Func<DungeonLayout, int, int, EnemyKind> EnemyAt = EnemyMix.At;
@@ -262,8 +266,8 @@ namespace Phazeless.Dungeon
             Items.Follows = FollowsHost;
             Items.MayLie = p => p.y < 1f && AreaAt(p) >= 0 && !InASolid(p);
             Items.NearestFloor = NearestFloor;
-            Items.Dropped += item => Log($"item id={item.Id} kind={item.Kind.Name()} dropped at={FormatPos(item.Center)}");
-            Items.Taken += (arm, kind, id) => Log($"item id={id} kind={kind.Name()} taken by={NameOf(arm)} holds={arm.Loadout.Name()}");
+            Items.Dropped += item => Log($"item id={item.Id} kind={item.Kind.LogName()} dropped at={FormatPos(item.Center)}");
+            Items.Taken += (arm, kind, id) => Log($"item id={id} kind={kind.LogName()} " + (Armours.IsArmour(kind) ? $"put on by={NameOf(arm)} wears={Armour.WornBy(arm).Name.Replace(' ', '-')}" : $"taken by={NameOf(arm)} holds={arm.Loadout.Name()}"));
             ItemsMade?.Invoke(Items);
         }
 
@@ -306,7 +310,7 @@ namespace Phazeless.Dungeon
                 var go = new GameObject($"{(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}");
                 go.transform.SetParent(World.transform, false);
                 go.transform.SetPositionAndRotation(feet, rotation);
-                brain = SkeletonBuilder.Build(go, seed, loadout: LoadoutFor(room.Index, kind, seed), kind: kind);
+                brain = SkeletonBuilder.Build(go, seed, loadout: LoadoutFor(room.Index, kind, seed), kind: kind, wears: OutfitFor(room.Index, kind, seed));
             }
             brain.AggroRange = SkeletonRange;
             brain.LeashRange = SkeletonRange;

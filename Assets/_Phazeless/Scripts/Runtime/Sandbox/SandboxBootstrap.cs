@@ -178,6 +178,7 @@ namespace Phazeless.Sandbox
             health.RespawnDelay = PlayerRespawnDelay; // or the first skeleton to win ends the game
             player.AddComponent<SwordArmController>().Equip(Loadouts.Choice); // it builds that when it starts
             player.AddComponent<PlayerController>();
+            if (!ArmourSettings.SandboxPlayer.Nothing) Armour.On(player).Wear(ArmourSettings.SandboxPlayer);
             Player = player;
             return player;
         }
@@ -242,7 +243,7 @@ namespace Phazeless.Sandbox
             var skeleton = new GameObject(index == 0 ? "Skeleton" : "Skeleton " + (index + 1));
             MoveToOwnScene(skeleton);
             skeleton.transform.SetPositionAndRotation(feet, rotation);
-            SkeletonBuilder.Build(skeleton, SkeletonSeed(index), SkeletonHealth);
+            SkeletonBuilder.Build(skeleton, SkeletonSeed(index), SkeletonHealth, wears: ArmourSettings.SandboxSkeleton);
             skeleton.GetComponent<Health>().RespawnDelay = Mathf.Max(0f, SkeletonRespawnDelay);
             _skeletons.Add(skeleton);
             return skeleton;

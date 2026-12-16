@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Phazeless.Combat
 {
-    /// <summary>What can lie on the floor and be picked up: the weapons, and the shield. The numbers go over the wire.</summary>
+    /// <summary>What can lie on the floor and be picked up: the weapons, the armour (<see cref="Armours"/>), and the shield. The numbers go over the wire.</summary>
     public enum ItemKind : byte
     {
         Sword = 0,
@@ -16,6 +16,11 @@ namespace Phazeless.Combat
         Axe = 6,
         /// <summary>Nothing in the right hand: who takes up a shield with a two-handed weapon in hand is left with these. Never lies on a floor.</summary>
         Fists = 7,
+        // Armour: 51 to 65 for the body, 66 to 80 for the head (see Outfit).
+        PaddedCoat = 51,
+        Mail = 52,
+        Breastplate = 53,
+        Helmet = 66,
         Shield = 100,
     }
 

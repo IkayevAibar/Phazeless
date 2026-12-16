@@ -33,6 +33,8 @@ namespace Phazeless.Net
         public EnemyKind Enemy;
         /// <summary>It has let go of that (a dead skeleton in the dungeon): nothing is seen in its hands.</summary>
         public bool EmptyHanded;
+        /// <summary>What it wears. Like the rest the host's word: there is nothing a client could send to change it.</summary>
+        public Outfit Worn;
         /// <summary>
         /// The dungeon: which floor (the session's count of floors built) this character belongs
         /// to, set by the host when it spawns it. A client does not show a character of a floor
@@ -48,10 +50,11 @@ namespace Phazeless.Net
             serializer.SerializeValue(ref Loadout);
             serializer.SerializeValue(ref Enemy);
             serializer.SerializeValue(ref EmptyHanded);
+            serializer.SerializeValue(ref Worn.Code);
             serializer.SerializeValue(ref Epoch);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Enemy == other.Enemy && EmptyHanded == other.EmptyHanded && Epoch == other.Epoch;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Enemy == other.Enemy && EmptyHanded == other.EmptyHanded && Worn == other.Worn && Epoch == other.Epoch;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
         public override int GetHashCode() => ((int)Kind << 16) ^ ((int)Loadout << 12) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
@@ -305,6 +308,7 @@ namespace Phazeless.Net
                 SwordArm.HandsEmptied -= OnHostRearmed;
             }
             if (Health != null) Health.Damaged -= OnHostDamaged;
+            if (Armour != null) Armour.Changed -= OnHostDressed;
             HearClashesOf(null);
             if (Session != null) Session.OnCharacterDespawned(this);
             // Netcode destroys the object next, but Destroy only acts at the end of the frame, and
@@ -357,6 +361,10 @@ namespace Phazeless.Net
                     Driver = Body.GetComponent<CharacterIntentDriver>();
                     Brain.Seed = info.Slot + 1;
                 }
+                Armour = Combat.Armour.On(Body);
+                Armour.Wear(info.Worn);
+                Armour.Changed += OnHostDressed;
+                if (Armour.Worn != info.Worn) OnHostDressed(); // (no armour in this game)
                 Health.Damaged += OnHostDamaged;
                 PushHealth();
             }
@@ -374,6 +382,8 @@ namespace Phazeless.Net
                     if (SwordArm.Sword != null) SwordArm.Sword.AppliesDamage = false;
                     if (info.EmptyHanded) SwordArm.LetGo();
                 }
+                Armour = Combat.Armour.On(Body);
+                Armour.Wear(info.Worn, asTold: true);
                 Ragdoll.SetPuppet(true);
                 OnHealthChanged(default, _health.Value);
                 _health.OnValueChanged += OnHealthChanged;
@@ -425,6 +435,8 @@ namespace Phazeless.Net
         /// <summary>Client: what the host's character holds has changed. (As many bodies as before: the snapshots go on.)</summary>
         void OnInfoChanged(NetCharacterInfo previous, NetCharacterInfo current)
         {
+            // The body is shown a little in the past: what it wears changes when that moment is on the screen.
+            if (previous.Worn != current.Worn) _dressAt = Time.timeAsDouble + NetProtocol.InterpolationDelay;
             if (SwordArm == null || Body == null) return;
             // The body is shown a little in the past: its hands open when that moment is on the screen.
             _handsOpenAt = current.EmptyHanded && !SwordArm.EmptyHanded ? Time.timeAsDouble + NetProtocol.InterpolationDelay : double.PositiveInfinity;
@@ -438,7 +450,28 @@ namespace Phazeless.Net
             if (!HasPose) SetVisible(false);
         }
 
-        double _handsOpenAt = double.PositiveInfinity;
+        double _handsOpenAt = double.PositiveInfinity, _dressAt = double.PositiveInfinity;
+
+        /// <summary>What this character wears, on every peer.</summary>
+        public Armour Armour { get; private set; }
+
+        /// <summary>Host: it has put something on or lost it; every peer is told.</summary>
+        void OnHostDressed()
+        {
+            if (!IsSpawned) return;
+            var info = _info.Value;
+            info.Worn = Armour.Worn;
+            _info.Value = info;
+        }
+
+        void ShowWorn()
+        {
+            if (Time.timeAsDouble < _dressAt) return;
+            _dressAt = double.PositiveInfinity;
+            Armour.Wear(Info.Worn, asTold: true);
+            _renderers = Body.GetComponentsInChildren<Renderer>();
+            SetVisible(HasPose);
+        }
 
         /// <summary>Input for the character this peer owns: the devices, or the session's bot script.</summary>
         void AttachLocalControl()
@@ -483,6 +516,7 @@ namespace Phazeless.Net
                 _handsOpenAt = double.PositiveInfinity;
                 if (SwordArm != null) SwordArm.LetGo();
             }
+            if (!IsServer) ShowWorn();
             if (IsServer)
             {
                 PushHealth();

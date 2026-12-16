@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Phazeless.CameraRig;
+using Phazeless.Combat;
 using Phazeless.Character;
 using Phazeless.Core;
 using Phazeless.Sandbox;
@@ -107,6 +108,7 @@ namespace Phazeless.Net
                 Signature = NetWorld.ComputeSignature(b.RandomSeed, b.Crates.Count, b.ArenaSize),
                 Description = $"seed {b.RandomSeed}, {b.Crates.Count} crates, arena {b.ArenaSize.ToString("0.##", culture)} m",
                 Camera = FollowCamera,
+                PlayersWear = _ => ArmourSettings.SandboxPlayer,
                 PlayerRespawnDelay = PlayerRespawnDelay,
             };
         }
@@ -173,7 +175,7 @@ namespace Phazeless.Net
                     Debug.Log(b.SkeletonLeftOutMessage(i));
                     continue;
                 }
-                var skeleton = session.SpawnCharacter(new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)i, Armed = true },
+                var skeleton = session.SpawnCharacter(new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)i, Armed = true, Worn = ArmourSettings.SandboxSkeleton },
                     feet, SandboxBootstrap.FacingOrigin(feet));
                 if (skeleton == null) continue;
                 if (skeleton.Health != null)

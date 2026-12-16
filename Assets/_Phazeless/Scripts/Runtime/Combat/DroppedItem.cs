@@ -39,6 +39,7 @@ namespace Phazeless.Combat
         const float QuietSpeed = 0.08f, QuietSpin = 0.4f, QuietSeconds = 0.3f, LongestFall = 6f;
 
         Vector3 _center;
+        float _half = 0.04f; // how high its middle is when it lies flat
         Collider[] _colliders;
         Renderer[] _renderers;
         Color[] _colors;
@@ -64,6 +65,12 @@ namespace Phazeless.Combat
                 var tuning = CombatSettings.Active.Shield;
                 Shield.Looks(go.transform, tuning);
                 mass = tuning.Mass;
+            }
+            else if (Armours.Of(kind) is ArmourSpec armour)
+            {
+                Armours.Lay(go, armour);
+                mass = armour.Mass;
+                item._half = 0.5f * armour.Lies.size.z;
             }
             else
             {
@@ -166,12 +173,13 @@ namespace Phazeless.Combat
         internal ItemPose FlatAt(Vector3 floor)
         {
             var along = transform.forward;
-            if (Kind == ItemKind.Shield) along = transform.right;
+            bool onItsBack = Kind == ItemKind.Shield || Armours.IsArmour(Kind);
+            if (onItsBack) along = transform.right;
             along.y = 0f;
             along = along.sqrMagnitude > 1e-3f ? along.normalized : Vector3.forward;
             // A blade's flats look along its X, a shield's face along its Z.
-            var rotation = Kind == ItemKind.Shield ? Quaternion.LookRotation(Vector3.up, along) : Quaternion.LookRotation(along, Vector3.Cross(Vector3.up, along));
-            return new ItemPose { Position = floor + Vector3.up * 0.04f - rotation * _center, Rotation = rotation };
+            var rotation = onItsBack ? Quaternion.LookRotation(Vector3.up, along) : Quaternion.LookRotation(along, Vector3.Cross(Vector3.up, along));
+            return new ItemPose { Position = floor + Vector3.up * _half - rotation * _center, Rotation = rotation };
         }
 
         // ------------------------------------------------------------------ a co-op client's copy

@@ -72,6 +72,8 @@ namespace Phazeless.Dungeon
             set => _held = value;
         }
         Loadout? _held;
+        /// <summary>The same for what it wears; nothing at the start of the game.</summary>
+        public Outfit Worn { get; set; }
 
         public DungeonRun Run { get; private set; }
         /// <summary>The offline player; a new one is made at the start of every floor.</summary>
@@ -90,6 +92,7 @@ namespace Phazeless.Dungeon
                 var show = Phazeless.Duel.AiDuelShow.OpenInstead(gameObject);
                 (show.LeftFighter, show.RightFighter) = CommandLine.Duel.Value;
                 (show.LeftLoadout, show.RightLoadout) = CommandLine.DuelLoadouts;
+                (show.LeftOutfit, show.RightOutfit) = CommandLine.DuelOutfits;
                 show.Seed = CommandLine.DuelSeed;
                 show.Rounds = CommandLine.DuelRounds;
                 show.TimeLimit = CommandLine.DuelTimeLimit;
@@ -205,6 +208,7 @@ namespace Phazeless.Dungeon
         {
             if (Player == null) return;
             if (Player.TryGetComponent<SwordArmController>(out var arm) && arm.Sword != null) Held = arm.Wanted;
+            if (Player.TryGetComponent<Armour>(out var armour)) Worn = armour.Worn;
             // Out of the physics world at once (Destroy only acts at the end of the frame).
             Player.SetActive(false);
             Destroy(Player);
@@ -225,6 +229,7 @@ namespace Phazeless.Dungeon
             health.RespawnDelay = PlayerRespawnDelay;
             player.AddComponent<SwordArmController>().Equip(Held); // it builds that when it starts
             player.AddComponent<PlayerController>().WeaponKeys = CombatSettings.DungeonWeaponKeys;
+            if (!Worn.Nothing) Armour.On(player).Wear(Worn);
             player.AddComponent<ItemHands>().Field = () => Run.Items;
             Player = player;
             if (FollowCamera != null)

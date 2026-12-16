@@ -128,12 +128,13 @@ namespace Phazeless.Dungeon
             if (field == null || arm == null || _hands == null || _searched > 30f) return false;
             // (On a client the weapon it begins with comes from the host a moment after the body: no find of its own.)
             if (!_began.HasValue || !_asked) _began = arm.Loadout;
-            if (arm.Loadout != _began.Value) return false; // it has had its one
+            bool armed = arm.Loadout != _began.Value; // it has had its one for the hands
+            if (armed && !Armour.WornBy(this).Nothing) return false; // and one to wear
             DroppedItem nearest = null;
             float best = float.MaxValue;
             foreach (var item in field.Items)
             {
-                if (item == null || !item.Shown || !item.AtRest || !ItemField.IsUseful(arm.Loadout, item.Kind) || !Run.SamePart(self, item.Center)) continue;
+                if (item == null || !item.Shown || !item.AtRest || !ItemField.IsUseful(this, arm.Loadout, item.Kind) || (armed && !Armours.IsArmour(item.Kind)) || !Run.SamePart(self, item.Center)) continue;
                 float d = (item.Center - self).sqrMagnitude;
                 if (d < best) { best = d; nearest = item; }
             }

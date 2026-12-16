@@ -31,6 +31,11 @@ namespace Phazeless.Combat
                 if (Focus == null) return "";
                 string prompt = $"[{TakeKey}] {Focus.Kind.Name()}";
                 if (_arm == null) return prompt;
+                if (Armours.Of(Focus.Kind) is ArmourSpec armour)
+                {
+                    var worn = Armour.WornBy(this).In(armour.Slot);
+                    return prompt + (worn.HasValue ? $", instead of the {worn.Value.Name()}" : ", put it on");
+                }
                 // What else it costs, where that is not what one expects: with both hands full one thing is for the other.
                 Loadouts.LeftOver(_arm.Loadout, _arm.Loadout.With(Focus.Kind), out bool weapon, out bool shield);
                 if (Focus.Kind == ItemKind.Shield && weapon) return prompt + $", and drop the {_arm.Loadout.Weapon().Name()}";

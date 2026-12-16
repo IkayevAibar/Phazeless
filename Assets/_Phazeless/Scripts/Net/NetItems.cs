@@ -32,7 +32,8 @@ namespace Phazeless.Net
         struct Held
         {
             public Loadout Loadout;
-            public ItemPose Weapon, Shield;
+            public ItemPose Weapon, Shield, Body, Head;
+            public Outfit Worn;
         }
 
         sealed class Shown
@@ -172,7 +173,10 @@ namespace Phazeless.Net
         {
             var arm = character.SwordArm;
             if (arm == null || arm.Sword == null || arm.Sword.Body == null) return;
-            _held[character.OwnerClientId] = new Held { Loadout = arm.Loadout, Weapon = arm.WeaponPose, Shield = arm.ShieldPose };
+            var held = new Held { Loadout = arm.Loadout, Weapon = arm.WeaponPose, Shield = arm.ShieldPose, Worn = Armour.WornBy(arm) };
+            if (held.Worn.Body is ItemKind body) held.Body = character.Armour.PoseOf(body);
+            if (held.Worn.Head is ItemKind head) held.Head = character.Armour.PoseOf(head);
+            _held[character.OwnerClientId] = held;
         }
 
         /// <summary>The player has left: what it held stays here, on the floor where it stood.</summary>
@@ -183,6 +187,8 @@ namespace Phazeless.Net
             if (!Hosting || _field == null || CombatSettings.CurrentMode != CombatMode.Committed) return;
             if (!Weapons.Of(held.Loadout.Weapon()).Nothing) _field.Drop(held.Loadout.Weapon(), held.Weapon);
             if (held.Loadout.HasShield()) _field.Drop(ItemKind.Shield, held.Shield);
+            if (held.Worn.Body is ItemKind body) _field.Drop(body, held.Body);
+            if (held.Worn.Head is ItemKind head) _field.Drop(head, held.Head);
         }
 
         // ------------------------------------------------------------------ client

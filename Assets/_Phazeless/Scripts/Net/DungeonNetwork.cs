@@ -186,6 +186,7 @@ namespace Phazeless.Net
             };
             world.WeaponKeys = CombatSettings.DungeonWeaponKeys;
             world.HostHolds = () => Bootstrap.Held;
+            world.PlayersWear = hosts => hosts ? Bootstrap.Worn : default;
             world.MayStand = feet => Run != null && Run.Nav != null && Run.Nav.IsWalkableAt(new Vector2(feet.x, feet.z));
             SetSpawns(world);
             return world;
@@ -362,15 +363,15 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ host
 
-        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, EnemyKind kind, Loadout loadout)
+        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, EnemyKind kind, Loadout loadout, Outfit wears)
         {
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout, Enemy = kind };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout, Enemy = kind, Worn = wears };
             return Session != null ? Session.SpawnCharacter(info, feet, rotation) : null;
         }
 
         SkeletonBrain SpawnSkeleton(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed, EnemyKind kind)
         {
-            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed));
+            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed), Run.OutfitFor(room.Index, kind, seed));
             if (character == null || character.Brain == null) return null;
             character.name = $"Net {(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}";
             _skeletons.Add(character);
@@ -430,7 +431,11 @@ namespace Phazeless.Net
             if (character.Info.Kind != NetCharacterKind.Player || character.SwordArm == null || !character.IsServer) return;
             // The host goes on with what it holds, on the next floor and offline again. (A client
             // goes back to what it had before it joined: what it held here stays here.)
-            if (character.IsOwner) Bootstrap.Held = character.SwordArm.Wanted;
+            if (character.IsOwner)
+            {
+                Bootstrap.Held = character.SwordArm.Wanted;
+                Bootstrap.Worn = character.Info.Worn;
+            }
             else Items.Remember(character);
         }
 
