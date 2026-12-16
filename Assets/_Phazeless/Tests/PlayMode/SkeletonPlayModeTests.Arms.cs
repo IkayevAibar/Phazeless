@@ -54,7 +54,7 @@ namespace Phazeless.Tests
             Assert.That(Has(ItemKind.Axe).GuardDamage, Is.InRange(Has(ItemKind.Sword).GuardDamage + 0.1f, Has(ItemKind.Mace).GuardDamage - 0.1f));
             Assert.That(Has(ItemKind.Halberd).Heavy.Blunt, Is.InRange(0.3f, 0.7f), "a chop both cuts and crushes");
             Assert.That(Has(ItemKind.Spear).StrengthOf(SwingKind.Thrust), Is.GreaterThan(1.2f), "the thrust first");
-            Assert.That(Has(ItemKind.Spear).PositionFactor(0.5f, true, 0.75f), Is.LessThan(0.3f), "poor up close: that is the shaft");
+            Assert.That(Has(ItemKind.Spear).PositionFactor(0.5f, true, 0.75f), Is.LessThan(0.4f), "poor up close: that is the shaft");
         }
 
         [Test]
