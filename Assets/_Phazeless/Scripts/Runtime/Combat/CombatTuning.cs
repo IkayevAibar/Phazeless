@@ -40,7 +40,7 @@ namespace Phazeless.Combat
         public float Blunt = 1f, Cutting = 1f, Piercing = 1f;
 
         /// <summary>Bare bones: a point goes between them, an edge finds little to cut, a hammer breaks them.</summary>
-        public static DamageResistance NewBones() => new DamageResistance { Blunt = 1.25f, Cutting = 0.8f, Piercing = 0.4f };
+        public static DamageResistance NewBones() => new DamageResistance { Blunt = 1.25f, Cutting = 0.9f, Piercing = 0.4f };
         public DamageResistance Clone() => (DamageResistance)MemberwiseClone();
     }
 
@@ -71,7 +71,7 @@ namespace Phazeless.Combat
         public DamageSplit Thrust = new DamageSplit(0.05f, 0f, 0.95f);
 
         [Tooltip("All its damage, times this.")]
-        public float DamageFactor = 1f;
+        public float DamageFactor = 0.88f;
         [Tooltip("Times what a blow of it on a weapon or a shield takes from the guard.")]
         public float GuardDamage = 1f;
         [Tooltip("m/s the whole body behind a weapon or a shield is shoved back, per m/s of impact.")]
