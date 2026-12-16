@@ -54,7 +54,7 @@ namespace Phazeless.AI
         public float Crowding = 1f;
         public float Threat = 2.2f;
         public float InTheirReach = 0.5f;
-        public float InFrontOfThem = 0.22f;
+        public float InFrontOfThem = 0.45f;
         public float Wall = 1.2f;
         [Tooltip("Of turning to another direction, right after the last turn; it falls to a quarter in about half a second.")]
         public float ChangeOfMind = 0.5f;
@@ -62,15 +62,17 @@ namespace Phazeless.AI
         public float Effort = 0.06f;
         [Tooltip("Of being at the distance it strikes from, pressing and waiting.")]
         public float ApproachPressing = 1.5f, ApproachWaiting = 0.45f;
+        [Tooltip("Of standing still while it waits: grows by so much a second, up to so much, and goes away again as it walks.")]
+        public float RestlessPerSecond = 0.5f, MostRestless = 0.6f;
         [Tooltip("A step has to be this much better than standing still.")]
         public float WorthMoving = 0.08f;
 
         [Header("Press and wait")]
         [Tooltip("How fast the drive to attack comes back, per second, and what one swing takes of it (0..1 in all).")]
-        public float DrivePerSecond = 0.3f;
+        public float DrivePerSecond = 0.42f;
         public float DrivePerSwing = 0.5f;
         [Tooltip("It waits at most this long between two spells of pressing.")]
-        public float LongestWait = 2.6f;
+        public float LongestWait = 2f;
         [Tooltip("It stops pressing when its drive falls below this.")]
         public float TiredAt = 0.2f;
 

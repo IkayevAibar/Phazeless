@@ -39,6 +39,7 @@ namespace Phazeless.AI
         public float Drive { get; private set; } = 0.6f;
         /// <summary>Swings it called off because the target had got out of reach.</summary>
         public int CalledOff { get; private set; }
+        public string Why = ""; // DEBUG
         /// <summary>Times it would have struck but for a friend in the way.</summary>
         public int HeldForAFriend { get; private set; }
 
@@ -67,6 +68,8 @@ namespace Phazeless.AI
         int _step;                  // what it is doing: 0 stands, 1..8 walks (45 degrees apart, 1 is towards the target)
         Vector3 _stepDir;
         bool _stepFast;
+        float _restless;            // what standing still costs it just now
+        int _side;                  // -1 or 1: the way round it likes a little better
         float _sinceTurn;           // seconds since it last changed direction
         float _waited;              // seconds it has waited
         float _waitFor;
@@ -283,16 +286,20 @@ namespace Phazeless.AI
             int round = _circleTime < CirclePatience ? RoomForTheCut(dir, to.magnitude) : 0;
             _circleTime = round != 0 ? _circleTime + Tuning.ThinkEvery : 0f;
 
-            float standing = Cost(self, best, approach, caution) + (round != 0 ? 0.6f : 0f);
+            if (_side == 0) _side = Random01() < 0.5f ? -1 : 1;
+            if (Pressing) _restless = 0f;
+            else _restless = Mathf.Clamp(_restless + (_step == 0 ? Tuning.RestlessPerSecond : -0.6f * Tuning.RestlessPerSecond) * Tuning.ThinkEvery, 0f, Tuning.MostRestless);
+            float standing = Cost(self, best, approach, caution) + _restless + (round != 0 ? 0.6f : 0f);
             float cheapest = float.PositiveInfinity;
             int choice = 0;
             var choiceDir = Vector3.zero;
-            float fresh = Tuning.ChangeOfMind * Mathf.Lerp(1f, 0.25f, _sinceTurn / 0.5f);
+            float fresh = _step == 0 ? 0f : Tuning.ChangeOfMind * Mathf.Lerp(1f, 0.25f, _sinceTurn / 0.5f);
             for (int k = 1; k <= 8; k++)
             {
                 var way = Quaternion.Euler(0f, 45f * (k - 1), 0f) * dir;
                 float cost = Cost(self + way * Tuning.StepLength, best, approach, caution) + Tuning.Effort;
                 if (k != _step) cost += fresh;
+                if (k > 5 == _side > 0) cost += 0.02f;
                 if (round != 0 && (round > 0 ? k == 2 || k == 3 : k == 7 || k == 8)) cost -= 0.5f;
                 if (cost >= cheapest) continue;
                 // The dear part last, and only for what might win: is there room, and ground?
@@ -333,7 +340,7 @@ namespace Phazeless.AI
                 float calm = Pressing && s.Who == Target ? 0.25f : 1f;
                 cost += Tuning.InTheirReach * caution * within * calm;
                 float front = d > 0.05f ? Vector3.Dot(s.Facing, to / d) : 1f;
-                if (front > 0f) cost += Tuning.InFrontOfThem * caution * within * front * front;
+                if (front > 0f) cost += Tuning.InFrontOfThem * caution * within * front * front * calm;
             }
             cost += Tuning.Threat * caution * DangerAt(place);
 
@@ -348,6 +355,7 @@ namespace Phazeless.AI
 
         bool WantsToStrike(Vector3 self, float best, float furthest, float wish, float caution, bool open, bool down, float danger)
         {
+            Why = $"arm {(ArmReady() ? 1 : 0)} lock {_arm.Swing.LockLeft:F1} poise {(_health.PoiseAllowsAttack ? 1 : 0)} up {OnItsFeetFor(Target):F1} circ {_circleTime:F1} danger {danger:F1} seen {(_targetSeenAt - self).magnitude:F2}";
             if (!ArmReady() || _arm.Swing.LockLeft > 0f || (_health != null && !_health.PoiseAllowsAttack)) return false;
             var to = _targetSeenAt - self;
             to.y = 0f;
