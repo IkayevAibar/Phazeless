@@ -101,9 +101,9 @@ namespace Phazeless.AI
                     new BodyOrnament(BodyPartId.LowerArmL, PrimitiveType.Cube, new Vector3(-0.025f, -0.36f, 0.02f), new Vector3(0.015f, 0.13f, 0.02f), Eyes * 0.6f),
                     new BodyOrnament(BodyPartId.LowerArmL, PrimitiveType.Cube, new Vector3(0.025f, -0.36f, 0.02f), new Vector3(0.015f, 0.13f, 0.02f), Eyes * 0.6f),
                 },
-                MaxHealth = 45f, Takes = s => s.GhoulTakes, PoiseLoss = 1.6f, Tuning = s => s.Ghouls,
+                MaxHealth = 28f, Takes = s => s.GhoulTakes, PoiseLoss = 2.2f, Tuning = s => s.Ghouls,
                 Holds = new[] { Loadout.Dagger },
-                WalkSpeed = 2.6f, RunSpeed = 5.2f, RunBeyond = 3f, SwingSpeed = 0.85f,
+                WalkSpeed = 2.6f, RunSpeed = 5.2f, RunBeyond = 3f, SwingSpeed = 0.65f,
             },
         };
 

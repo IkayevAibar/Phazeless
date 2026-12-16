@@ -125,10 +125,10 @@ namespace Phazeless.AI
             Threat = 0.15f, InTheirReach = 0f, InFrontOfThem = 0f,
             RestlessPerSecond = 1.2f,
             ApproachPressing = 2.2f, ApproachWaiting = 1.4f,
-            DrivePerSecond = 0.34f, DrivePerSwing = 0.28f, TiredAt = 0.15f, LongestWait = 1.6f,
+            DrivePerSecond = 0.3f, DrivePerSwing = 0.4f, TiredAt = 0.15f, LongestWait = 3f,
             WaitingWish = 0.1f, WhileAFriendStrikes = 0.9f,
             ShakenCaution = 1.2f, ShakenWish = 0.5f,
-            ThrustShare = 0.5f, HeavyShare = 0.04f,
+            ThrustShare = 0.35f, HeavyShare = 0.04f,
         };
 
         public SkeletonTuning Clone() => (SkeletonTuning)MemberwiseClone();

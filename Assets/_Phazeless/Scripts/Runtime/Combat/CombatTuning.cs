@@ -128,7 +128,7 @@ namespace Phazeless.Combat
             Cut = new DamageSplit(0.05f, 0.95f, 0f),
             Heavy = new DamageSplit(0.1f, 0.9f, 0f),
             Thrust = new DamageSplit(0.03f, 0f, 0.97f),
-            DamageFactor = 0.8f,
+            DamageFactor = 0.55f,
             ThrustStrength = 1.35f,
             GuardWear = 1.8f,
             GuardDamage = 0.5f,

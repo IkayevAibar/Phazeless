@@ -37,7 +37,7 @@ namespace Phazeless.Combat
         public DamageResistance SkeletonTakes = DamageResistance.NewBones();
         public AI.SkeletonTuning Skeletons = new AI.SkeletonTuning();
         [Tooltip("The same for a ghoul: flesh, which an edge and a point go into.")]
-        public DamageResistance GhoulTakes = new DamageResistance { Blunt = 0.8f, Cutting = 1.15f, Piercing = 1.4f };
+        public DamageResistance GhoulTakes = new DamageResistance { Blunt = 0.9f, Cutting = 1.15f, Piercing = 1.4f };
         public AI.SkeletonTuning Ghouls = AI.SkeletonTuning.NewGhoul();
 
         static CombatSettings s_active;
