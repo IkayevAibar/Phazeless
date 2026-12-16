@@ -225,9 +225,17 @@ namespace Phazeless.Combat
         Vector3 _aimPoint;
         float _swingYaw;            // world yaw the swing under way is aimed along
         float _parryHold;           // seconds the parry stays up without a threat
-        SwordArmController _judged; // the opponent's swing it has decided about, and what
-        int _judgedSwing;
-        bool _judgedParry;
+        SwingKind _posedAgainst;    // Parrying in the last step
+        readonly Judgement[] _judged = new Judgement[8]; // the opponents' swings it has decided about
+        int _nextJudgement;
+
+        struct Judgement
+        {
+            public SwordArmController Arm;
+            public int Swing;
+            public bool Parry;
+        }
+
         uint _parryRandom = 2463534242u;
         float _sinceSubmit = float.PositiveInfinity; // simulated seconds since the last Submit
         int _submitFrame = -2; // Time.frameCount at the last Submit from outside the fixed step (-2: none)
@@ -335,6 +343,15 @@ namespace Phazeless.Combat
             if (GuardStability <= Sword.GuardRules.BrokenAt) GuardBroken = true;
         }
 
+        /// <summary>Back to life with everything whole: the guard too.</summary>
+        void OnRevived()
+        {
+            GuardStability = 1f;
+            GuardBroken = false;
+            _parryHold = 0f;
+            if (Swing != null) Swing.Reset();
+        }
+
         /// <summary>Committed mode, once per physics step. Returns the factor on the arm's drives.</summary>
         float RecoverGuard(float dt)
         {
@@ -429,6 +446,7 @@ namespace Phazeless.Combat
         {
             // The sword is a separate object under the ragdoll root; it goes with its arm.
             // (Sword.OnDestroy gives the wielder its mass back.)
+            if (_health != null) _health.Revived -= OnRevived;
             if (Sword != null) Destroy(Sword.gameObject);
         }
 
@@ -471,7 +489,11 @@ namespace Phazeless.Combat
                 _blend = 0f;
             }
             _wasRebounding = rebounding;
-            if (_health == null) _health = GetComponent<Health>(); // may have been added later
+            if (_health == null)
+            {
+                _health = GetComponent<Health>(); // may have been added later
+                if (_health != null) _health.Revived += OnRevived;
+            }
             bool steady = _health == null || _health.PoiseAllowsAttack;
             if (Committed) drive *= RecoverGuard(dt);
 
@@ -496,7 +518,10 @@ namespace Phazeless.Combat
                 : SwordArmState.Guard;
             bool began = false;
             if (Committed) next = StepCommitted(active, rebounding, strength, dt, out began);
-            if (next != State || began) Enter(next, aimTargetSet);
+            // A parry that turns from one swing to another of another kind goes over to the other pose, it does not jump there.
+            bool turned = Committed && next == SwordArmState.Block && State == SwordArmState.Block && Parrying != _posedAgainst;
+            if (next != State || began || turned) Enter(next, aimTargetSet);
+            _posedAgainst = Parrying;
             // Only a deliberate attack hurts: moving between poses (to guard, to block, getting up,
             // and from guard into the attack's start pose) swings the blade fast enough to count as
             // a hit otherwise. So in Attack the blade is harmless until that entry blend is done.
@@ -713,6 +738,8 @@ namespace Phazeless.Combat
                 Parrying = SwingKind.None;
                 if (!active) return SwordArmState.Disabled;
             }
+            // Shaken by something other than a blow (a shove takes strength, not poise): no better than one that was hit.
+            else if (strength < AttackMinStrength) Swing.Break();
 
             float angle = CursorAngle(out float bodyYaw);
             var request = new SwingRequest
@@ -754,9 +781,10 @@ namespace Phazeless.Combat
         }
 
         /// <summary>
-        /// The nearest character whose swing has to be parried now: one that may hurt this one,
-        /// in front of it, in range, aiming at it, with its swing in the dangerous part; and one
-        /// this arm reacts to (<see cref="ParryChance"/>, decided once per swing).
+        /// The nearest enemy whose swing has to be parried now: in front of this one, in range,
+        /// aiming at it, with its swing in the dangerous part; and one this arm reacts to
+        /// (<see cref="ParryChance"/>, decided once per swing). Not a friend's swing, though that
+        /// may hurt too: two players fighting side by side would parry each other.
         /// </summary>
         SwordArmController FindThreat()
         {
@@ -770,7 +798,7 @@ namespace Phazeless.Combat
             {
                 var other = all[i];
                 if (other == null || other == _health || other.IsDead || other.IsReplica) continue;
-                if (other.gameObject.scene != gameObject.scene || !Factions.CanDamage(other.Faction, _health.Faction)) continue;
+                if (other.gameObject.scene != gameObject.scene || !Factions.AreHostile(other.Faction, _health.Faction)) continue;
                 if (!other.TryGetComponent<SwordArmController>(out var arm) || !arm.IsSwinging) continue;
                 if (arm.Swing.Progress < SwingRules.ParryFrom || arm.Swing.Progress > SwingRules.ParryUntil) continue;
                 var to = other.Ragdoll.Pelvis.position - self;
@@ -778,17 +806,23 @@ namespace Phazeless.Combat
                 float d = to.magnitude;
                 if (d > best || d < 1e-3f || Vector3.Dot(forward, to) < 0f) continue;
                 if (Vector3.Angle(Quaternion.Euler(0f, arm._swingYaw, 0f) * Vector3.forward, -to) > SwingRules.ParryAimedAtMe) continue;
+                if (!ReactsTo(arm)) continue;
                 best = d;
                 nearest = arm;
             }
-            if (nearest == null) return null;
-            if (nearest != _judged || nearest.Swing.Count != _judgedSwing)
-            {
-                _judged = nearest;
-                _judgedSwing = nearest.Swing.Count;
-                _judgedParry = NextParryRandom() < ParryChance;
-            }
-            return _judgedParry ? nearest : null;
+            return nearest;
+        }
+
+        /// <summary>One throw of the dice for every swing, however often it is asked about and whoever else is swinging.</summary>
+        bool ReactsTo(SwordArmController arm)
+        {
+            int swing = arm.Swing.Count;
+            for (int i = 0; i < _judged.Length; i++)
+                if (_judged[i].Arm == arm && _judged[i].Swing == swing) return _judged[i].Parry;
+            bool parry = NextParryRandom() < ParryChance;
+            _judged[_nextJudgement] = new Judgement { Arm = arm, Swing = swing, Parry = parry };
+            _nextJudgement = (_nextJudgement + 1) % _judged.Length;
+            return parry;
         }
 
         // xorshift32: its own numbers, the same on every run.

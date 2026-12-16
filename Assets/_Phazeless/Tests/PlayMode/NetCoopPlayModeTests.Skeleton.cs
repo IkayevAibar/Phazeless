@@ -158,6 +158,44 @@ namespace Phazeless.Tests
             CollectionAssert.IsEmpty(_errors);
         }
 
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_LateJoiner_SeesBothPoolsOfAFightUnderWay_AndHowItGoesOn()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            SetSkeletons(host, 1);
+            yield return StartHost(host);
+            var skeleton = SkeletonOf(host);
+            var player = host.Session.LocalPlayer;
+            void Beat(NetCharacter who, float blunt, float penetrating) => who.Health.ApplyHit(new HitInfo
+            {
+                Part = BodyPartId.Chest, Blunt = blunt, Penetrating = penetrating, Damage = blunt + penetrating, Point = who.Ragdoll.Pelvis.position,
+            });
+            Beat(skeleton, 20f, 5f);
+            Beat(player, 6f, 30f);
+            yield return Run(0.3f);
+
+            var late = MakePeer("Late", ownPhysics: true, bot: new BotScript());
+            yield return Join(host, late);
+            // Netcode may begin with the value before the last change and send the change right after.
+            IEnumerator Told(NetCharacter real) => WaitUntil(() => On(late, real).Health.Wounds == real.Health.Wounds, 5f, "the late joiner to be told of " + real.name);
+            yield return Told(skeleton);
+            yield return Told(player);
+            void AssertSame(NetCharacter real, string when)
+            {
+                var shown = On(late, real);
+                Assert.IsTrue(shown.Health.HasTwoPools, when);
+                Assert.AreEqual(real.Health.Wounds, shown.Health.Wounds, when);
+                Assert.AreEqual(real.Health.Daze, shown.Health.Daze, when);
+                Assert.AreNotEqual(shown.Health.Wounds, shown.Health.Daze, when + ": the test shows nothing");
+                Assert.That(shown.Health.Daze, Is.LessThan(shown.Health.MaxHealth), when);
+            }
+            AssertSame(skeleton, "the skeleton, on joining");
+            AssertSame(player, "the player, on joining");
+            Beat(skeleton, 10f, 2f);
+            yield return Told(skeleton);
+            AssertSame(skeleton, "the skeleton, later");
+        }
+
         [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Coop_WhatAClientChooses_IsTheSwordAllTheSame_InTheFreeAimMode()
         {

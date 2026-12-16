@@ -45,7 +45,7 @@ namespace Phazeless.Combat
         public float MaxDamage = 40f;
         [Tooltip("Damage factor for a hit that lands with the flat of the blade (1 = flat hits like the edge).")]
         [Range(0f, 1f)] public float FlatDamageFactor = 0.5f;
-        [Tooltip("Seconds during which the same character cannot be damaged again by this sword.")]
+        [Tooltip("Seconds during which the same character cannot be damaged again by this sword. Not in the Committed mode: there one swing hurts a character once, however long it lasts.")]
         public float HitCooldown = 0.4f;
         [Tooltip("Collision impulse (N*s) below which a contact is a graze or a speculative contact that never " +
                  "became a touch. For scale: this sword moving at MinHitSpeed carries about 3.6 N*s.")]
@@ -58,7 +58,7 @@ namespace Phazeless.Combat
                  "character's sword instead of a body, for a blow right at MinHitSpeed.")]
         public float ReboundMinSeconds = 0.2f;
         [Tooltip("Same, for a blow at FullDamageSpeed and above. 0 turns the rebound off: " +
-                 "a blow on a sword then costs the attacker nothing, as before the rebound existed.")]
+                 "a blow on a sword then costs the attacker nothing, as before the rebound existed. FreeAim mode only, as is the one above: GuardTuning has the Committed mode's.")]
         public float ReboundMaxSeconds = 0.5f;
 
         [Header("Committed combat")]
@@ -112,6 +112,7 @@ namespace Phazeless.Combat
         public Vector3 TipVelocity => Body.GetPointVelocity(TipPosition);
 
         readonly Dictionary<Health, float> _lastHitTime = new Dictionary<Health, float>();
+        readonly Dictionary<Health, int> _lastHitSwing = new Dictionary<Health, int>(); // Committed mode: CommittedSwing.Count
         readonly List<Health> _expired = new List<Health>();
         Quaternion _startLocalRotation = Quaternion.identity;
         Health _wielderHealth;
@@ -234,9 +235,9 @@ namespace Phazeless.Combat
         /// <summary>Seconds of rebound for a blow on a sword at this relative speed (0: the rebound is off).</summary>
         public float ReboundSecondsFor(float speed)
         {
-            if (ReboundMaxSeconds <= 0f) return 0f;
             if (Mode == CombatMode.Committed)
                 return (GuardRules.ReboundSeconds + GuardRules.ReboundSecondsPerImpact * DamageRules.Impact(speed)) * Stats.ReboundFactor;
+            if (ReboundMaxSeconds <= 0f) return 0f;
             return Mathf.Lerp(Mathf.Clamp(ReboundMinSeconds, 0f, ReboundMaxSeconds), ReboundMaxSeconds, Mathf.InverseLerp(MinHitSpeed, FullDamageSpeed, speed));
         }
 
@@ -337,7 +338,7 @@ namespace Phazeless.Combat
 
             if (target == null || target.IsDead) return;
             if (committed ? best < DamageRules.MinCountedDamage : speed < MinHitSpeed) return;
-            if (_lastHitTime.TryGetValue(target, out float last) && Time.time - last < HitCooldown) return;
+            if (AlreadyHit(target)) return;
 
             var hit = new HitInfo
             {
@@ -353,6 +354,14 @@ namespace Phazeless.Combat
             else Land(in hit, target);
         }
 
+        /// <summary>This blow would be the second where there may be only one: in the same swing, or (FreeAim, or a blade without an arm) within HitCooldown.</summary>
+        bool AlreadyHit(Health target)
+        {
+            if (Mode == CombatMode.Committed && Arm != null && Arm.Swing != null)
+                return _lastHitSwing.TryGetValue(target, out int swing) && swing == Arm.Swing.Count;
+            return _lastHitTime.TryGetValue(target, out float last) && Time.time - last < HitCooldown;
+        }
+
         void Land(in HitInfo hit, Health target)
         {
             float final = target.ApplyHit(in hit);
@@ -360,6 +369,7 @@ namespace Phazeless.Combat
 
             if (_lastHitTime.Count > 32) PruneCooldowns();
             _lastHitTime[target] = Time.time;
+            if (Arm != null && Arm.Swing != null) _lastHitSwing[target] = Arm.Swing.Count;
             Hit?.Invoke(hit, target, final);
         }
 
@@ -378,7 +388,7 @@ namespace Phazeless.Combat
             other = null;
             speed = 0f;
             onShield = false;
-            if (ReboundMaxSeconds <= 0f) return false;
+            if (Mode != CombatMode.Committed && ReboundMaxSeconds <= 0f) return false; // the FreeAim mode's switch
             var otherBody = collision.rigidbody;
             if (otherBody == null || otherBody == Body) return false;
             other = otherBody.GetComponent<Sword>();
@@ -449,7 +459,11 @@ namespace Phazeless.Combat
             _expired.Clear();
             foreach (var pair in _lastHitTime)
                 if (pair.Key == null || Time.time - pair.Value >= HitCooldown) _expired.Add(pair.Key);
-            foreach (var h in _expired) _lastHitTime.Remove(h);
+            foreach (var h in _expired)
+            {
+                _lastHitTime.Remove(h);
+                if (h == null || Arm == null || !Arm.IsSwinging) _lastHitSwing.Remove(h);
+            }
             _expired.Clear();
         }
 

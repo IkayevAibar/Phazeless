@@ -102,6 +102,7 @@ namespace Phazeless.Combat
         float _daze;
         bool _currentSet;
         bool _replicaTwoPools;
+        bool _collapsed; // down because its poise was gone
 
         void Awake()
         {
@@ -146,7 +147,9 @@ namespace Phazeless.Combat
         // Before SwordArmController (75) and ActiveRagdoll (100), which read and restore Strength.
         void FixedUpdate()
         {
-            if (Mode != CombatMode.Committed || IsReplica || Poise >= 1f) return;
+            if (Mode != CombatMode.Committed || IsReplica) return;
+            if (_collapsed && !_ragdoll.IsLimp) _collapsed = false;
+            if (Poise >= 1f) return;
             if (!IsDead) Poise = Mathf.MoveTowards(Poise, 1f, PoiseRules.RegenPerSecond * Time.fixedDeltaTime);
             if (_ragdoll != null) _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
         }
@@ -202,10 +205,12 @@ namespace Phazeless.Combat
             }
             if (_ragdoll == null) return final;
             _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
-            if (Poise <= PoiseRules.CollapsePoise)
+            bool collapses = Poise <= PoiseRules.CollapsePoise;
+            if (collapses) PoiseCollapses++;
+            if (collapses || (_collapsed && _ragdoll.IsLimp))
             {
-                PoiseCollapses++;
-                // Down until it is steady enough to get up.
+                _collapsed = true;
+                // Down until it is steady enough to get up; a blow on one that lies there puts that off.
                 _ragdoll.SetLimp(true, Mathf.Max(0.1f, (PoiseRules.GetUpPoise - Poise) / Mathf.Max(PoiseRules.RegenPerSecond, 1e-3f)));
             }
             return final;

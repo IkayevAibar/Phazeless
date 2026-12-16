@@ -161,6 +161,14 @@ namespace Phazeless.Combat
             return Begin(Choose(request.Thrust, _heavyDue, request.CursorAngle));
         }
 
+        /// <summary>As new: no swing, no pause to wait for.</summary>
+        public void Reset()
+        {
+            Break();
+            LockLeft = 0f;
+            SinceAttack = float.PositiveInfinity;
+        }
+
         /// <summary>The swing is stopped from outside (it met a weapon, the body went down).</summary>
         public void Break()
         {

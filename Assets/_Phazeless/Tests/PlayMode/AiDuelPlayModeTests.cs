@@ -110,6 +110,7 @@ namespace Phazeless.Tests
                 yield return Fight(left, right, seed, timeLimit);
                 lines.Add(_duel.Summary());
                 AssertSound(_duel, timeLimit);
+                Assert.AreNotEqual(DuelOutcome.DrawOnTime, _duel.Outcome, "nobody could win: " + _duel.Summary());
                 leftAttacks += _duel.Left.Attacks;
                 rightAttacks += _duel.Right.Attacks;
                 leftHits += _duel.Left.Hits;
@@ -153,6 +154,7 @@ namespace Phazeless.Tests
                     lines.Add(_duel.Summary());
                     Assert.AreEqual(((Loadout)l, (Loadout)r), (_duel.Left.Loadout, _duel.Right.Loadout));
                     AssertSound(_duel, 120f);
+                    Assert.AreNotEqual(DuelOutcome.DrawOnTime, _duel.Outcome, "nobody could win: " + _duel.Summary());
                 }
             Debug.Log("[TEST] AI duels, loadouts:\n    " + string.Join("\n    ", lines));
             CollectionAssert.IsEmpty(_errors);
@@ -215,7 +217,8 @@ namespace Phazeless.Tests
             string all = string.Join(", ", lines);
             Debug.Log("[TEST] AI duels, wind-ups: " + all);
             Assert.That(share[0], Is.LessThan(bound), all);
-            Assert.That(share[1], Is.GreaterThan(share[0]), "the draw-back makes no difference: " + all);
+            Assert.That(share[1], Is.GreaterThan(bound), "the draw-back makes no difference: " + all);
+            Assert.That(share[1], Is.GreaterThan(2f * share[0]), "the draw-back makes little difference: " + all);
         }
 
         /// <summary>The referee's other results: time up with both alive, and both dead in one step.</summary>

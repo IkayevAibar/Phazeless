@@ -1224,6 +1224,7 @@ namespace Phazeless.Tests
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
             var a = MakeCharacter("A", new Vector3(0f, 0f, 3f), 180f, Faction.Players);
             a.Health.MaxHealth = 100000f;
+            a.Arm.AutoParry = false; // the first blow has to land
             var ledger = new Ledger(skeleton, a);
             var brain = skeleton.Brain;
             brain.ShoveSpeed = 0f;
@@ -1580,6 +1581,7 @@ namespace Phazeless.Tests
             var skeleton = MakeSkeleton("Skeleton", Vector3.zero, 0f);
             var player = MakeCharacter("Player", new Vector3(0f, 0f, 3f), 180f, Faction.Players);
             player.Health.MaxHealth = 100000f;
+            player.Arm.AutoParry = false; // the first blow has to land
             var ledger = new Ledger(skeleton, player);
             var brain = skeleton.Brain;
             yield return RunUntil(() => ledger.Count(skeleton, player) >= 1, 12f);
