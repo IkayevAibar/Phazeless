@@ -34,6 +34,7 @@
 # A fifth round is the dungeon's (no -phazelessSandbox): a host and client E, both played by
 # -phazelessAutopilot, clear a three-room floor of seed 12 together with their swords and go
 # down the exit; client F joins late, after the first room is clear, and stands at the start.
+# Its enemies are ghouls (-phazelessEnemies ghouls, given to the host alone).
 # The client must build the host's floor (same signature), see the same doors open, the same
 # skeletons die, the same floor number, and the same positions (trace lines, as above).
 # A sixth round, the dungeon again, is about what the dead drop (-phazelessAutoTake): the host's
@@ -471,7 +472,7 @@ if [ "$n" -eq 0 ]; then pass "offline.log: no exception, crash or failure line";
 echo
 echo "== fifth round: the dungeon in co-op on UDP port $((PORT + 3))"
 DH="$OUT/dhost.log"; E="$OUT/dclientE.log"; F="$OUT/dclientF.log"
-launch_dungeon dhost -phazelessHost "$((PORT + 3))" -phazelessDungeonSeed 12 -phazelessRooms 3 -phazelessAutopilot -phazelessTrace -phazelessQuitAfter 150
+launch_dungeon dhost -phazelessHost "$((PORT + 3))" -phazelessDungeonSeed 12 -phazelessRooms 3 -phazelessEnemies ghouls -phazelessAutopilot -phazelessTrace -phazelessQuitAfter 150
 DH_PID=$LAST_PID
 if wait_for "$DH" "\[PhazelessNet\] floor epoch=1 " 90 "the dungeon host to build its floor"; then
   SIG1=$(facts "$DH" "\[PhazelessNet\] floor epoch=1 " | head -1 | value x signature)
@@ -520,6 +521,13 @@ upto3() { awk '/\[PhazelessNet\] (floor|built floor) epoch=3 |\[PhazelessNet\] c
 host_dead=$(upto3 "$DH" | grep -E "\[PhazelessNet\] died net=[0-9]+ kind=Skeleton" | tr -d '\r' | sed 's/.*died //' | sort -u | tr '\n' ' ')
 client_dead=$(upto3 "$E" | grep -E "\[PhazelessNet\] died net=[0-9]+ kind=Skeleton" | tr -d '\r' | sed 's/.*died //' | sort -u | tr '\n' ' ')
 if [ -n "$host_dead" ] && [ "$host_dead" = "$client_dead" ]; then pass "client E saw the same skeletons die as the host on floors 1-2: $host_dead"; else fail "skeleton deaths on floors 1-2: host '$host_dead' client E '$client_dead'"; fi
+# Who they are: the host was told to have ghouls only, and nobody told the clients but the host.
+for f in "$DH" "$E" "$F"; do
+  [ -f "$f" ] || continue
+  ghouls=$(count "$f" "\[PhazelessNet\] holds net=[0-9]+ kind=Skeleton enemy=ghoul mine=0 loadout=dagger")
+  all=$(count "$f" "\[PhazelessNet\] holds net=[0-9]+ kind=Skeleton ")
+  if [ "$ghouls" -ge 1 ] && [ "$ghouls" -eq "$all" ]; then pass "$(basename "$f"): every enemy is a ghoul with a dagger ($ghouls)"; else fail "$(basename "$f"): $ghouls ghoul(s) with a dagger among $all enemies"; fi
+done
 # Real blows: every loss of a skeleton's health on the host was a blow of a player's sword.
 skel_ids=$(facts "$DH" "\[PhazelessNet\] spawned Skeleton net=" | value x net | sort -u)
 player_ids=$(facts "$DH" "\[PhazelessNet\] spawned player net=" | value x net | sort -u | tr '\n' '|' | sed 's/|$//')
@@ -566,7 +574,7 @@ if wait_for "$IH" "\[PhazelessNet\] floor epoch=1 " 90 "the sixth round's host t
   wait_for "$G" "\[PhazelessNet\] holds net=[0-9]+ kind=Player mine=1 " 60 "client G to have a player"
   G_NET=$(facts "$G" "\[PhazelessNet\] holds net=[0-9]+ kind=Player mine=1 " | head -1 | value x net)
   wait_for "$IH" "\[PhazelessNet\] holds net=$G_NET kind=Player mine=0 loadout=mace" 20 "the host to give client G the mace it starts with" && pass "dungeon host: client G (net=$G_NET) starts with the mace it asked for"
-  wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ kind=(sword|mace|shield) dropped" 90 "a dead skeleton to drop its weapon" && pass "dungeon host: a dead skeleton dropped its weapon"
+  wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ kind=[a-z]+ dropped" 90 "a dead skeleton to drop its weapon" && pass "dungeon host: a dead skeleton dropped its weapon"
   wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_0" 90 "the host's player to pick something up" && pass "dungeon host: its own player picked something up"
   wait_for "$IH" "\[PhazelessDungeon\] item id=[0-9]+ .*taken by=Net_Player_1" 90 "client G's player to pick something up" && pass "dungeon host: client G's player picked something up"
   launch_dungeon iclientL -phazelessJoin "127.0.0.1:$((PORT + 4))" -phazelessQuitAfter 18
