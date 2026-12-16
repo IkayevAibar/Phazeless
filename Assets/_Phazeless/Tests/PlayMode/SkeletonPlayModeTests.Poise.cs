@@ -39,9 +39,16 @@ namespace Phazeless.Tests
             Mathf.Lerp(h.LightStaggerCap, h.HeavyStaggerCap, fraction / h.KnockdownFraction);
 
         /// <summary>Swing the aim to <paramref name="aim"/> and hold it there for <paramref name="seconds"/> (game time).</summary>
+        /// <summary>
+        /// The time so many seconds from now, less half a physics step. Without that a cut of 0.6 s
+        /// lasted 36 steps or 37, as the last digit of the clock would have it, and so on when in the
+        /// whole suite the test happened to run; a fight of ten cuts went one of several ways by it.
+        /// </summary>
+        static double EndOf(float seconds) => Time.timeAsDouble + seconds - 0.5 * Time.fixedDeltaTime;
+
         static IEnumerator CutTo(Fighter who, Vector2 aim, float seconds, System.Action eachFrame = null)
         {
-            double end = Time.timeAsDouble + seconds;
+            double end = EndOf(seconds);
             while (Time.timeAsDouble < end)
             {
                 who.Arm.AimTarget = aim;
@@ -319,7 +326,7 @@ namespace Phazeless.Tests
                 r.Cuts++;
                 int clashes = spy.SwordSteps;
                 // The cut across the blocking blade, until it meets it (or is over).
-                double end = Time.timeAsDouble + 0.6;
+                double end = EndOf(0.6f);
                 while (Time.timeAsDouble < end && spy.SwordSteps == clashes)
                 {
                     attacker.Arm.AimTarget = high[cut % 2];
