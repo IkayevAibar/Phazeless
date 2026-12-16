@@ -13,7 +13,7 @@ namespace Phazeless.AI
     }
 
     /// <summary>
-    /// The numbers of the Tactical mind (SkeletonBrain.Tactics). Lengths in metres, times in
+    /// The numbers of the Tactical mind (SkeletonBrain.Tactics); every kind of enemy has its own set. Lengths in metres, times in
     /// seconds, costs and worths in the mind's own unit: 1 is about what standing exactly at its
     /// distance is worth to it when it presses.
     /// </summary>
@@ -101,6 +101,35 @@ namespace Phazeless.AI
         [Tooltip("How much later than at once (in the opponent's progress, 0..1) it raises its guard, at skill 0; and how much that varies from swing to swing.")]
         public float ParryLateAtZero = 0.22f;
         public float ParryLateSpread = 0.14f;
+
+        [Tooltip("Off: it never parries.")]
+        public bool Parries = true;
+
+        [Header("In and out again (an enemy that does not stay in front of its target)")]
+        [Tooltip("Metres further away than its striking distance it goes while it is not pressing. 0: it waits about where it fights.")]
+        public float WaitFurther = 0f;
+        [Tooltip("It runs whenever it is in a hurry, whatever its skill.")]
+        public bool Runs = false;
+
+        /// <summary>
+        /// A ghoul's: no fear of a weapon or of what stands before it, no parry; several quick
+        /// strikes on end for little drive, and then away until it has come back.
+        /// </summary>
+        public static SkeletonTuning NewGhoul() => new SkeletonTuning
+        {
+            Parries = false,
+            WaitFurther = 1.5f,
+            Runs = true,
+            ArmReach = 0.8f,
+            FriendSpace = 1.1f, FoeSpace = 0.8f,
+            Threat = 0.15f, InTheirReach = 0f, InFrontOfThem = 0f,
+            RestlessPerSecond = 1.2f,
+            ApproachPressing = 2.2f, ApproachWaiting = 1.4f,
+            DrivePerSecond = 0.34f, DrivePerSwing = 0.28f, TiredAt = 0.15f, LongestWait = 1.6f,
+            WaitingWish = 0.1f, WhileAFriendStrikes = 0.9f,
+            ShakenCaution = 1.2f, ShakenWish = 0.5f,
+            ThrustShare = 0.5f, HeavyShare = 0.04f,
+        };
 
         public SkeletonTuning Clone() => (SkeletonTuning)MemberwiseClone();
 

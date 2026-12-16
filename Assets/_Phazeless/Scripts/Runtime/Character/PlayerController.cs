@@ -112,13 +112,13 @@ namespace Phazeless.Character
         }
 
         /// <summary>
-        /// Keys 1 to 4 (0: none was pressed). The choice is this person's and lasts: the next body
+        /// The number keys (<see cref="Loadouts.Keys"/>; 0: none was pressed). The choice is this person's and lasts: the next body
         /// (a new floor) begins with it. A network client's goes to the host with its intents.
         /// </summary>
         public void TakeLoadout(int key)
         {
-            if (!WeaponKeys || key < 1 || key > Loadouts.Count) return;
-            Loadouts.Choose((Loadout)(key - 1));
+            if (!WeaponKeys || key < 1 || key > Loadouts.Keys.Length) return;
+            Loadouts.Choose(Loadouts.Keys[key - 1]);
             if (ApplyLocally && TryGetComponent<SwordArmController>(out var arm)) arm.Want(Loadouts.Choice);
         }
 

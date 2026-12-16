@@ -63,6 +63,10 @@ namespace Phazeless.Character
         [Tooltip("Degrees the chest leans into a run at RunSpeed.")]
         public float ChestLean = 8f;
 
+        [Tooltip("Degrees the back is always bent forward (the head looks ahead all the same), and metres the pelvis is always carried lower: an enemy's way of standing.")]
+        public float Stoop = 0f;
+        public float Crouch = 0f;
+
         /// <summary>When true, the left arm's targets are left to another component (shield, grab, ...).</summary>
         public bool LeftArmOverridden { get; set; }
         /// <summary>When true, the right arm's targets are left to another component (SwordArmController).</summary>
@@ -124,7 +128,7 @@ namespace Phazeless.Character
 
             // Lower the pelvis a little while striding; the support force follows.
             float crouch = StrideCrouch * Mathf.Lerp(0.5f, 1f, speed01) * _gaitWeight * Mathf.Clamp01(speed / 0.5f);
-            _ragdoll.HeightOffset = -crouch;
+            _ragdoll.HeightOffset = -crouch - Crouch;
 
             // Vertical distance from hip to ankle: down to the ground from where the pelvis is held,
             // or from where it really is if that is lower.
@@ -147,8 +151,8 @@ namespace Phazeless.Character
             float swingR = alongR * _gaitWeight * fwd;
             float lean = ChestLean * speed01 * Mathf.Max(0f, fwd);
             float twist = swingL * 6f * speed01;
-            _ragdoll.SetTargetPose(BodyPartId.Chest, Quaternion.Euler(lean, twist, 0f));
-            _ragdoll.SetTargetPose(BodyPartId.Head, Quaternion.Euler(-lean, -twist, 0f));
+            _ragdoll.SetTargetPose(BodyPartId.Chest, Quaternion.Euler(lean + Stoop, twist, 0f));
+            _ragdoll.SetTargetPose(BodyPartId.Head, Quaternion.Euler(-lean - 0.9f * Stoop, -twist, 0f));
 
             // Arms swing opposite to the legs. Each arm can be taken over separately.
             float armSwing = ArmSwing * Mathf.Lerp(1f, 1.6f, speed01);

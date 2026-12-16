@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
+using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
 using UnityEngine;
@@ -11,7 +12,7 @@ namespace Phazeless.Tests
     /// <summary>The mace, the shield, and taking them in hand. Every rule with its counterpart: the sword, or the parry turned off.</summary>
     public partial class SkeletonPlayModeTests
     {
-        static readonly Loadout[] AllLoadouts = { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield };
+        static readonly Loadout[] AllLoadouts = { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Dagger, Loadout.DaggerShield };
 
         Fighter MakeHolding(Loadout loadout, string name, Vector3 position, float yaw, Faction faction)
         {
@@ -38,14 +39,17 @@ namespace Phazeless.Tests
             Assert.IsNull(nothing);
             Assert.IsFalse(Loadouts.TryParseCommandLine(new[] { "game", "-phazelessLoadout", "axe" }, out _, out string wrong));
             StringAssert.Contains("axe", wrong);
-            Assert.IsFalse(Loadouts.IsKnown(4));
+            CollectionAssert.AreEquivalent(Loadouts.All, AllLoadouts);
+            for (int b = 0; b < 256; b++) Assert.AreEqual(System.Array.IndexOf(Loadouts.All, (Loadout)b) >= 0, Loadouts.IsKnown((byte)b), b.ToString());
+            Assert.IsFalse(Loadouts.IsKnown((byte)(2 * Weapons.All.Length)));
 
             // The same seed gives the same; neighbouring seeds give every one about as often.
-            var counts = new int[Loadouts.Count];
+            var of = Enemies.Of(EnemyKind.Skeleton).Holds;
+            var counts = new int[of.Length];
             for (int seed = 0; seed < 4000; seed++)
             {
-                Assert.AreEqual(Loadouts.FromSeed(seed), Loadouts.FromSeed(seed));
-                counts[(int)Loadouts.FromSeed(seed)]++;
+                Assert.AreEqual(Loadouts.FromSeed(seed, of), Loadouts.FromSeed(seed, of));
+                counts[System.Array.IndexOf(of, Loadouts.FromSeed(seed, of))]++;
             }
             foreach (int n in counts) Assert.That(n, Is.InRange(850, 1150), string.Join(", ", counts));
         }
@@ -276,7 +280,8 @@ namespace Phazeless.Tests
         {
             Assert.AreEqual(loadout, f.Arm.Loadout);
             Assert.AreEqual(loadout.HasShield(), f.Arm.Shield != null, "shield");
-            Assert.AreEqual(loadout.HasMace(), f.Arm.Sword.Head != null, "mace");
+            Assert.AreEqual(Weapons.Of(loadout.Weapon()).Head.HasValue, f.Arm.Sword.Head != null, "a head");
+            Assert.AreEqual(Weapons.Of(loadout.Weapon()).Length, f.Arm.Sword.Length, "another weapon");
             Assert.AreSame(f.Arm, f.Arm.Sword.Arm);
             Assert.AreEqual(1, f.Go.GetComponentsInChildren<Sword>().Length, "weapons in hand");
             Assert.AreEqual(loadout.HasShield() ? 1 : 0, f.Go.GetComponentsInChildren<Shield>().Length, "shields on the arm");

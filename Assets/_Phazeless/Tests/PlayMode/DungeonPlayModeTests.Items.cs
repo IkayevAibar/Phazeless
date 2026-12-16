@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Phazeless.Character;
 using Phazeless.Combat;
@@ -35,6 +36,9 @@ namespace Phazeless.Tests
             go.SetActive(true);
             return boot;
         }
+
+        /// <summary>Every kind of thing that can lie on the floor.</summary>
+        static readonly ItemKind[] EveryItem = Weapons.All.Select(w => w.Kind).Append(ItemKind.Shield).ToArray();
 
         static int CountItems(ItemField field, ItemKind kind)
         {
@@ -78,7 +82,7 @@ namespace Phazeless.Tests
                 p.RoomCount = 3;
                 run.Parameters = p;
                 run.Seed = 21;
-                run.SkeletonLoadout = _ => loadout;
+                run.EnemyLoadout = (_, __) => loadout;
                 run.StartFloor(0);
                 yield return Run(1f);
                 Assert.AreEqual(0, run.Items.Items.Count, "something lies about before anybody died");
@@ -171,13 +175,13 @@ namespace Phazeless.Tests
             float[] pushed = new float[2];
             for (int pass = 0; pass < 2; pass++)
             {
-                for (int kind = 0; kind < 3; kind++)
+                foreach (var kind in EveryItem)
                 {
                     yield return Run(1.5f);
                     var chest = body.Part(BodyPartId.Chest).Body;
                     var before = chest.position;
                     var from = before + Vector3.left * 1.2f;
-                    var item = boot.Run.Items.Drop((ItemKind)kind, new ItemPose { Position = from, Rotation = Quaternion.LookRotation(Vector3.right), Velocity = new Vector3(6f, 1f, 0f) });
+                    var item = boot.Run.Items.Drop(kind, new ItemPose { Position = from, Rotation = Quaternion.LookRotation(Vector3.right), Velocity = new Vector3(6f, 1f, 0f) });
                     item.Body.mass = 20f; // or even a solid one would hardly be noticed
                     if (pass == 1) foreach (var c in item.GetComponentsInChildren<Collider>()) c.excludeLayers = 0;
                     float furthest = 0f;
@@ -207,7 +211,7 @@ namespace Phazeless.Tests
                 if (pass == 1)
                 {
                     for (int i = 0; i < 9; i++)
-                        boot.Run.Items.Drop((ItemKind)(i % 3), new ItemPose { Position = start + ahead * (0.6f + 0.2f * i) + Vector3.down * 0.5f, Rotation = Quaternion.Euler(0f, 40f * i, 90f) });
+                        boot.Run.Items.Drop(EveryItem[i % EveryItem.Length], new ItemPose { Position = start + ahead * (0.6f + 0.2f * i) + Vector3.down * 0.5f, Rotation = Quaternion.Euler(0f, 40f * i, 90f) });
                     yield return RunUntil(() => AllAtRest(boot.Run.Items), 8f);
                 }
                 double began = Time.timeAsDouble;

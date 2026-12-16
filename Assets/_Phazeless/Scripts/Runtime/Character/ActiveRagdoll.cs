@@ -66,6 +66,9 @@ namespace Phazeless.Character
         /// </summary>
         public const string BodyLayerName = "Ragdoll";
 
+        /// <summary>Proportions other than a player's (an enemy's). Read when the bones are built.</summary>
+        public BodyShape Shape { get; set; }
+
         [Header("Look")]
         public Color ClothesColor = new Color(0.35f, 0.28f, 0.22f);
         public Color SkinColor = new Color(0.86f, 0.70f, 0.58f);
@@ -253,7 +256,7 @@ namespace Phazeless.Character
                     bounciness = 0f,
                     frictionCombine = PhysicsMaterialCombine.Average,
                 };
-                Parts = RagdollBuilder.Build(transform, ClothesColor, SkinColor, mat);
+                Parts = RagdollBuilder.Build(transform, ClothesColor, SkinColor, mat, Shape);
             }
             else
             {

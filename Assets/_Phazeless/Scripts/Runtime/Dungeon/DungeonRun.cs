@@ -48,7 +48,7 @@ namespace Phazeless.Dungeon
         public bool PathFinding = true;
         [Tooltip("Metres. A dungeon skeleton's aggro and leash ranges: the rooms decide whom it fights, not the distance.")]
         public float SkeletonRange = 60f;
-        [Tooltip("Health of a dungeon skeleton.")]
+        [Tooltip("Health of a dungeon skeleton; other enemies have more or less in proportion.")]
         public float SkeletonHealth = SkeletonBuilder.DefaultMaxHealth;
         [Tooltip("Start the first floor in Start. Off: whoever made this calls StartFloor.")]
         public bool StartOnItsOwn = true;
@@ -91,12 +91,14 @@ namespace Phazeless.Dungeon
         public bool FollowsHost { get; set; }
         /// <summary>
         /// Makes the skeleton for one enemy spawn point (room, index in the room, feet, rotation,
-        /// brain seed) and returns its brain, or null. Null (the default): an ordinary skeleton,
+        /// brain seed, kind) and returns its brain, or null. Null (the default): an ordinary skeleton,
         /// a child of the floor. A co-op host makes networked ones.
         /// </summary>
-        public System.Func<RoomLayout, int, Vector3, Quaternion, int, SkeletonBrain> SkeletonFactory;
-        /// <summary>What the skeleton with this brain seed holds. By default any loadout, decided by the seed; tests may pin it.</summary>
-        public System.Func<int, Loadout> SkeletonLoadout = Loadouts.FromSeed;
+        public System.Func<RoomLayout, int, Vector3, Quaternion, int, EnemyKind, SkeletonBrain> SkeletonFactory;
+        /// <summary>What the enemy of this kind with this brain seed holds. By default any its kind may hold, decided by the seed; tests may pin it.</summary>
+        public System.Func<EnemyKind, int, Loadout> EnemyLoadout = Enemies.LoadoutFor;
+        /// <summary>Who stands on an enemy spawn point (layout, room, index in the room). By default <see cref="EnemyMix"/>; tests and the command line may pin it.</summary>
+        public System.Func<DungeonLayout, int, int, EnemyKind> EnemyAt = EnemyMix.At;
         /// <summary>Takes away a skeleton the factory made when its floor goes (it is not the floor's child). Null: nothing to do.</summary>
         public System.Action<SkeletonBrain> SkeletonRemover;
 
@@ -289,25 +291,26 @@ namespace Phazeless.Dungeon
             var face = room.EnemiesFace - at;
             var rotation = face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(new Vector3(face.x, 0f, face.y)) : Quaternion.identity;
             int seed = DungeonRandom.Derive(Layout.Seed, room.Index, index);
+            var kind = EnemyAt(Layout, room.Index, index);
             SkeletonBrain brain;
             if (SkeletonFactory != null)
             {
-                brain = SkeletonFactory(room, index, feet, rotation, seed);
+                brain = SkeletonFactory(room, index, feet, rotation, seed, kind);
                 if (brain == null) return null;
                 brain.Seed = seed;
             }
             else
             {
-                var go = new GameObject($"Skeleton {room.Index}.{index + 1}");
+                var go = new GameObject($"{(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}");
                 go.transform.SetParent(World.transform, false);
                 go.transform.SetPositionAndRotation(feet, rotation);
-                brain = SkeletonBuilder.Build(go, seed, SkeletonHealth, loadout: SkeletonLoadout(seed));
+                brain = SkeletonBuilder.Build(go, seed, loadout: EnemyLoadout(kind, seed), kind: kind);
             }
             brain.AggroRange = SkeletonRange;
             brain.LeashRange = SkeletonRange;
             brain.World = this;
             var health = brain.GetComponent<Health>();
-            health.MaxHealth = SkeletonHealth;
+            health.MaxHealth = Enemies.Of(kind).MaxHealth * SkeletonHealth / SkeletonBuilder.DefaultMaxHealth;
             health.RespawnDelay = 0f; // in the dungeon the dead stay dead
             int r = room.Index;
             health.Died += () => OnSkeletonDied(brain, r);

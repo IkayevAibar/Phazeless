@@ -86,14 +86,14 @@ namespace Phazeless.Tests
         }
 
         [Test]
-        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion7()
+        public void Coop_EveryPeerKnowsACharactersSideFromItsKind_AndTheProtocolIsVersion8()
         {
             Assert.AreEqual(Faction.Players, NetCharacter.FactionOf(NetCharacterKind.Player));
             Assert.AreEqual(Faction.Neutral, NetCharacter.FactionOf(NetCharacterKind.Dummy));
             Assert.AreEqual(Faction.Undead, NetCharacter.FactionOf(NetCharacterKind.Skeleton));
             Assert.AreEqual(2, (int)NetCharacterKind.Skeleton);
-            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts; 6: the type of a hit; 7: items on the floor.
-            Assert.AreEqual(7, NetProtocol.Version, "a change on the wire needs a new protocol version");
+            // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts; 6: the type of a hit; 7: items on the floor; 8: the dagger and the ghoul.
+            Assert.AreEqual(8, NetProtocol.Version, "a change on the wire needs a new protocol version");
         }
 
         static void AssertShows(NetCharacter character, Loadout loadout, string who)
@@ -102,7 +102,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(loadout, character.Info.Loadout, who + ": told");
             Assert.AreEqual(loadout, arm.Loadout, who);
             Assert.AreEqual(loadout.HasShield(), arm.Shield != null, who + ": shield");
-            Assert.AreEqual(loadout.HasMace(), arm.Sword.Head != null, who + ": mace");
+            Assert.AreEqual(Weapons.Of(loadout.Weapon()).Length, arm.Sword.Length, who + ": another weapon");
             Assert.AreEqual(1, character.Body.GetComponentsInChildren<Sword>().Length, who + ": weapons");
         }
 

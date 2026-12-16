@@ -362,17 +362,17 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ host
 
-        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, Loadout loadout)
+        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, EnemyKind kind, Loadout loadout)
         {
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout, Enemy = kind };
             return Session != null ? Session.SpawnCharacter(info, feet, rotation) : null;
         }
 
-        SkeletonBrain SpawnSkeleton(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed)
+        SkeletonBrain SpawnSkeleton(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed, EnemyKind kind)
         {
-            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, Run.SkeletonLoadout(seed));
+            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.EnemyLoadout(kind, seed));
             if (character == null || character.Brain == null) return null;
-            character.name = $"Net Skeleton {room.Index}.{index + 1}";
+            character.name = $"Net {(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}";
             _skeletons.Add(character);
             return character.Brain;
         }

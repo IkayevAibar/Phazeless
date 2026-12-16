@@ -2,36 +2,50 @@ using UnityEngine;
 
 namespace Phazeless.Combat
 {
-    /// <summary>What a character holds: a weapon in the right hand, perhaps a shield on the left arm. The numbers go over the wire.</summary>
+    /// <summary>
+    /// What a character holds, in a byte: twice the weapon (its <see cref="ItemKind"/>) and one more
+    /// for a shield on the left arm. Which of them exist is in <see cref="Loadouts.All"/>; the
+    /// names here are for convenience. The numbers go over the wire.
+    /// </summary>
     public enum Loadout : byte
     {
         Sword = 0,
         SwordShield = 1,
         Mace = 2,
         MaceShield = 3,
-    }
-
-    /// <summary>What can lie on the floor and be picked up. The numbers go over the wire.</summary>
-    public enum ItemKind : byte
-    {
-        Sword = 0,
-        Mace = 1,
-        Shield = 2,
+        Dagger = 4,
+        DaggerShield = 5,
     }
 
     /// <summary>
     /// Everything there is to know about a <see cref="Loadout"/> without a body.
     ///
-    /// The mace and the shield belong to <see cref="CombatMode.Committed"/>: the FreeAim mode has
+    /// All but the sword belong to <see cref="CombatMode.Committed"/>: the FreeAim mode has
     /// the sword only (<see cref="InMode"/>). Whoever simulates a character decides that, so in
     /// co-op it is the host; a client builds what it is told.
     /// </summary>
     public static class Loadouts
     {
-        public const int Count = 4;
-        /// <summary>The player's choice from the start: <see cref="CommandLineOption"/> sword | sword+shield | mace | mace+shield.</summary>
+        /// <summary>The player's choice from the start: <see cref="CommandLineOption"/> and one of <see cref="Names"/>.</summary>
         public const string CommandLineOption = "-phazelessLoadout";
-        public const string Names = "sword, sword+shield, mace, mace+shield";
+        const string AndShield = "+shield";
+
+        /// <summary>Every one there is: each weapon, and each with a shield.</summary>
+        public static readonly Loadout[] All = MakeAll();
+        public static readonly string Names = string.Join(", ", System.Array.ConvertAll(All, l => l.Name()));
+        /// <summary>What the number keys take in hand, from 1 on.</summary>
+        public static readonly Loadout[] Keys = { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Dagger };
+
+        static Loadout[] MakeAll()
+        {
+            var all = new System.Collections.Generic.List<Loadout>();
+            foreach (var w in Weapons.All)
+            {
+                all.Add(Of(w.Kind, false));
+                all.Add(Of(w.Kind, true));
+            }
+            return all.ToArray();
+        }
 
         static Loadout? s_choice;
 
@@ -68,38 +82,28 @@ namespace Phazeless.Combat
             set => s_choice = value;
         }
 
-        public static bool HasShield(this Loadout loadout) => loadout == Loadout.SwordShield || loadout == Loadout.MaceShield;
-        public static bool HasMace(this Loadout loadout) => loadout == Loadout.Mace || loadout == Loadout.MaceShield;
-        public static Loadout Of(bool mace, bool shield) => mace ? (shield ? Loadout.MaceShield : Loadout.Mace) : shield ? Loadout.SwordShield : Loadout.Sword;
+        public static bool HasShield(this Loadout loadout) => ((byte)loadout & 1) != 0;
+        public static Loadout Of(ItemKind weapon, bool shield) => (Loadout)((byte)weapon * 2 + (shield ? 1 : 0));
         /// <summary>The weapon in the right hand.</summary>
-        public static ItemKind Weapon(this Loadout loadout) => loadout.HasMace() ? ItemKind.Mace : ItemKind.Sword;
+        public static ItemKind Weapon(this Loadout loadout) => (ItemKind)((byte)loadout >> 1);
         /// <summary>The same with this taken up: a shield is added, a weapon takes the place of the one held.</summary>
         public static Loadout With(this Loadout loadout, ItemKind item) =>
-            item == ItemKind.Shield ? Of(loadout.HasMace(), true) : Of(item == ItemKind.Mace, loadout.HasShield());
-        public static Loadout WithoutShield(this Loadout loadout) => Of(loadout.HasMace(), false);
-        public static bool IsKnownItem(byte value) => value <= (byte)ItemKind.Shield;
-        public static string Name(this ItemKind item) => item == ItemKind.Shield ? "shield" : item == ItemKind.Mace ? "mace" : "sword";
-        public static bool IsKnown(byte value) => value < Count;
+            item == ItemKind.Shield ? Of(loadout.Weapon(), true) : Of(item, loadout.HasShield());
+        public static Loadout WithoutShield(this Loadout loadout) => Of(loadout.Weapon(), false);
+        public static bool IsKnownItem(byte value) => (ItemKind)value == ItemKind.Shield || Weapons.IsWeapon((ItemKind)value);
+        public static string Name(this ItemKind item) => item == ItemKind.Shield ? "shield" : Weapons.Of(item).Name;
+        public static bool IsKnown(byte value) => System.Array.IndexOf(All, (Loadout)value) >= 0;
 
         /// <summary>What a character that asks for this gets in this combat mode.</summary>
         public static Loadout InMode(Loadout loadout, CombatMode mode) => mode == CombatMode.Committed ? loadout : Loadout.Sword;
 
-        public static string Name(this Loadout loadout)
-        {
-            switch (loadout)
-            {
-                case Loadout.SwordShield: return "sword+shield";
-                case Loadout.Mace: return "mace";
-                case Loadout.MaceShield: return "mace+shield";
-                default: return "sword";
-            }
-        }
+        public static string Name(this Loadout loadout) => loadout.Weapon().Name() + (loadout.HasShield() ? AndShield : "");
 
         public static bool TryParse(string name, out Loadout loadout)
         {
-            for (byte i = 0; i < Count; i++)
+            foreach (var l in All)
             {
-                loadout = (Loadout)i;
+                loadout = l;
                 if (loadout.Name() == name) return true;
             }
             loadout = Loadout.Sword;
@@ -107,17 +111,17 @@ namespace Phazeless.Combat
         }
 
         /// <summary>
-        /// The loadout that goes with a seed, each as likely as the others. A function of the seed
-        /// alone: it takes nothing from anybody's sequence of random numbers.
+        /// The one of these that goes with a seed, each as likely as the others. A function of the
+        /// seed alone: it takes nothing from anybody's sequence of random numbers.
         /// </summary>
-        public static Loadout FromSeed(int seed)
+        public static Loadout FromSeed(int seed, Loadout[] from)
         {
             unchecked
             {
                 uint h = (uint)seed * 2654435761u;
                 h = (h ^ (h >> 15)) * 2246822519u;
                 h = (h ^ (h >> 13)) * 3266489917u;
-                return (Loadout)((h ^ (h >> 16)) % Count);
+                return from[(h ^ (h >> 16)) % (uint)from.Length];
             }
         }
 

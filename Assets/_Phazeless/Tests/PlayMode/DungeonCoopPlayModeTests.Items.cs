@@ -83,7 +83,7 @@ namespace Phazeless.Tests
             var host = MakePeer("Host", ownPhysics: false, seed: 21, rooms: 3);
             var client = MakePeer("Client", ownPhysics: true, seed: 3);
             var late = MakePeer("Late", ownPhysics: true, seed: 4);
-            host.Run.SkeletonLoadout = _ => Loadout.MaceShield;
+            host.Run.EnemyLoadout = (_, __) => Loadout.MaceShield;
             Drive(host, null);
             Drive(client, null);
             Drive(late, null);

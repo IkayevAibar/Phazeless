@@ -169,7 +169,7 @@ namespace Phazeless.Net
                 var arm = c.SwordArm;
                 if (arm != null)
                 {
-                    void Holds() => Log($"holds net={id} kind={kind} mine={(c.IsLocalCharacter ? 1 : 0)} loadout={arm.Loadout.Name()}");
+                    void Holds() => Log($"holds net={id} kind={kind}{(c.Info.Kind == NetCharacterKind.Skeleton ? " enemy=" + AI.Enemies.Of(c.Info.Enemy).Name : "")} mine={(c.IsLocalCharacter ? 1 : 0)} loadout={arm.Loadout.Name()}");
                     Holds();
                     arm.Rearmed += Holds;
                 }

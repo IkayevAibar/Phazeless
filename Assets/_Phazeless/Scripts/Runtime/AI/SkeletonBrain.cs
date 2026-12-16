@@ -98,6 +98,9 @@ namespace Phazeless.AI
     [DisallowMultipleComponent]
     public partial class SkeletonBrain : MonoBehaviour
     {
+        /// <summary>Which kind of enemy it is the mind of (<see cref="Enemies"/>).</summary>
+        public EnemyKind Kind { get; internal set; }
+
         [Header("Senses")]
         [Tooltip("Metres. A living hostile character this close becomes the target.")]
         public float AggroRange = DefaultAggroRange;

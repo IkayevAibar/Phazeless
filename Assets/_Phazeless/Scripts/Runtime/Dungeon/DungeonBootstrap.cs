@@ -158,6 +158,11 @@ namespace Phazeless.Dungeon
             Run.Parameters = p;
             Run.FloorStarted += OnFloorStarted;
             Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
+            if (CommandLine.Enemies.HasValue)
+            {
+                var only = CommandLine.Enemies.Value;
+                Run.EnemyAt = (_, __, ___) => only;
+            }
             // The characters in the followed one's part of the dungeon (a networked player's body too).
             var follow = FollowCamera;
             cutaway.KeepInView = h => h != null && follow.Target != null && Run.SamePart(h.Ragdoll.Pelvis.position, follow.Target.position);

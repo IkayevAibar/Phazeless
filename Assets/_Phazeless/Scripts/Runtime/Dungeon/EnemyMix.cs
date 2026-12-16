@@ -1,0 +1,34 @@
+using Phazeless.AI;
+
+namespace Phazeless.Dungeon
+{
+    /// <summary>
+    /// Who stands where on a floor. The generator says how many enemies a room has and where; this
+    /// says which of them are ghouls, from the floor's seed alone, so every peer and every run
+    /// agree and the layouts stay what they were. A ghoul takes the place of a skeleton, one for
+    /// one: measured, it is no more dangerous than the one it replaces.
+    ///  - None in the first room with enemies of a run: people meet skeletons first.
+    ///  - At most every second one in a room, rounded down for a lone enemy too: a ghoul is meant to
+    ///    come with somebody to fight in front of it.
+    /// </summary>
+    public static class EnemyMix
+    {
+        /// <summary>The chance, in 100, of each place that may be a ghoul's to be one.</summary>
+        public const int GhoulPercent = 60;
+
+        public static EnemyKind At(DungeonLayout layout, int room, int index)
+        {
+            if (layout.Parameters.Floor == 0 && room <= FirstWithEnemies(layout)) return EnemyKind.Skeleton;
+            if (index % 2 == 0) return EnemyKind.Skeleton; // the first, third ... of a room
+            var dice = new DungeonRandom(DungeonRandom.Derive(layout.Seed, room + 101, index));
+            return dice.Chance(GhoulPercent) ? EnemyKind.Ghoul : EnemyKind.Skeleton;
+        }
+
+        static int FirstWithEnemies(DungeonLayout layout)
+        {
+            for (int r = 0; r < layout.Rooms.Count; r++)
+                if (layout.Rooms[r].EnemySpawns.Count > 0) return r;
+            return -1;
+        }
+    }
+}

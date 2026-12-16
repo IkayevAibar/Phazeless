@@ -57,6 +57,8 @@ namespace Phazeless.Dungeon
         public const string AutopilotOption = "-phazelessAutopilot";
         public const string AutoTakeOption = "-phazelessAutoTake";
         public const string DuelOption = "-phazelessDuel";
+        /// <summary>skeletons | ghouls | mixed (as always): who is in the rooms.</summary>
+        public const string EnemiesOption = "-phazelessEnemies";
         public const string DuelSeedOption = "-phazelessDuelSeed";
         public const string DuelRoundsOption = "-phazelessDuelRounds";
         public const string DuelTimeLimitOption = "-phazelessDuelTimeLimit";
@@ -79,6 +81,8 @@ namespace Phazeless.Dungeon
         public float QuitAfter = -1f;
         public bool Autopilot;
         public bool AutoTake;
+        /// <summary>Only this kind of enemy; null: mixed.</summary>
+        public EnemyKind? Enemies;
         /// <summary>Two AI fighters in an arena instead of any of the game's scenes.</summary>
         public (DuelFighter Left, DuelFighter Right)? Duel;
         public (Loadout Left, Loadout Right) DuelLoadouts;
@@ -108,12 +112,12 @@ namespace Phazeless.Dungeon
 
         static bool TryFighter(string s, out DuelFighter fighter, out Loadout loadout)
         {
-            loadout = Loadout.Sword;
+            loadout = s == "ghoul" ? Loadout.Dagger : Loadout.Sword;
             int colon = s.IndexOf(':');
             bool known = colon < 0 || Loadouts.TryParse(s.Substring(colon + 1), out loadout);
             if (colon >= 0) s = s.Substring(0, colon);
-            fighter = s == "autopilot" ? DuelFighter.Autopilot : DuelFighter.Skeleton;
-            return known && (s == "autopilot" || s == "skeleton");
+            fighter = s == "autopilot" ? DuelFighter.Autopilot : s == "ghoul" ? DuelFighter.Ghoul : DuelFighter.Skeleton;
+            return known && (s == "autopilot" || s == "skeleton" || s == "ghoul");
         }
 
         public static DungeonCommandLine Parse(string[] args)
@@ -164,7 +168,15 @@ namespace Phazeless.Dungeon
                         break;
                     case DuelOption:
                         if (TryFighters(next, out var pair, out var holds)) { o.Duel = pair; o.DuelLoadouts = holds; i++; }
-                        else o.Problems.Add($"{DuelOption} wants two of skeleton, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names})");
+                        else o.Problems.Add($"{DuelOption} wants two of skeleton, ghoul, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names})");
+                        break;
+                    case EnemiesOption:
+                        if (next == "mixed" || next == "skeletons" || next == "ghouls")
+                        {
+                            o.Enemies = next == "mixed" ? (EnemyKind?)null : next == "ghouls" ? EnemyKind.Ghoul : EnemyKind.Skeleton;
+                            i++;
+                        }
+                        else o.Problems.Add($"{EnemiesOption} wants mixed, skeletons or ghouls");
                         break;
                     case DuelSeedOption:
                         if (next != null && TryInt(next, out int duelSeed)) { o.DuelSeed = duelSeed; i++; }

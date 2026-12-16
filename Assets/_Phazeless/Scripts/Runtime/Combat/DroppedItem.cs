@@ -59,28 +59,19 @@ namespace Phazeless.Combat
             item.Id = id;
             item.Kind = kind;
             float mass;
-            switch (kind)
+            if (kind == ItemKind.Shield)
             {
-                case ItemKind.Shield:
-                    var tuning = CombatSettings.Active.Shield;
-                    Shield.Looks(go.transform, tuning);
-                    mass = tuning.Mass;
-                    break;
-                case ItemKind.Mace:
-                    MaceBuilder.Looks(go.transform);
-                    MaceBuilder.Colliders(go);
-                    mass = MaceBuilder.Mass;
-                    item._center = new Vector3(0f, 0f, 0.35f);
-                    break;
-                default:
-                    SwordBuilder.Looks(go.transform);
-                    SwordBuilder.BladeCollider(go);
-                    mass = SwordBuilder.Mass;
-                    item._center = new Vector3(0f, 0f, 0.35f);
-                    break;
+                var tuning = CombatSettings.Active.Shield;
+                Shield.Looks(go.transform, tuning);
+                mass = tuning.Mass;
             }
-            if (kind != ItemKind.Shield)
+            else
             {
+                var spec = Weapons.Of(kind);
+                Weapons.Looks(go.transform, spec);
+                Weapons.Colliders(go, spec);
+                mass = spec.Mass;
+                item._center = new Vector3(0f, 0f, spec.Middle);
                 // The grip, which no held weapon needs a collider for: so that this end lies on the floor too.
                 var grip = go.AddComponent<BoxCollider>();
                 grip.center = new Vector3(0f, 0f, 0f);
