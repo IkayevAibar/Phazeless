@@ -1227,6 +1227,7 @@ namespace Phazeless.Tests
             a.Arm.AutoParry = false; // the first blow has to land
             var ledger = new Ledger(skeleton, a);
             var brain = skeleton.Brain;
+            brain.Mind = SkeletonMind.Scripted; // what this one decides; the other mind follows up on whoever lies there
             brain.ShoveSpeed = 0f;
             brain.SwitchMargin = 0.05f;
             yield return RunUntil(() => ledger.Count(skeleton, a) >= 1, 12f);
@@ -1543,6 +1544,7 @@ namespace Phazeless.Tests
             target.Health.MaxHealth = 100000f;
             var ledger = new Ledger(skeleton, target);
             var brain = skeleton.Brain;
+            brain.Mind = SkeletonMind.Scripted; // what this one decides; the other mind follows up on whoever lies there
             brain.ShoveSpeed = 0f;
             yield return RunUntil(() => brain.Phase == SkeletonPhase.WindUp, 12f);
             Assert.AreEqual(SkeletonPhase.WindUp, brain.Phase, "the skeleton did not begin an attack");

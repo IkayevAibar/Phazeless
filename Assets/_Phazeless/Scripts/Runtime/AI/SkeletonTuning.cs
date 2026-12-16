@@ -63,7 +63,7 @@ namespace Phazeless.AI
         [Tooltip("Of being at the distance it strikes from, pressing and waiting.")]
         public float ApproachPressing = 1.5f, ApproachWaiting = 0.45f;
         [Tooltip("Of standing still while it waits: grows by so much a second, up to so much, and goes away again as it walks.")]
-        public float RestlessPerSecond = 0.5f, MostRestless = 0.6f;
+        public float RestlessPerSecond = 0.8f, MostRestless = 0.8f;
         [Tooltip("A step has to be this much better than standing still.")]
         public float WorthMoving = 0.08f;
 

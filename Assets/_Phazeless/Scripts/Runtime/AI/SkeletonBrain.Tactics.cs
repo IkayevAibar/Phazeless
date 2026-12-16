@@ -78,7 +78,8 @@ namespace Phazeless.AI
         SwingKind _answer;          // the swing its last parry was against: the weapon is on that side now
         Health _struckDown;         // the knocked-down target that has had its blow
 
-        bool Tactical => Mind == SkeletonMind.Tactical && CommittedArm;
+        /// <summary>It really thinks this way: the FreeAim combat mode has the Scripted mind only.</summary>
+        public bool Tactical => Mind == SkeletonMind.Tactical && CommittedArm;
 
         void AwakeTactics()
         {
@@ -293,7 +294,7 @@ namespace Phazeless.AI
 
             if (_side == 0) _side = Random01() < 0.5f ? -1 : 1;
             if (Pressing) _restless = 0f;
-            else _restless = Mathf.Clamp(_restless + (_step == 0 ? Tuning.RestlessPerSecond : -0.6f * Tuning.RestlessPerSecond) * Tuning.ThinkEvery, 0f, Tuning.MostRestless);
+            else _restless = Mathf.Clamp(_restless + (_step == 0 ? Tuning.RestlessPerSecond : -0.3f * Tuning.RestlessPerSecond) * Tuning.ThinkEvery, 0f, Tuning.MostRestless);
             float standing = Cost(self, self, best, approach, caution) + _restless + (round != 0 ? 0.6f : 0f);
             float cheapest = float.PositiveInfinity;
             int choice = 0;
@@ -314,7 +315,8 @@ namespace Phazeless.AI
                 choice = k;
                 choiceDir = way;
             }
-            if (choice != 0 && cheapest > standing - Tuning.WorthMoving) choice = 0;
+            // It takes something to get it going, and once it walks it walks a little: no fidgeting.
+            if (choice != 0 && cheapest > standing + (_step == 0 ? -Tuning.WorthMoving : 0.04f)) choice = 0;
             if (choice != _step) _sinceTurn = 0f;
             _step = choice;
             _stepDir = choiceDir;
@@ -368,9 +370,11 @@ namespace Phazeless.AI
             to.y = 0f;
             float d = to.magnitude;
             if (Vector3.Angle(Forward(), to) > AttackFacingAngle) return false;
-            // One blow for somebody who lies there, then it lets it get up.
-            if (down && _struckDown == Target) return false;
-            if (!down && OnItsFeetFor(Target) < GetUpGrace) return false;
+            // One blow for somebody who lies there, then it lets it get up; and whoever is getting up,
+            // or has just come back to life, has its time on its feet.
+            bool lies = down && Target.Ragdoll.IsLimp;
+            if (lies && _struckDown == Target) return false;
+            if (!lies && OnItsFeetFor(Target) < GetUpGrace) return false;
 
             // Where it likes to stand it can strike from, whatever the weapon.
             float far = Mathf.Max(furthest - 0.1f, best + 0.15f) + Tuning.ReachError * (1f - Skill);
@@ -386,7 +390,7 @@ namespace Phazeless.AI
             chance -= 0.45f * caution * danger;
             if (chance < Tuning.StrikeAt) return false;
             if (_circleTime > 0f && _circleTime < CirclePatience) return false; // no room for the swing: it is looking for some
-            return ChooseTheSwing(to, d, best, far, open, down);
+            return ChooseTheSwing(to, d, best, far, open, lies);
         }
 
         /// <summary>False: every swing it could make would go through a friend.</summary>

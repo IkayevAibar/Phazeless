@@ -680,6 +680,7 @@ namespace Phazeless.Tests
             yield return null;
 
             var skeleton = SkeletonOf(host);
+            skeleton.Brain.Mind = SkeletonMind.Scripted; // it stands still enough to be cut down blow by blow
             var shown = On(client, skeleton);
             Assert.AreEqual(health, skeleton.Health.MaxHealth, "the networked skeleton's health on the host");
             Assert.AreEqual(health, skeleton.Health.Current);
