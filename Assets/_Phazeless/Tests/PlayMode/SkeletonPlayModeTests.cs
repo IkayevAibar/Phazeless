@@ -1053,6 +1053,49 @@ namespace Phazeless.Tests
                 new Hugged { ShoveSpeed = 4.5f, HardShoveSpeed = 7f, Shoves = 1, Running = true, MinBlows = 0, MinDamage = -1f, MinAttacks = 6, MinWalked = 25f, LongestPinned = 15f }, at => at.z < -0.2f);
         }
 
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Skeleton_WithAShove_NeverShovesInTheFrameItBeginsToStrike()
+        {
+            // Twenty such fights at once, far apart. Before the Tactical mind kept the two apart, one
+            // fight in seven or so had a shove in the very frame in which an attack began (4 of 30).
+            const int fights = 20;
+            var all = new List<Fighter>();
+            for (int i = 0; i < fights; i++)
+            {
+                var at = new Vector3(40f * (i % 5), 0f, 40f * (i / 5));
+                MakeBox("Floor of its own", at + new Vector3(0f, -0.25f, 0f), new Vector3(38f, 0.5f, 38f), loose: false);
+                MakeBox("Wall", at + new Vector3(0f, 1.25f, -0.85f), new Vector3(24f, 2.5f, 0.5f), loose: false);
+            }
+            Physics.SyncTransforms();
+            for (int i = 0; i < fights; i++)
+            {
+                var at = new Vector3(40f * (i % 5), 0f, 40f * (i / 5));
+                var s = MakeSkeleton("Skeleton", at + new Vector3(0f, 0f, -0.25f), 0f, i + 1);
+                var h = MakeCharacter("Hugger", at + new Vector3(0f, 0f, 1.7f), 180f, Faction.Players);
+                h.Health.MaxHealth = 100000f;
+                s.Brain.ShoveSpeed = 4.5f;
+                s.Brain.HardShoveSpeed = 7f;
+                h.Feed.Source = WalkInto(h, s, run: true);
+                all.Add(s);
+            }
+            int shoves = 0, inAnAttack = 0;
+            var seen = new int[fights];
+            yield return Run(30f, () =>
+            {
+                for (int i = 0; i < fights; i++)
+                {
+                    var brain = all[i].Brain;
+                    if (brain.Shoves == seen[i]) continue;
+                    seen[i] = brain.Shoves;
+                    shoves++;
+                    if (brain.Phase == SkeletonPhase.WindUp || brain.Phase == SkeletonPhase.Cut) inAnAttack++;
+                }
+            });
+            Debug.Log($"[TEST] {shoves} shoves in {fights} fights, {inAnAttack} of them in an attack");
+            Assert.That(shoves, Is.GreaterThan(3 * fights), "hardly any shoves: this shows nothing");
+            Assert.AreEqual(0, inAnAttack, "a skeleton shoved its target in an attack of its own");
+        }
+
         [UnityTest]
         public IEnumerator Skeleton_HeldOffItsFeetByAnotherBody_IsNotHelplessForGood()
         {

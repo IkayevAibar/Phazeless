@@ -386,7 +386,7 @@ namespace Phazeless.Combat
                 Shield = Shield.Build(this, _ragdoll, ShieldRules, normal.normalized);
                 _shieldHand = HangingHand;
             }
-            Sword = Loadout.HasMace() ? MaceBuilder.Build(_ragdoll, pointing) : SwordBuilder.Build(_ragdoll, pointing);
+            Sword = Weapons.Build(Loadout.Weapon(), _ragdoll, pointing);
             Sword.Arm = this;
             Sword.Mode = Mode;
         }
@@ -397,6 +397,7 @@ namespace Phazeless.Combat
             if (!Committed || Sword == null) return;
             BlowsAbsorbed++;
             if (onShield) impact *= ShieldRules.DrainFactor;
+            else impact *= Sword.Stats.GuardWear;
             GuardStability = Mathf.Max(0f, GuardStability - impact * Sword.GuardRules.DrainPerImpact);
             if (GuardStability <= Sword.GuardRules.BrokenAt) GuardBroken = true;
         }
@@ -588,7 +589,7 @@ namespace Phazeless.Combat
             if (Committed)
             {
                 Sword.CanDamage = active && !rebounding && Swing.IsLive;
-                Sword.StrikeMultiplier = Swing.DamageMultiplier;
+                Sword.StrikeMultiplier = Swing.DamageMultiplier * Sword.Stats.StrengthOf(Swing.Kind);
                 Sword.StrikeKind = Swing.Kind;
             }
 

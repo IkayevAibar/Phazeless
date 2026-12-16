@@ -144,15 +144,15 @@ namespace Phazeless.Tests
         public IEnumerator AiDuel_EveryLoadoutAgainstEveryOther_AlwaysEnds()
         {
             var lines = new List<string>();
-            for (int l = 0; l < Loadouts.Count; l++)
-                for (int r = l; r < Loadouts.Count; r++)
+            for (int l = 0; l < Loadouts.All.Length; l++)
+                for (int r = l; r < Loadouts.All.Length; r++)
                 {
                     yield return Clear();
-                    _duel = AiDuel.Create(Vector3.zero, DuelFighter.Skeleton, DuelFighter.Skeleton, 1 + l * 4 + r, 120f, (Loadout)l, (Loadout)r);
+                    _duel = AiDuel.Create(Vector3.zero, DuelFighter.Skeleton, DuelFighter.Skeleton, 1 + l * 4 + r, 120f, Loadouts.All[l], Loadouts.All[r]);
                     double giveUp = Time.timeAsDouble + 125f;
                     while (!_duel.IsOver && Time.timeAsDouble < giveUp) yield return null;
                     lines.Add(_duel.Summary());
-                    Assert.AreEqual(((Loadout)l, (Loadout)r), (_duel.Left.Loadout, _duel.Right.Loadout));
+                    Assert.AreEqual((Loadouts.All[l], Loadouts.All[r]), (_duel.Left.Loadout, _duel.Right.Loadout));
                     AssertSound(_duel, 120f);
                     Assert.AreNotEqual(DuelOutcome.DrawOnTime, _duel.Outcome, "nobody could win: " + _duel.Summary());
                 }

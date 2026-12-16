@@ -91,12 +91,13 @@ namespace Phazeless.Net
     /// its NetCharacterInfo, what its player wants in the intent. A shield needs nothing in the
     /// pose: it is part of the forearm. 6 - the type of a hit's damage goes with its number. 7 - items: phz.items, phz.imove,
     /// phz.take, a character's empty hands (NetCharacterInfo.EmptyHanded), and the press bit
-    /// beside the loadout in the intent.
+    /// beside the loadout in the intent. 8 - the dagger, the second kind of enemy
+    /// (NetCharacterInfo.Enemy), and other numbers for an item's kind and the press bit.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 7;
+        public const ushort Version = 8;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
@@ -144,6 +145,8 @@ namespace Phazeless.Net
         public const byte IntentSwingIsWorld = 16;
         public const byte IntentThrust = 32;
         public const byte IntentHeavy = 64;
+        /// <summary>Beside the loadout in the intent: turns over with every press of a weapon key.</summary>
+        public const byte LoadoutPressed = 128;
 
         const float Sqrt2 = 1.41421356f;
         const uint IdentityRotation = 3u << 30 | 512u << 20 | 512u << 10 | 512u; // largest = w, the others about 0

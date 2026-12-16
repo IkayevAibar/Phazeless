@@ -203,7 +203,7 @@ namespace Phazeless.Tests
                 {
                     var arm = brain.GetComponent<SwordArmController>();
                     Assert.IsTrue(arm.EnsureInitialized());
-                    if (CombatSettings.CurrentMode == CombatMode.Committed) Assert.AreEqual(Loadouts.FromSeed(brain.Seed), arm.Loadout);
+                    if (CombatSettings.CurrentMode == CombatMode.Committed) Assert.AreEqual(Enemies.LoadoutFor(brain.Kind, brain.Seed), arm.Loadout);
                     Assert.AreEqual(arm.Loadout.HasShield(), arm.Shield != null);
                     held.Add(arm.Loadout);
                 }
@@ -226,7 +226,10 @@ namespace Phazeless.Tests
                 CollectionAssert.AreEqual(first, again, $"seed {seed}");
                 all.UnionWith(first);
             }
-            Assert.AreEqual(Loadouts.Count, all.Count, string.Join(", ", all));
+            // Every one that some kind of enemy may hold.
+            var held = new HashSet<Loadout>();
+            foreach (var kind in Enemies.All) held.UnionWith(kind.Holds);
+            CollectionAssert.AreEquivalent(held, all, string.Join(", ", all));
         }
 
         [UnityTest, InCombatMode(CombatMode.FreeAim)]

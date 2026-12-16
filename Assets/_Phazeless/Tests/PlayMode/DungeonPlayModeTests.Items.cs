@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
+using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
 using Phazeless.Dungeon;
@@ -35,6 +37,9 @@ namespace Phazeless.Tests
             go.SetActive(true);
             return boot;
         }
+
+        /// <summary>Every kind of thing that can lie on the floor.</summary>
+        static readonly ItemKind[] EveryItem = Weapons.All.Select(w => w.Kind).Append(ItemKind.Shield).ToArray();
 
         static int CountItems(ItemField field, ItemKind kind)
         {
@@ -78,7 +83,7 @@ namespace Phazeless.Tests
                 p.RoomCount = 3;
                 run.Parameters = p;
                 run.Seed = 21;
-                run.SkeletonLoadout = _ => loadout;
+                run.EnemyLoadout = (_, __) => loadout;
                 run.StartFloor(0);
                 yield return Run(1f);
                 Assert.AreEqual(0, run.Items.Items.Count, "something lies about before anybody died");
@@ -137,6 +142,83 @@ namespace Phazeless.Tests
             AssertNoErrors("dropped items");
         }
 
+        // ------------------------------------------------------------------ who is in the rooms
+
+        [Test]
+        public void EnemyMix_ComesFromTheSeed_NoneInTheFirstRoom_AndNeverMoreThanHalfOfARoom()
+        {
+            int enemies = 0, ghouls = 0, floorsWithout = 0;
+            const int seeds = 60;
+            for (int seed = 1; seed <= seeds; seed++)
+                foreach (int floor in new[] { 0, 2 })
+                {
+                    var p = DungeonParameters.Default;
+                    p.Floor = floor;
+                    var layout = DungeonGenerator.Generate(seed, p);
+                    int here = 0, firstRoom = -1;
+                    for (int r = 0; r < layout.Rooms.Count; r++)
+                    {
+                        int n = layout.Rooms[r].EnemySpawns.Count, inRoom = 0;
+                        if (n > 0 && firstRoom < 0) firstRoom = r;
+                        for (int i = 0; i < n; i++)
+                        {
+                            var kind = EnemyMix.At(layout, r, i);
+                            Assert.AreEqual(kind, EnemyMix.At(DungeonGenerator.Generate(seed, p), r, i), "not from the seed alone");
+                            if (kind == EnemyKind.Ghoul) inRoom++;
+                        }
+                        enemies += n;
+                        here += inRoom;
+                        Assert.That(inRoom, Is.LessThanOrEqualTo(n / 2), $"seed {seed}, room {r}");
+                        if (floor == 0 && r == firstRoom) Assert.AreEqual(0, inRoom, "a ghoul in the first room with enemies");
+                    }
+                    ghouls += here;
+                    if (here == 0) floorsWithout++;
+                }
+            Debug.Log($"[TEST] enemy mix: {ghouls} ghouls among {enemies} enemies of {2 * seeds} floors, {floorsWithout} floors without one");
+            Assert.That((float)ghouls / enemies, Is.InRange(0.12f, 0.4f));
+            Assert.That(floorsWithout, Is.LessThan(seeds / 2));
+        }
+
+        [UnityTest]
+        public IEnumerator Ghouls_StandWhereTheMixSays_DropTheirDaggers_AndThePlayerFightsWithOne()
+        {
+            var boot = MakeBootstrap(12, noEnemies: false);
+            boot.Run.EnemyAt = (_, __, index) => index == 0 ? EnemyKind.Ghoul : EnemyKind.Skeleton;
+            boot.Run.StartFloor(0);
+            yield return Run(0.6f);
+            SkeletonBrain ghoul = null;
+            foreach (var room in boot.Run.Skeletons)
+                for (int i = 0; i < room.Count; i++)
+                {
+                    Assert.AreEqual(i == 0 ? EnemyKind.Ghoul : EnemyKind.Skeleton, room[i].Kind);
+                    Assert.AreEqual(Enemies.Of(room[i].Kind).MaxHealth, room[i].GetComponent<Health>().MaxHealth, 0.01f);
+                    if (i == 0) Assert.AreEqual(Loadout.Dagger, room[i].GetComponent<SwordArmController>().Loadout);
+                    if (i == 0 && ghoul == null) ghoul = room[i];
+                }
+            Assert.IsNotNull(ghoul);
+            Kill(ghoul.GetComponent<Health>());
+            yield return RunUntil(() => AllAtRest(boot.Run.Items), 8f);
+            Assert.AreEqual(1, CountItems(boot.Run.Items, ItemKind.Dagger), "a dead ghoul drops its dagger");
+
+            DroppedItem dagger = null;
+            yield return LayBefore(boot, ItemKind.Dagger, 0.9f, 0f, i => dagger = i);
+            var hands = boot.Player.GetComponent<ItemHands>();
+            yield return RunUntil(() => hands.Focus == dagger, 2f);
+            Assert.AreEqual(dagger, hands.Focus);
+            StringAssert.Contains("dagger", hands.Prompt);
+            Assert.IsTrue(hands.Take());
+            yield return Run(0.5f);
+            var arm = boot.Player.GetComponent<SwordArmController>();
+            Assert.AreEqual(Loadout.Dagger, arm.Loadout);
+            Assert.AreEqual(Weapons.Of(ItemKind.Dagger).Length, arm.Sword.Length);
+            Assert.AreEqual(1, CountItems(boot.Run.Items, ItemKind.Sword), "its sword does not lie on the floor");
+            boot.Run.NextFloor();
+            yield return Run(0.6f);
+            Assert.AreEqual(Loadout.Dagger, boot.Player.GetComponent<SwordArmController>().Loadout, "the next floor took it away");
+            Object.Destroy(boot.gameObject);
+            AssertNoErrors("ghouls and daggers");
+        }
+
         [UnityTest, InCombatMode(CombatMode.FreeAim)]
         public IEnumerator Items_InTheFreeAimMode_NothingIsDropped_AndTheDeadKeepTheirSwords()
         {
@@ -149,6 +231,13 @@ namespace Phazeless.Tests
             yield return Run(0.5f);
             Assert.AreEqual(0, run.Items.Items.Count);
             Assert.IsFalse(brain.GetComponent<SwordArmController>().EmptyHanded);
+            for (int floor = 0; floor < 4; floor++)
+            {
+                run.StartFloor(floor);
+                foreach (var room in run.Skeletons)
+                    foreach (var b in room) Assert.AreEqual(EnemyKind.Skeleton, b.Kind, "a ghoul in the old mode");
+                yield return null;
+            }
             Object.Destroy(run.gameObject);
             AssertNoErrors("free aim");
         }
@@ -171,13 +260,13 @@ namespace Phazeless.Tests
             float[] pushed = new float[2];
             for (int pass = 0; pass < 2; pass++)
             {
-                for (int kind = 0; kind < 3; kind++)
+                foreach (var kind in EveryItem)
                 {
                     yield return Run(1.5f);
                     var chest = body.Part(BodyPartId.Chest).Body;
                     var before = chest.position;
                     var from = before + Vector3.left * 1.2f;
-                    var item = boot.Run.Items.Drop((ItemKind)kind, new ItemPose { Position = from, Rotation = Quaternion.LookRotation(Vector3.right), Velocity = new Vector3(6f, 1f, 0f) });
+                    var item = boot.Run.Items.Drop(kind, new ItemPose { Position = from, Rotation = Quaternion.LookRotation(Vector3.right), Velocity = new Vector3(6f, 1f, 0f) });
                     item.Body.mass = 20f; // or even a solid one would hardly be noticed
                     if (pass == 1) foreach (var c in item.GetComponentsInChildren<Collider>()) c.excludeLayers = 0;
                     float furthest = 0f;
@@ -207,7 +296,7 @@ namespace Phazeless.Tests
                 if (pass == 1)
                 {
                     for (int i = 0; i < 9; i++)
-                        boot.Run.Items.Drop((ItemKind)(i % 3), new ItemPose { Position = start + ahead * (0.6f + 0.2f * i) + Vector3.down * 0.5f, Rotation = Quaternion.Euler(0f, 40f * i, 90f) });
+                        boot.Run.Items.Drop(EveryItem[i % EveryItem.Length], new ItemPose { Position = start + ahead * (0.6f + 0.2f * i) + Vector3.down * 0.5f, Rotation = Quaternion.Euler(0f, 40f * i, 90f) });
                     yield return RunUntil(() => AllAtRest(boot.Run.Items), 8f);
                 }
                 double began = Time.timeAsDouble;

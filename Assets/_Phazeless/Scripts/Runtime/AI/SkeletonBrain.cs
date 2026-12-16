@@ -98,6 +98,9 @@ namespace Phazeless.AI
     [DisallowMultipleComponent]
     public partial class SkeletonBrain : MonoBehaviour
     {
+        /// <summary>Which kind of enemy it is the mind of (<see cref="Enemies"/>).</summary>
+        public EnemyKind Kind { get; internal set; }
+
         [Header("Senses")]
         [Tooltip("Metres. A living hostile character this close becomes the target.")]
         public float AggroRange = DefaultAggroRange;
@@ -361,6 +364,7 @@ namespace Phazeless.AI
 
             // The shove, for a skeleton that has one (ShoveSpeed; by default it has none, and
             // nothing of this is counted or kept).
+            int shoves = Shoves;
             if (ShoveSpeed > 0f) ShoveOffATargetOnTopOfIt(dir, distance, attacking, dt);
             else
             {
@@ -380,7 +384,7 @@ namespace Phazeless.AI
             if (Tactical)
             {
                 if (!Fight(ref intent, dir, distance, dt)) Move(ref intent, dir, distance, dt);
-                else if (_strike && _cooldown <= 0f && ArmReady()) Strike(ref intent);
+                else if (_strike && _cooldown <= 0f && ArmReady() && Shoves == shoves) Strike(ref intent); // (not in the very frame of a shove)
                 return intent;
             }
             Move(ref intent, dir, distance, dt);

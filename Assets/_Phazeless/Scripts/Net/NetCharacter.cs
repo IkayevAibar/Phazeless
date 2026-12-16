@@ -29,6 +29,8 @@ namespace Phazeless.Net
         public bool Armed;
         /// <summary>What it holds, if armed. The host changes it when the character takes something else in hand.</summary>
         public Loadout Loadout;
+        /// <summary>Which kind of enemy, if it is one (Kind Skeleton means any of them).</summary>
+        public EnemyKind Enemy;
         /// <summary>It has let go of that (a dead skeleton in the dungeon): nothing is seen in its hands.</summary>
         public bool EmptyHanded;
         /// <summary>
@@ -44,11 +46,12 @@ namespace Phazeless.Net
             serializer.SerializeValue(ref Slot);
             serializer.SerializeValue(ref Armed);
             serializer.SerializeValue(ref Loadout);
+            serializer.SerializeValue(ref Enemy);
             serializer.SerializeValue(ref EmptyHanded);
             serializer.SerializeValue(ref Epoch);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && EmptyHanded == other.EmptyHanded && Epoch == other.Epoch;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Enemy == other.Enemy && EmptyHanded == other.EmptyHanded && Epoch == other.Epoch;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
         public override int GetHashCode() => ((int)Kind << 16) ^ ((int)Loadout << 12) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
@@ -318,11 +321,12 @@ namespace Phazeless.Net
             Body.SetActive(false);
             Body.transform.SetParent(transform, false);
             Ragdoll = Body.AddComponent<ActiveRagdoll>();
-            if (info.Kind == NetCharacterKind.Skeleton) SkeletonBuilder.ApplyLook(Ragdoll);
+            if (info.Kind == NetCharacterKind.Skeleton) Enemies.ApplyLook(Ragdoll, info.Enemy);
             else Ragdoll.ClothesColor = info.Kind == NetCharacterKind.Player
                 ? PlayerColors[Mathf.Clamp(info.Slot, 0, PlayerColors.Length - 1)]
                 : DummyColor;
             Body.SetActive(true);
+            if (info.Kind == NetCharacterKind.Skeleton) Enemies.Adorn(Ragdoll, info.Enemy);
 
             bool localPlayer = info.Kind == NetCharacterKind.Player && IsOwner;
             if (IsServer)
@@ -348,10 +352,8 @@ namespace Phazeless.Net
                 {
                     // As SkeletonBuilder.Build makes an offline one. Whoever spawned it sets its
                     // health, respawn delay and seed (SandboxNetwork).
-                    Health.MaxHealth = SkeletonBuilder.DefaultMaxHealth;
-                    Health.Takes = CombatSettings.Active.SkeletonTakes.Clone();
-                    Driver = Body.AddComponent<CharacterIntentDriver>();
-                    Brain = Body.AddComponent<SkeletonBrain>();
+                    Brain = Enemies.Animate(Body, info.Enemy);
+                    Driver = Body.GetComponent<CharacterIntentDriver>();
                     Brain.Seed = info.Slot + 1;
                 }
                 Health.Damaged += OnHostDamaged;
@@ -702,7 +704,7 @@ namespace Phazeless.Net
                 writer.WriteValueSafe(SwingUnits(_sentSwingY));
                 writer.WriteValueSafe(_sentLimpCount);
                 writer.WriteValueSafe(_sentShoveCount);
-                writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | (Loadouts.Presses & 1) << 2));
+                writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | ((Loadouts.Presses & 1) != 0 ? NetProtocol.LoadoutPressed : 0)));
                 if (Session.SendIntent(writer)) IntentsSent++;
             }
         }
@@ -763,9 +765,9 @@ namespace Phazeless.Net
             _lastShoveCount = shoveCount;
             // It goes on saying the same, so that no lost packet matters: only a change of it is a
             // key pressed. (Taken for a wish every time, it would undo every weapon picked up.)
-            if (Loadouts.IsKnown((byte)(loadout & ~4)))
+            if (Loadouts.IsKnown((byte)(loadout & ~NetProtocol.LoadoutPressed)))
             {
-                if (SwordArm != null && (!_wantKnown || (loadout != _lastWant && Session.World.WeaponKeys))) SwordArm.Want((Loadout)(loadout & 3));
+                if (SwordArm != null && (!_wantKnown || (loadout != _lastWant && Session.World.WeaponKeys))) SwordArm.Want((Loadout)(loadout & ~NetProtocol.LoadoutPressed));
                 _wantKnown = true;
                 _lastWant = loadout;
             }

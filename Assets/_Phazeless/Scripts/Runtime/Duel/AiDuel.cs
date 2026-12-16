@@ -16,6 +16,8 @@ namespace Phazeless.Duel
         Skeleton,
         /// <summary>A player's body played by <see cref="DungeonAutopilot"/>, with a player's health.</summary>
         Autopilot,
+        /// <summary>The other enemy: the same brain with a ghoul's numbers and body.</summary>
+        Ghoul,
     }
 
     public enum DuelOutcome
@@ -153,10 +155,11 @@ namespace Phazeless.Duel
             go.transform.SetParent(transform, false);
             go.transform.SetPositionAndRotation(transform.position + at, Quaternion.Euler(0f, yaw, 0f));
             var side = new DuelSide { Kind = kind, Body = go };
-            if (kind == DuelFighter.Skeleton)
+            if (kind != DuelFighter.Autopilot)
             {
                 // The second one darker, to tell them apart.
-                side.Brain = SkeletonBuilder.Build(go, seed, look: second ? new Color(0.55f, 0.30f, 0.26f) : SkeletonBuilder.BoneColor, loadout: loadout);
+                side.Brain = SkeletonBuilder.Build(go, seed, look: second && kind == DuelFighter.Skeleton ? new Color(0.55f, 0.30f, 0.26f) : (Color?)null, loadout: loadout,
+                    kind: kind == DuelFighter.Ghoul ? EnemyKind.Ghoul : EnemyKind.Skeleton);
                 side.Health = go.GetComponent<Health>();
                 side.Arm = go.GetComponent<SwordArmController>();
             }

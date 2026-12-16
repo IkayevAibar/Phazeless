@@ -81,7 +81,7 @@ namespace Phazeless.Character
         /// Builds the body under <paramref name="root"/>, with the feet at the root's position.
         /// Returns parts indexed by (int)BodyPartId.
         /// </summary>
-        public static BodyPart[] Build(Transform root, Color clothes, Color skin, PhysicsMaterial material)
+        public static BodyPart[] Build(Transform root, Color clothes, Color skin, PhysicsMaterial material, BodyShape shape = null)
         {
             var parts = new BodyPart[Specs.Length];
             var clothesMat = MakeMaterial(clothes);
@@ -98,7 +98,7 @@ namespace Phazeless.Character
                 visual.name = "Visual";
                 visual.transform.SetParent(go.transform, false);
                 visual.transform.localPosition = spec.VisualOffset;
-                visual.transform.localScale = spec.VisualScale;
+                visual.transform.localScale = shape != null ? Vector3.Scale(spec.VisualScale, shape[spec.Id]) : spec.VisualScale;
                 visual.GetComponent<Renderer>().sharedMaterial = spec.Skin ? skinMat : clothesMat;
                 var col = visual.GetComponent<Collider>();
                 col.sharedMaterial = material;

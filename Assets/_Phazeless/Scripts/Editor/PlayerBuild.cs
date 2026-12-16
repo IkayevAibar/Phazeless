@@ -23,6 +23,16 @@ namespace Phazeless.EditorTools
             if (!BuildWindowsDev()) EditorApplication.Exit(1);
         }
 
+        /// <summary>From the command line: build somewhere else (the game in the usual place may be running).</summary>
+        public const string PathOption = "-phazelessBuildTo";
+
+        static string OutputPath()
+        {
+            var args = System.Environment.GetCommandLineArgs();
+            int i = System.Array.IndexOf(args, PathOption);
+            return i >= 0 && i + 1 < args.Length ? System.IO.Path.Combine(args[i + 1], "Phazeless.exe") : WindowsDevPath;
+        }
+
         public static bool BuildWindowsDev()
         {
             // Every material is copied from this asset at runtime. Without it the player has no
@@ -39,7 +49,7 @@ namespace Phazeless.EditorTools
             var options = new BuildPlayerOptions
             {
                 scenes = scenes,
-                locationPathName = WindowsDevPath,
+                locationPathName = OutputPath(),
                 target = BuildTarget.StandaloneWindows64,
                 targetGroup = BuildTargetGroup.Standalone,
                 options = BuildOptions.Development,

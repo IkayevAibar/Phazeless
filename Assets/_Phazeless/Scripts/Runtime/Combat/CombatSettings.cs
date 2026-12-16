@@ -21,11 +21,12 @@ namespace Phazeless.Combat
 
         [Tooltip("Committed: swings, automatic parry, poise, two health pools. FreeAim: the mouse carries the blade, as before.")]
         public CombatMode Mode = CombatMode.Committed;
-        [Tooltip("Keys 1 to 4 change what the player holds in the dungeon too (for testing). Off: there one fights with what one finds. " +
+        [Tooltip("The number keys change what the player holds in the dungeon too (for testing). Off: there one fights with what one finds. " +
                  "The command line's -phazelessWeaponKeys turns it on as well. The sandbox always has the keys.")]
         public bool WeaponKeysInDungeon;
         public WeaponStats Sword = new WeaponStats();
         public WeaponStats Mace = WeaponStats.NewMace();
+        public WeaponStats Dagger = WeaponStats.NewDagger();
         public ShieldTuning Shield = new ShieldTuning();
         public DamageTuning Damage = new DamageTuning();
         public PoiseTuning Poise = new PoiseTuning();
@@ -35,6 +36,9 @@ namespace Phazeless.Combat
         public DamageResistance PlayerTakes = new DamageResistance();
         public DamageResistance SkeletonTakes = DamageResistance.NewBones();
         public AI.SkeletonTuning Skeletons = new AI.SkeletonTuning();
+        [Tooltip("The same for a ghoul: flesh, which an edge and a point go into.")]
+        public DamageResistance GhoulTakes = new DamageResistance { Blunt = 0.9f, Cutting = 1.15f, Piercing = 1.4f };
+        public AI.SkeletonTuning Ghouls = AI.SkeletonTuning.NewGhoul();
 
         static CombatSettings s_active;
         static CombatMode? s_mode;
@@ -49,7 +53,7 @@ namespace Phazeless.Combat
             s_dungeonKeys = null;
         }
 
-        /// <summary>Do keys 1 to 4 change weapons in the dungeon (the asset, or <see cref="WeaponKeysOption"/>)? In co-op the host's answer counts.</summary>
+        /// <summary>Do the number keys change weapons in the dungeon (the asset, or <see cref="WeaponKeysOption"/>)? In co-op the host's answer counts.</summary>
         public static bool DungeonWeaponKeys
         {
             get

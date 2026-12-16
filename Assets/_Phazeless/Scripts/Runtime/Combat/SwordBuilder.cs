@@ -5,8 +5,8 @@ using UnityEngine;
 namespace Phazeless.Combat
 {
     /// <summary>
-    /// Builds a placeholder arming sword out of primitives and puts it in a ragdoll's right hand
-    /// (the end of LowerArmR). Like the body, it is replaced by a real mesh later.
+    /// The arming sword (a placeholder out of primitives, to be replaced by a real mesh later), and
+    /// how any weapon is put in a ragdoll's right hand (the end of LowerArmR).
     ///
     /// Physics choices:
     ///  - 1.2 kg with the centre of mass and inertia of a real sword set by hand. Left to Unity,
@@ -40,48 +40,28 @@ namespace Phazeless.Combat
         const float BladeColliderThickness = 0.04f;
         const float BladeColliderWidth = 0.06f;
 
-        /// <param name="rotation">How it points now; without one along the forearm's +Z, whatever pose the arm is in.</param>
-        public static Sword Build(ActiveRagdoll wielder, Quaternion? rotation = null)
+        static readonly Color SteelColor = new Color(0.78f, 0.80f, 0.84f), DarkColor = new Color(0.20f, 0.15f, 0.11f);
+
+        /// <summary>
+        /// The sword among the <see cref="Weapons"/>. Balance point about 10 cm in front of the
+        /// crossguard. About the centre of mass a real arming sword has roughly 0.09 kg*m^2 across
+        /// the blade; around the blade's own axis it is almost nothing, which is raised here so the
+        /// wrist drive stays well conditioned. Only the crossguard is solid besides the blade: it
+        /// catches things and does no damage.
+        /// </summary>
+        internal static readonly WeaponSpec Spec = new WeaponSpec
         {
-            var go = InHand(wielder, "Sword", rotation);
-
-            var guard = Looks(go.transform);
-            Hand(go.transform, wielder);
-            var blade = BladeCollider(go);
-            guard.sharedMaterial = blade.sharedMaterial;
-
-            // Balance point about 10 cm in front of the crossguard. About the centre of mass a real
-            // arming sword has roughly 0.09 kg*m^2 across the blade; around the blade's own axis it is
-            // almost nothing, which is raised here so the wrist drive stays well conditioned.
-            return Hold(go, wielder, blade, BladeStart + BladeLength, Mass, 0.20f, new Vector3(0.09f, 0.09f, 0.02f));
-        }
-
-        /// <summary>What a sword looks like, without a hand. Returns the crossguard's collider, the only one of these.</summary>
-        internal static Collider Looks(Transform sword)
-        {
-            var steel = new Color(0.78f, 0.80f, 0.84f);
-            var dark = new Color(0.20f, 0.15f, 0.11f);
-
-            // Visuals. Only the crossguard keeps its primitive collider.
-            Visual(sword, "Blade", PrimitiveType.Cube, new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f),
-                new Vector3(BladeVisualThickness, BladeWidth, BladeLength), Quaternion.identity, steel, false);
-            Visual(sword, "Grip", PrimitiveType.Capsule, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength * 0.5f),
-                new Vector3(0.032f, GripLength * 0.5f, 0.032f), Quaternion.Euler(90f, 0f, 0f), dark, false);
-            Visual(sword, "Pommel", PrimitiveType.Sphere, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength - 0.015f),
-                Vector3.one * 0.05f, Quaternion.identity, steel, false);
-            return Visual(sword, "Guard", PrimitiveType.Cube, new Vector3(0f, 0f, GuardZ),
-                new Vector3(0.03f, 0.20f, 0.03f), Quaternion.identity, dark, true).GetComponent<Collider>();
-        }
-
-        internal static BoxCollider BladeCollider(GameObject go)
-        {
-            // Colliders: the blade (deals damage) and the crossguard (catches things, no damage).
-            var blade = go.AddComponent<BoxCollider>();
-            blade.center = new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f);
-            blade.size = new Vector3(BladeColliderThickness, BladeColliderWidth, BladeLength);
-            blade.sharedMaterial = Steel();
-            return blade;
-        }
+            Kind = ItemKind.Sword, Name = "sword", Stats = s => s.Sword,
+            Mass = Mass, Balance = 0.20f, BladeStart = BladeStart, Length = BladeStart + BladeLength, Inertia = new Vector3(0.09f, 0.09f, 0.02f),
+            Blade = new Bounds(new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f), new Vector3(BladeColliderThickness, BladeColliderWidth, BladeLength)),
+            Looks = new[]
+            {
+                new WeaponPiece("Blade", PrimitiveType.Cube, new Vector3(0f, 0f, BladeStart + BladeLength * 0.5f), new Vector3(BladeVisualThickness, BladeWidth, BladeLength), SteelColor),
+                new WeaponPiece("Grip", PrimitiveType.Capsule, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength * 0.5f), new Vector3(0.032f, GripLength * 0.5f, 0.032f), DarkColor, new Vector3(90f, 0f, 0f)),
+                new WeaponPiece("Pommel", PrimitiveType.Sphere, new Vector3(0f, 0f, GuardZ - 0.015f - GripLength - 0.015f), Vector3.one * 0.05f, SteelColor),
+                new WeaponPiece("Guard", PrimitiveType.Cube, new Vector3(0f, 0f, GuardZ), new Vector3(0.03f, 0.20f, 0.03f), DarkColor, solid: true),
+            },
+        };
 
         /// <summary>An empty object at the end of the right forearm, not yet a body.</summary>
         internal static GameObject InHand(ActiveRagdoll wielder, string name, Quaternion? rotation)

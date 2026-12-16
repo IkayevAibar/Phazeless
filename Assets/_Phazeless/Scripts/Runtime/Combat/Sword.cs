@@ -28,8 +28,8 @@ namespace Phazeless.Combat
     /// numbers in <see cref="DamageRules"/> and <see cref="Stats"/>), and a blow on a sword also
     /// costs its holder guard stability (SwordArmController.AbsorbBlow). A shield counts as a weapon there.
     ///
-    /// In that mode it may also be a mace (<see cref="Loadout"/>, built by <see cref="MaceBuilder"/>):
-    /// the same component with other <see cref="Stats"/>, another shape and a <see cref="Head"/>.
+    /// In that mode it may also be a mace (<see cref="Loadout"/>, built by <see cref="Weapons"/>) or
+    /// any other weapon: the same component with other <see cref="Stats"/>, another shape and perhaps a <see cref="Head"/>.
     /// </summary>
     [DisallowMultipleComponent]
     public class Sword : MonoBehaviour

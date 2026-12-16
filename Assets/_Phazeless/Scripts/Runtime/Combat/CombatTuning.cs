@@ -46,7 +46,7 @@ namespace Phazeless.Combat
 
     /// <summary>
     /// What makes one weapon different from another in <see cref="CombatMode.Committed"/>. The
-    /// values here are the sword's; <see cref="NewMace"/> has the mace's.
+    /// values here are the sword's; <see cref="NewMace"/> has the mace's, and so on.
     /// </summary>
     [System.Serializable]
     public class WeaponStats
@@ -72,6 +72,10 @@ namespace Phazeless.Combat
 
         [Tooltip("All its damage, times this.")]
         public float DamageFactor = 0.88f;
+        [Tooltip("Times the damage of its heavy swing and of its thrust, on top of SwingTuning's multipliers: what it is good at.")]
+        public float HeavyStrength = 1f, ThrustStrength = 1f;
+        [Tooltip("Times what it costs its own wielder's guard to parry with it. Above 1: a poor guard.")]
+        public float GuardWear = 1f;
         [Tooltip("Times what a blow of it on a weapon or a shield takes from the guard.")]
         public float GuardDamage = 1f;
         [Tooltip("m/s the whole body behind a weapon or a shield is shoved back, per m/s of impact.")]
@@ -107,6 +111,31 @@ namespace Phazeless.Combat
             HeadStart = 0.74f,
             HaftFactor = 0.25f,
         };
+
+        /// <summary>
+        /// A dagger: quick to swing, quicker to recover, little behind a cut and nothing that moves
+        /// a guard; its thrust is what it is for. Parrying with so short a blade wears the guard out.
+        /// </summary>
+        public static WeaponStats NewDagger() => new WeaponStats
+        {
+            SwingRate = 1.5f,
+            EndSlowdown = 0.35f,
+            RecoveryFactor = 0f,
+            ReboundFactor = 1f,
+            TurnFactor = 1.3f,
+            SweetStart = 0.25f,
+            SweetEnd = 1f,
+            Cut = new DamageSplit(0.05f, 0.95f, 0f),
+            Heavy = new DamageSplit(0.1f, 0.9f, 0f),
+            Thrust = new DamageSplit(0.03f, 0f, 0.97f),
+            DamageFactor = 0.55f,
+            ThrustStrength = 1.25f,
+            GuardWear = 1.8f,
+            GuardDamage = 0.5f,
+            GuardShove = 0f,
+        };
+
+        public float StrengthOf(SwingKind kind) => kind == SwingKind.Thrust ? ThrustStrength : kind == SwingKind.Heavy ? HeavyStrength : 1f;
 
         public WeaponStats Clone() => (WeaponStats)MemberwiseClone();
 

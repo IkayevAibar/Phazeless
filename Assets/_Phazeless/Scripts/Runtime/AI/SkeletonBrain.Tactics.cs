@@ -91,7 +91,7 @@ namespace Phazeless.AI
         /// <summary>The arm parries by the same rules as a player's; what skill decides is how soon a swing is seen for what it is.</summary>
         void SetParry()
         {
-            _arm.ParryChance = 1f;
+            _arm.ParryChance = Tuning.Parries ? 1f : 0f;
             _arm.ParryLate = Tuning.ParryLateAtZero * (1f - Skill);
             _arm.ParryLateSpread = Tuning.ParryLateSpread * (1f - Skill);
         }
@@ -141,7 +141,7 @@ namespace Phazeless.AI
                 return true;
             }
             intent.Move = new Vector2(_stepDir.x, _stepDir.z) * (_stepFast ? 1f : 0.7f);
-            intent.Run = _stepFast && Skill > 0.4f;
+            intent.Run = _stepFast && (Skill > 0.4f || Tuning.Runs);
             WatchForBeingStuck(dt);
             return true;
         }
@@ -173,7 +173,9 @@ namespace Phazeless.AI
             if (!down) _struckDown = null;
 
             float danger = DangerAt(self);
-            ChooseStep(self, best, caution, wish, open, danger);
+            // Between two spells of pressing some kinds keep well away.
+            bool away = Tuning.WaitFurther > 0f && !Pressing && !open;
+            ChooseStep(self, away ? best + Tuning.WaitFurther : best, caution, wish, open, danger, away);
             _strike = WantsToStrike(self, best, furthest, wish, caution, open, down, danger);
         }
 
@@ -282,7 +284,7 @@ namespace Phazeless.AI
             return danger;
         }
 
-        void ChooseStep(Vector3 self, float best, float caution, float wish, bool open, float dangerHere)
+        void ChooseStep(Vector3 self, float best, float caution, float wish, bool open, float dangerHere, bool away)
         {
             var to = _targetSeenAt - self;
             to.y = 0f;
@@ -321,7 +323,7 @@ namespace Phazeless.AI
             _step = choice;
             _stepDir = choiceDir;
             // In a hurry: out of the way of something, or after a target that leaves.
-            _stepFast = choice != 0 && (dangerHere > 0.4f || (Pressing && to.magnitude > best + 0.8f));
+            _stepFast = choice != 0 && (dangerHere > 0.4f || (Pressing && to.magnitude > best + 0.8f) || (away && to.magnitude < best - 0.4f));
         }
 
         float Cost(Vector3 self, Vector3 place, float best, float approach, float caution)
