@@ -17,7 +17,7 @@ namespace Phazeless.Feedback
         readonly Texture2D _soft;
 
         public static int CapOf(ParticleKind kind) =>
-            kind == ParticleKind.Sparks ? 160 : kind == ParticleKind.Chips ? 120 : kind == ParticleKind.Drops ? 120 : kind == ParticleKind.Dust ? 60 : 0;
+            kind == ParticleKind.Sparks ? 160 : kind == ParticleKind.Chips ? 120 : kind == ParticleKind.Drops ? 120 : kind == ParticleKind.Dust ? 80 : 0;
 
         public int Alive(ParticleKind kind) => _systems[(int)kind] != null ? _systems[(int)kind].particleCount : 0;
 
@@ -122,7 +122,7 @@ namespace Phazeless.Feedback
                 case ParticleKind.Sparks: return Mathf.RoundToInt(Mathf.Lerp(8f, 26f, strength));
                 case ParticleKind.Chips: return Mathf.RoundToInt(Mathf.Lerp(4f, 14f, strength));
                 case ParticleKind.Drops: return Mathf.RoundToInt(Mathf.Lerp(3f, 10f, strength));
-                case ParticleKind.Dust: return Mathf.RoundToInt(Mathf.Lerp(6f, 14f, strength));
+                case ParticleKind.Dust: return Mathf.RoundToInt(Mathf.Lerp(10f, 22f, strength));
                 default: return 0;
             }
         }
@@ -147,14 +147,14 @@ namespace Phazeless.Feedback
                         break;
                     case ParticleKind.Chips:
                         p.velocity = way * 1.5f + any * Mathf.Lerp(1.2f, 2.4f, strength) + Vector3.up * 1.5f;
-                        p.startSize3D = new Vector3(Mathf.Lerp(0.02f, 0.06f, dice.Unit()), 0.015f, Mathf.Lerp(0.015f, 0.03f, dice.Unit()));
+                        p.startSize3D = new Vector3(Mathf.Lerp(0.035f, 0.09f, dice.Unit()), 0.02f, Mathf.Lerp(0.02f, 0.045f, dice.Unit()));
                         p.startLifetime = Mathf.Lerp(0.5f, 0.9f, dice.Unit());
                         p.rotation3D = any * 180f;
                         p.angularVelocity3D = any * 600f;
                         break;
                     case ParticleKind.Drops:
                         p.velocity = way * 1.2f + any * Mathf.Lerp(0.8f, 1.6f, strength) + Vector3.up * 0.8f;
-                        p.startSize = Mathf.Lerp(0.025f, 0.05f, dice.Unit());
+                        p.startSize = Mathf.Lerp(0.035f, 0.075f, dice.Unit());
                         p.startLifetime = Mathf.Lerp(0.35f, 0.65f, dice.Unit());
                         p.startColor = Color.Lerp(new Color(0.23f, 0.03f, 0.03f), new Color(0.34f, 0.05f, 0.04f), dice.Unit());
                         break;
@@ -162,9 +162,9 @@ namespace Phazeless.Feedback
                         var out2 = new Vector3(any.x, 0f, any.z);
                         p.position = at + out2 * 0.35f + Vector3.up * 0.08f;
                         p.velocity = out2 * Mathf.Lerp(0.5f, 1.1f, strength) + Vector3.up * 0.25f;
-                        p.startSize = Mathf.Lerp(0.35f, 0.7f, dice.Unit());
+                        p.startSize = Mathf.Lerp(0.45f, 0.95f, dice.Unit());
                         p.startLifetime = Mathf.Lerp(0.7f, 1.3f, dice.Unit());
-                        p.startColor = new Color(0.62f, 0.58f, 0.51f, Mathf.Lerp(0.25f, 0.45f, strength));
+                        p.startColor = new Color(0.78f, 0.74f, 0.66f, Mathf.Lerp(0.3f, 0.5f, strength));
                         p.rotation = 360f * dice.Unit();
                         break;
                 }

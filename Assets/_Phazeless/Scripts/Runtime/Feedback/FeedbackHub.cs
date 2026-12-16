@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Phazeless.AI;
 using Phazeless.CameraRig;
@@ -131,14 +132,19 @@ namespace Phazeless.Feedback
         ItemField _field;
         DungeonWorld _floor;
         Dice _dice = new Dice(20260101);
+        int _toldOf, _heard, _seen;
 
         void Start()
         {
             if (Presenting && Rules.MasterVolume > 0f) SoundBank.Prepare();
+            if (!Application.isEditor) Log(FormattableString.Invariant($"volume={Rules.MasterVolume:F2} effects={(Rules.Effects ? "on" : "off")} kick={Rules.KickStrength:F2} shown={(Presenting ? "yes" : "no (batch mode)")}"));
         }
+
+        static void Log(string message) => Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[PhazelessFeedback] " + message);
 
         void OnDestroy()
         {
+            if (!Application.isEditor) Log($"told of {_toldOf} events, {_heard} heard, {_seen} seen");
             foreach (var w in _watched) LetGo(w);
             _watched.Clear();
             Particles?.Dispose();
@@ -479,6 +485,9 @@ namespace Phazeless.Feedback
                     }
                 }
             }
+            _toldOf++;
+            if (e.Heard) _heard++;
+            if (e.Emitted > 0) _seen++;
             Happened?.Invoke(e);
         }
     }

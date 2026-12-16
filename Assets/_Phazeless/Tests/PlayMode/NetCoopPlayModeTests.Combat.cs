@@ -277,33 +277,37 @@ namespace Phazeless.Tests
         const BindingFlags AnyMember = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
         /// <summary>
-        /// What a client with altered code could do: put NetCharacter's "a hit landed" RPC on the
-        /// wire without the check the generated method makes before sending. Uses Netcode's own
+        /// What a client with altered code could do: put NetCharacter's RPCs ("a hit landed", "a blade
+        /// was stopped") on the wire without the check the generated method makes before sending. Uses Netcode's own
         /// send path (the one the generated method calls), claiming the permission the RPC had
         /// before it was restricted to the host.
         /// </summary>
-        static void ForgeDamagedRpc(NetCharacter onClient, byte part, Vector3 point, float damage)
+        static void ForgeRpcs(NetCharacter onClient, byte part, Vector3 point, float damage)
         {
-            // NetCharacter has one RPC: its id is the one key of the type's table of RPC handlers.
+            // Their ids are the keys of the type's table of RPC handlers. Which is whose it does not say:
+            // each gets both messages, so each gets its own.
             var table = typeof(NetworkBehaviour).GetField("__rpc_func_table", AnyMember);
             Assert.IsNotNull(table, "Netcode's __rpc_func_table is gone");
             var ofCharacter = (IDictionary)((IDictionary)table.GetValue(null))[typeof(NetCharacter)];
             Assert.IsNotNull(ofCharacter, "NetCharacter has no RPC table");
-            Assert.AreEqual(1, ofCharacter.Count, "NetCharacter no longer has exactly one RPC: pick DamagedRpc's id here");
-            uint id = 0;
-            foreach (var key in ofCharacter.Keys) id = (uint)key;
-
+            Assert.AreEqual(2, ofCharacter.Count, "NetCharacter no longer has exactly two RPCs: forge the new one too");
             var begin = typeof(NetworkBehaviour).GetMethod("__beginSendRpc", AnyMember);
             var end = typeof(NetworkBehaviour).GetMethod("__endSendRpc", AnyMember);
             Assert.IsNotNull(begin, "Netcode's __beginSendRpc is gone");
             Assert.IsNotNull(end, "Netcode's __endSendRpc is gone");
             var claimed = new RpcAttribute.RpcAttributeParams { Delivery = RpcDelivery.Reliable, InvokePermission = RpcInvokePermission.Everyone };
-            var writer = (FastBufferWriter)begin.Invoke(onClient, new object[] { id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
-            writer.WriteValueSafe(part);
-            writer.WriteValueSafe(point);
-            writer.WriteValueSafe(damage);
-            writer.WriteValueSafe((byte)DamageType.Cutting);
-            end.Invoke(onClient, new object[] { writer, id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
+            foreach (var key in ofCharacter.Keys)
+                foreach (bool hit in new[] { true, false })
+                {
+                    uint id = (uint)key;
+                    var writer = (FastBufferWriter)begin.Invoke(onClient, new object[] { id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
+                    if (hit) writer.WriteValueSafe(part);
+                    writer.WriteValueSafe(point);
+                    if (hit) writer.WriteValueSafe(damage);
+                    writer.WriteValueSafe(hit ? (byte)DamageType.Cutting : (byte)90); // (or the speed of a clash)
+                    writer.WriteValueSafe(hit ? (byte)255 : (byte)0);                  // who struck (or the flags of a clash)
+                    end.Invoke(onClient, new object[] { writer, id, default(RpcParams), claimed, SendTo.NotServer, RpcDelivery.Reliable });
+                }
         }
 
         [UnityTest]
@@ -328,15 +332,21 @@ namespace Phazeless.Tests
             onCheat.Health.Damaged += (hit, final) => seenByCheat.Add((hit, final));
             dummy.Health.Damaged += (hit, final) => seenByHost.Add((hit, final));
 
+            var player = host.Session.LocalPlayer;
+            int clashesSeen = 0;
+            On(other, player).SwordArm.Sword.Clashed += _ => clashesSeen++;
+            player.SwordArm.Sword.Clashed += _ => clashesSeen++;
+
             // A client whose code has been altered to send it all the same: the host must not pass it on.
-            ForgeDamagedRpc(onCheat, (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f);
-            ForgeDamagedRpc(On(cheat, host.Session.LocalPlayer), (byte)BodyPartId.Chest, Vector3.zero, 555f);
+            ForgeRpcs(onCheat, (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f);
+            ForgeRpcs(On(cheat, player), (byte)BodyPartId.Chest, Vector3.zero, 555f);
             yield return Run(1f);
             Debug.Log($"[TEST] coop forged hit: the other client saw {seenByOther.Count} damage event(s)" +
                       (seenByOther.Count > 0 ? $" (part {seenByOther[0].hit.Part}, damage {N(seenByOther[0].final, "F1")})" : "") +
                       $", the host {seenByHost.Count}, the sender {seenByCheat.Count}; {_errors.Count} error log(s): {string.Join(" | ", _errors)}");
             Assert.AreEqual(0, seenByOther.Count, "a hit made up by one client was shown to another");
             Assert.AreEqual(0, seenByHost.Count, "a hit made up by a client reached the host's dummy");
+            Assert.AreEqual(0, clashesSeen, "a clash made up by a client was shown to somebody");
             Assert.AreEqual(100f, dummy.Health.Current);
             Assert.AreEqual(100f, onOther.Health.Current);
             Assert.AreEqual(100f, host.Session.LocalPlayer.Health.Current);
@@ -345,8 +355,12 @@ namespace Phazeless.Tests
             var method = typeof(NetCharacter).GetMethod("DamagedRpc", AnyMember);
             Assert.IsNotNull(method, "NetCharacter.DamagedRpc is gone");
             var refused = Assert.Throws<TargetInvocationException>(
-                () => method.Invoke(onCheat, new object[] { (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f, (byte)DamageType.Cutting }),
+                () => method.Invoke(onCheat, new object[] { (byte)BodyPartId.Head, new Vector3(1f, 2f, 3f), 777f, (byte)DamageType.Cutting, (byte)255 }),
                 "a client may call the host's RPC");
+            Assert.IsInstanceOf<RpcException>(refused.InnerException, "refused, but not by Netcode's permission check: " + refused.InnerException);
+            method = typeof(NetCharacter).GetMethod("ClashedRpc", AnyMember);
+            Assert.IsNotNull(method, "NetCharacter.ClashedRpc is gone");
+            refused = Assert.Throws<TargetInvocationException>(() => method.Invoke(On(cheat, player), new object[] { Vector3.up, (byte)90, (byte)0 }), "a client may call the host's RPC");
             Assert.IsInstanceOf<RpcException>(refused.InnerException, "refused, but not by Netcode's permission check: " + refused.InnerException);
 
             // Nobody was thrown out, and the host's own announcements still arrive, once each.
@@ -363,6 +377,8 @@ namespace Phazeless.Tests
             Assert.AreEqual(dealt, seenByOther[0].final);
             Assert.AreEqual(BodyPartId.Chest, seenByOther[0].hit.Part);
             Assert.AreEqual(100f - dealt, onOther.Health.Current);
+            player.SwordArm.Sword.NotifyReplicaClash(new ClashInfo { Point = Vector3.up, Speed = 9f });
+            yield return WaitUntil(() => clashesSeen >= 2, 5f, "the host's own clash to reach the other client");
         }
 
         // ------------------------------------------------------------------ dying and getting up
