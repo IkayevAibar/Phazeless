@@ -97,6 +97,7 @@ namespace Phazeless.Duel
             _camera.Target = _middle;
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
+            Phazeless.Feedback.FeedbackHub.Make(gameObject.scene, _camera);
             NextRound();
             _nextShot = Time.realtimeSinceStartup + 0.3f; // the very first frames are black
         }

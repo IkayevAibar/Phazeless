@@ -152,6 +152,7 @@ namespace Phazeless.Sandbox
             CreateSkeletons(); // after the crates: they stand where there is room (and use no random numbers)
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
+            Phazeless.Feedback.FeedbackHub.Make(gameObject.scene, FollowCamera);
 
             // Physics.autoSyncTransforms is off: push the floor's position/scale (and everything else
             // created above) into PhysX now. Otherwise ActiveRagdoll's first ground probe, which runs

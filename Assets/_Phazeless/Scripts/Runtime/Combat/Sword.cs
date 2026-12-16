@@ -110,6 +110,10 @@ namespace Phazeless.Combat
 
         /// <summary>Raised after Health accepted a hit: (hit, target, final damage after multipliers).</summary>
         public event System.Action<HitInfo, Health, float> Hit;
+        /// <summary>This blade was stopped by a weapon or a shield: where and how, for whoever shows it. Changes nothing.</summary>
+        public event System.Action<ClashInfo> Clashed;
+        /// <summary>On a copy of another peer's sword: raise <see cref="Clashed"/> for a clash of the real one.</summary>
+        public void NotifyReplicaClash(in ClashInfo clash) => Clashed?.Invoke(clash);
 
         /// <summary>Metres from the grip to the middle of the stretch that does most: a mace's head, the far half of a blade.</summary>
         public float BestAt => Mathf.Lerp(BladeStart, Length, Stats.HeadStart > 0f ? 0.5f * (Stats.HeadStart + 1f) : 0.5f * (Stats.SweetStart + Stats.SweetEnd));
@@ -138,6 +142,7 @@ namespace Phazeless.Combat
         Sword _clash;
         float _clashSpeed;
         bool _clashOnShield;
+        Vector3 _clashPoint, _meetingPoint; // (only to be shown: ClashInfo)
         static readonly WaitForFixedUpdate s_afterTheStep = new WaitForFixedUpdate();
 
         void Awake()
@@ -174,7 +179,7 @@ namespace Phazeless.Combat
         {
             var clash = _clash;
             _clash = null;
-            if (clash != null && StartRebound(clash, _clashSpeed, _clashOnShield))
+            if (clash != null && StartRebound(clash, _clashSpeed, _clashOnShield, _clashPoint))
             {
                 _blows.Clear();
                 return;
@@ -291,13 +296,14 @@ namespace Phazeless.Combat
             {
                 if (!committed)
                 {
-                    if (StartRebound(sword, clashSpeed, onShield)) return;
+                    if (StartRebound(sword, clashSpeed, onShield, _meetingPoint)) return;
                 }
                 else if (_clash == null || clashSpeed > _clashSpeed)
                 {
                     _clash = sword;
                     _clashSpeed = clashSpeed;
                     _clashOnShield = onShield;
+                    _clashPoint = _meetingPoint;
                     return;
                 }
             }
@@ -428,7 +434,9 @@ namespace Phazeless.Combat
                 if (onShield && Shield.Of(theirs) == null) continue; // the arm behind it
                 var theirVelocity = onShield ? bone.PointVelocityBeforeStep(contact.point) : other.PointVelocityBeforeStep(contact.point);
                 float s = (PointVelocityBeforeStep(contact.point) - theirVelocity).magnitude;
-                if (s > speed) speed = s;
+                if (s <= speed) continue;
+                speed = s;
+                _meetingPoint = contact.point;
             }
             return speed >= MinHitSpeed;
         }
@@ -449,11 +457,12 @@ namespace Phazeless.Combat
         }
 
         /// <summary>Throws this blade back from another sword or a shield. False if the rebound is off.</summary>
-        bool StartRebound(Sword other, float speed, bool onShield)
+        bool StartRebound(Sword other, float speed, bool onShield, Vector3 point)
         {
             float seconds = ReboundSecondsFor(speed);
             if (seconds <= 0f) return false;
             ReboundTimeLeft = Mathf.Max(ReboundTimeLeft, seconds);
+            bool guardHeld = other.Arm != null && !other.Arm.GuardBroken;
             if (Mode == CombatMode.Committed && other.Arm != null)
             {
                 float impact = DamageRules.Impact(speed) * StrikeMultiplier;
@@ -463,8 +472,15 @@ namespace Phazeless.Combat
                     behind.TakeThroughGuard(behind.DrivenTowards(Wielder != null ? Wielder.gameObject : null, _stepVelocity) * (impact * Stats.GuardShove), impact * Stats.GuardShake);
             }
             Rebounded?.Invoke(other, speed, seconds);
+            Clashed?.Invoke(new ClashInfo
+            {
+                Point = point, Speed = speed, OnShield = onShield, BrokeGuard = guardHeld && other.Arm.GuardBroken,
+                Bare = IsBare(this) || (!onShield && IsBare(other)),
+            });
             return true;
         }
+
+        static bool IsBare(Sword s) => s.Spec != null && s.Spec.Nothing;
 
         /// <summary>Forget targets whose cooldown is over or that were destroyed; running cooldowns stay.</summary>
         void PruneCooldowns()

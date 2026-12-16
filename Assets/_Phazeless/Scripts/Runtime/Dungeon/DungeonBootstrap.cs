@@ -168,6 +168,7 @@ namespace Phazeless.Dungeon
             cutaway.KeepInView = h => h != null && follow.Target != null && Run.SamePart(h.Ragdoll.Pelvis.position, follow.Target.position);
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
+            Phazeless.Feedback.FeedbackHub.Make(gameObject.scene, FollowCamera, Run);
             var hud = gameObject.AddComponent<DungeonHud>();
             hud.Run = Run;
             hud.Holder = () => follow.Target != null ? follow.Target.GetComponentInParent<SwordArmController>() : null;
