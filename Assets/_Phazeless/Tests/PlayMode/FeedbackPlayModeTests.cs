@@ -398,7 +398,8 @@ namespace Phazeless.Tests
                     var body = b < bones ? one.Ragdoll.Parts[b].Body : one.Arm.Sword.Body;
                     return (body.position, body.rotation, body.linearVelocity);
                 }
-                while (!duels.TrueForAll(d => d.IsOver) && frames < 60 * 45)
+                double end = Time.timeAsDouble + 45;
+                while (!duels.TrueForAll(d => d.IsOver) && Time.timeAsDouble < end)
                 {
                     yield return null;
                     frames++;
@@ -418,10 +419,8 @@ namespace Phazeless.Tests
                 foreach (var d in duels) d.gameObject.SetActive(false);
                 yield return Frames(3);
                 Assert.AreEqual(stopped, clashes, $"{mode}, seed {seed}: blades stopped, and clashes told of");
-                Assert.IsTrue(duels[0].IsOver || frames >= 60 * 45);
-                // (Not many in real time: bodies in a world stepped by hand are not interpolated, so between
-                // frames of uneven length few movements look like a swing or a step.)
-                Assert.That(effects, Is.GreaterThan(2));
+                Assert.IsTrue(duels[0].IsOver, "it goes on after its own time limit");
+                Assert.That(effects, Is.GreaterThan(10));
                 Assert.AreEqual(0, quiet);
                 foreach (var s in _scenes) yield return SceneManager.UnloadSceneAsync(s);
                 _scenes.Clear();
