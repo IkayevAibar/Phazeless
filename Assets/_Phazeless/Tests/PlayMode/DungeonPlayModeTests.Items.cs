@@ -231,6 +231,13 @@ namespace Phazeless.Tests
             yield return Run(0.5f);
             Assert.AreEqual(0, run.Items.Items.Count);
             Assert.IsFalse(brain.GetComponent<SwordArmController>().EmptyHanded);
+            for (int floor = 0; floor < 4; floor++)
+            {
+                run.StartFloor(floor);
+                foreach (var room in run.Skeletons)
+                    foreach (var b in room) Assert.AreEqual(EnemyKind.Skeleton, b.Kind, "a ghoul in the old mode");
+                yield return null;
+            }
             Object.Destroy(run.gameObject);
             AssertNoErrors("free aim");
         }

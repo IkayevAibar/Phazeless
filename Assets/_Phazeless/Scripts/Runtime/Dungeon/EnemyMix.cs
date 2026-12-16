@@ -1,4 +1,5 @@
 using Phazeless.AI;
+using Phazeless.Combat;
 
 namespace Phazeless.Dungeon
 {
@@ -8,6 +9,7 @@ namespace Phazeless.Dungeon
     /// agree and the layouts stay what they were. A ghoul takes the place of a skeleton, one for
     /// one: measured, it is no more dangerous than the one it replaces.
     ///  - None in the first room with enemies of a run: people meet skeletons first.
+    ///  - None in the FreeAim combat mode, which stays what it was.
     ///  - At most every second one in a room, rounded down for a lone enemy too: a ghoul is meant to
     ///    come with somebody to fight in front of it.
     /// </summary>
@@ -18,6 +20,7 @@ namespace Phazeless.Dungeon
 
         public static EnemyKind At(DungeonLayout layout, int room, int index)
         {
+            if (CombatSettings.CurrentMode != CombatMode.Committed) return EnemyKind.Skeleton;
             if (layout.Parameters.Floor == 0 && room <= FirstWithEnemies(layout)) return EnemyKind.Skeleton;
             if (index % 2 == 0) return EnemyKind.Skeleton; // the first, third ... of a room
             var dice = new DungeonRandom(DungeonRandom.Derive(layout.Seed, room + 101, index));
