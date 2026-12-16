@@ -87,6 +87,8 @@ namespace Phazeless.Combat
         public bool IsLong => Length > LongFrom;
         /// <summary>Metres from the grip to its middle, where one reaches for it when it lies on the floor.</summary>
         public float Middle = 0.35f;
+        /// <summary>Metres from the grip up to which it is a wooden shaft. 0: steel all along.</summary>
+        public float WoodTo;
     }
 
     /// <summary>Every weapon there is.</summary>
@@ -103,7 +105,7 @@ namespace Phazeless.Combat
             {
                 // A wooden haft and a flanged iron head: its weight is far out, so it is slow to start and to stop.
                 Kind = ItemKind.Mace, Name = "mace", Stats = s => s.Mace,
-                Mass = 2f, Balance = 0.48f, Length = 0.70f, Inertia = new Vector3(0.11f, 0.11f, 0.02f),
+                Mass = 2f, Balance = 0.48f, Length = 0.70f, WoodTo = 0.56f, Inertia = new Vector3(0.11f, 0.11f, 0.02f),
                 Blade = new Bounds(new Vector3(0f, 0f, 0.35f), new Vector3(0.04f, 0.04f, 0.46f)),
                 Head = new Bounds(new Vector3(0f, 0f, 0.64f), Vector3.one * 0.12f),
                 Looks = new[]
@@ -133,7 +135,7 @@ namespace Phazeless.Combat
             {
                 // A long shaft with a broad leaf of a blade. The right hand holds it in the middle, the left near the butt.
                 Kind = ItemKind.Spear, Name = "spear", Stats = s => s.Spear,
-                Mass = 1.7f, Balance = 0.42f, Length = 1.65f, Inertia = new Vector3(0.45f, 0.45f, 0.03f), Butt = 0.55f, Middle = 0.5f,
+                Mass = 1.7f, Balance = 0.42f, Length = 1.65f, WoodTo = 1.3f, Inertia = new Vector3(0.45f, 0.45f, 0.03f), Butt = 0.55f, Middle = 0.5f,
                 Blade = new Bounds(new Vector3(0f, 0f, 0.755f), new Vector3(0.04f, 0.04f, 1.27f)),
                 Head = new Bounds(new Vector3(0f, 0f, 1.52f), new Vector3(0.04f, 0.07f, 0.26f)),
                 TwoHanded = new WeaponHandling
@@ -177,7 +179,7 @@ namespace Phazeless.Combat
             {
                 // An axe blade, a beak behind it and a spike on top, on the longest shaft there is.
                 Kind = ItemKind.Halberd, Name = "halberd", Stats = s => s.Halberd,
-                Mass = 2.6f, Balance = 0.6f, Length = 1.85f, Inertia = new Vector3(0.6f, 0.6f, 0.04f), Butt = 0.5f, Middle = 0.6f,
+                Mass = 2.6f, Balance = 0.6f, Length = 1.85f, WoodTo = 1.25f, Inertia = new Vector3(0.6f, 0.6f, 0.04f), Butt = 0.5f, Middle = 0.6f,
                 Blade = new Bounds(new Vector3(0f, 0f, 0.77f), new Vector3(0.045f, 0.045f, 1.3f)),
                 Head = new Bounds(new Vector3(0f, 0.04f, 1.635f), new Vector3(0.045f, 0.26f, 0.43f)),
                 TwoHanded = new WeaponHandling
@@ -201,7 +203,7 @@ namespace Phazeless.Combat
             {
                 // Two bits, so either way it comes an edge lands.
                 Kind = ItemKind.Axe, Name = "axe", Stats = s => s.Axe,
-                Mass = 1.6f, Balance = 0.42f, Length = 0.74f, Inertia = new Vector3(0.1f, 0.1f, 0.02f),
+                Mass = 1.6f, Balance = 0.42f, Length = 0.74f, WoodTo = 0.54f, Inertia = new Vector3(0.1f, 0.1f, 0.02f),
                 Blade = new Bounds(new Vector3(0f, 0f, 0.335f), new Vector3(0.04f, 0.04f, 0.43f)),
                 Head = new Bounds(new Vector3(0f, 0f, 0.645f), new Vector3(0.05f, 0.24f, 0.19f)),
                 Looks = new[]

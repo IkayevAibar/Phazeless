@@ -341,6 +341,51 @@ namespace Phazeless.Tests
             Assert.AreEqual(scale, Time.timeScale);
         }
 
+        /// <summary>Which part of a weapon is wood: everything below the iron, as it looks.</summary>
+        [Test]
+        public void Feedback_TheWoodOfAWeapon_IsItsShaft_AsItLooks()
+        {
+            foreach (var w in Weapons.All)
+            {
+                bool shaft = w.Looks.Any(p => p.Name == "Shaft" || p.Name == "Haft");
+                Assert.AreEqual(shaft, w.WoodTo > 0f, w.Name);
+                if (!shaft) continue;
+                Assert.IsTrue(w.Head.HasValue, w.Name);
+                Assert.That(w.WoodTo, Is.InRange(0.6f * w.Head.Value.min.z, w.Head.Value.min.z + 0.02f), $"{w.Name}: the wood ends where the iron begins");
+            }
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Feedback_NoParticle_IsSeenUnderTheGround()
+        {
+            foreach (float ground in new[] { 0f, 0.7f })
+            {
+                var root = Made(new GameObject("Feedback Particles"));
+                var particles = new FeedbackParticles(root.transform);
+                var dice = new Dice(3);
+                var all = new ParticleSystem.Particle[200];
+                int seen = 0;
+                float lowest = float.PositiveInfinity;
+                foreach (float height in new[] { 0.1f, 0.8f, 1.6f })
+                    foreach (var kind in new[] { ParticleKind.Sparks, ParticleKind.Chips, ParticleKind.Drops })
+                        particles.Emit(kind, new Vector3(0f, ground + height, 0f), Vector3.right, 1f, ref dice, ground);
+                for (int i = 0; i < 80; i++)
+                {
+                    yield return null;
+                    foreach (var ps in root.GetComponentsInChildren<ParticleSystem>())
+                    {
+                        int n = ps.GetParticles(all);
+                        seen += n;
+                        for (int k = 0; k < n; k++) lowest = Mathf.Min(lowest, all[k].position.y);
+                    }
+                }
+                Debug.Log($"[TEST] feedback, ground at {ground}: the lowest of {seen} sightings is at {lowest:F3}");
+                Assert.That(seen, Is.GreaterThan(300));
+                Assert.That(lowest, Is.InRange(ground - 0.01f, ground + 0.3f), "under the floor, or gone long before it");
+                particles.Dispose();
+            }
+        }
+
         [DefaultExecutionOrder(10000)]
         sealed class Stepper : MonoBehaviour
         {
@@ -360,7 +405,7 @@ namespace Phazeless.Tests
             floor.transform.position = new Vector3(0f, -0.5f, 0f);
             floor.transform.localScale = new Vector3(60f, 1f, 60f);
             Physics.SyncTransforms();
-            int onBlades = 0, onShields = 0;
+            int onBlades = 0, onShields = 0, onWood = 0;
             foreach (var (seed, left, right) in new[] { (1, Loadout.SwordShield, Loadout.Sword), (2, Loadout.Halberd, Loadout.Greatsword), (3, Loadout.Mace, Loadout.Axe) })
             {
                 var duels = new List<AiDuel>();
@@ -380,8 +425,9 @@ namespace Phazeless.Tests
                         hub.Happened += e =>
                         {
                             if (e.Heard || e.Emitted > 0) effects++;
-                            if (e.Particles != ParticleKind.Sparks) return;
+                            if (e.Sound != SoundKind.BladeOnBlade && e.Sound != SoundKind.OnShield && e.Sound != SoundKind.Wood) return;
                             clashes++;
+                            if (e.Sound == SoundKind.Wood) { onWood++; Assert.AreEqual(0, e.Emitted, "sparks off a shaft"); return; }
                             if (e.Sound == SoundKind.OnShield) onShields++;
                             else onBlades++;
                         };
@@ -425,10 +471,11 @@ namespace Phazeless.Tests
                 foreach (var s in _scenes) yield return SceneManager.UnloadSceneAsync(s);
                 _scenes.Clear();
             }
-            Debug.Log($"[TEST] feedback, {mode}: {onBlades} blows stopped by weapons and {onShields} by shields");
+            Debug.Log($"[TEST] feedback, {mode}: {onBlades} blows stopped by steel, {onWood} by or with a shaft, {onShields} by shields");
             if (mode != CombatMode.Committed) yield break; // (in FreeAim no blade is stopped so)
             Assert.That(onBlades, Is.GreaterThan(0));
             Assert.That(onShields, Is.GreaterThan(0));
+            Assert.That(onWood, Is.GreaterThan(0));
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(900000)]

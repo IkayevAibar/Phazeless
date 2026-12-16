@@ -90,6 +90,7 @@ namespace Phazeless.Tests
             var blade = skeleton.GetComponent<SwordArmController>().Sword;
             var point = blade.transform.position;
             blade.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 9f });
+            blade.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 9f, Wood = true });
             blade.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 9f, OnShield = true, BrokeGuard = true });
             yield return RunFor(0.3f);
 

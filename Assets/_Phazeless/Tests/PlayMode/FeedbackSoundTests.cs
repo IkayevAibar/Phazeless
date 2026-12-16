@@ -30,6 +30,7 @@ namespace Phazeless.Tests
                 case SoundKind.GhoulDeath: return (0.7f, 1.2f, 80f, 1200f);
                 case SoundKind.Footstep: return (0.05f, 0.15f, 60f, 1200f);
                 case SoundKind.PickUp: return (0.18f, 0.35f, 500f, 5000f);
+                case SoundKind.Wood: return (0.15f, 0.3f, 250f, 1100f);
                 case SoundKind.ItemDrop: return (0.4f, 0.8f, 200f, 4000f);
                 default: return (0.8f, 1.2f, 30f, 400f);
             }

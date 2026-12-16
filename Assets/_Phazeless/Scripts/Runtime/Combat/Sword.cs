@@ -476,10 +476,12 @@ namespace Phazeless.Combat
             {
                 Point = point, Speed = speed, OnShield = onShield, BrokeGuard = guardHeld && other.Arm.GuardBroken,
                 Bare = IsBare(this) || (!onShield && IsBare(other)),
+                Wood = IsWoodAt(this, point) || (!onShield && IsWoodAt(other, point)),
             });
             return true;
         }
 
+        static bool IsWoodAt(Sword s, Vector3 point) => s.Spec != null && s.ContactInSword(point).z < s.Spec.WoodTo;
         static bool IsBare(Sword s) => s.Spec != null && s.Spec.Nothing;
 
         /// <summary>Forget targets whose cooldown is over or that were destroyed; running cooldowns stay.</summary>

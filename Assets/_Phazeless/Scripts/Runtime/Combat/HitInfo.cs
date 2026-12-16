@@ -44,5 +44,7 @@ namespace Phazeless.Combat
         public bool BrokeGuard;
         /// <summary>A fist is in it: no steel on steel.</summary>
         public bool Bare;
+        /// <summary>It met a wooden shaft, or was one (<see cref="WeaponSpec.WoodTo"/>): no sparks.</summary>
+        public bool Wood;
     }
 }

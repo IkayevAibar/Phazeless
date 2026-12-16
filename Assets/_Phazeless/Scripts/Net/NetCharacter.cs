@@ -547,7 +547,7 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ weapon on weapon: only heard and seen
 
-        const byte ClashOnShield = 1, ClashBrokeGuard = 2, ClashBare = 4;
+        const byte ClashOnShield = 1, ClashBrokeGuard = 2, ClashBare = 4, ClashWood = 8;
         Sword _heard;
 
         void HearClashesOf(Sword sword)
@@ -561,7 +561,7 @@ namespace Phazeless.Net
         void OnHostClashed(ClashInfo clash)
         {
             if (!IsSpawned) return;
-            byte flags = (byte)((clash.OnShield ? ClashOnShield : 0) | (clash.BrokeGuard ? ClashBrokeGuard : 0) | (clash.Bare ? ClashBare : 0));
+            byte flags = (byte)((clash.OnShield ? ClashOnShield : 0) | (clash.BrokeGuard ? ClashBrokeGuard : 0) | (clash.Bare ? ClashBare : 0) | (clash.Wood ? ClashWood : 0));
             ClashedRpc(clash.Point, (byte)Mathf.RoundToInt(Mathf.Clamp(clash.Speed, 0f, 25.5f) * 10f), flags);
         }
 
@@ -573,7 +573,7 @@ namespace Phazeless.Net
             SwordArm.Sword.NotifyReplicaClash(new ClashInfo
             {
                 Point = point, Speed = 0.1f * speed,
-                OnShield = (flags & ClashOnShield) != 0, BrokeGuard = (flags & ClashBrokeGuard) != 0, Bare = (flags & ClashBare) != 0,
+                OnShield = (flags & ClashOnShield) != 0, BrokeGuard = (flags & ClashBrokeGuard) != 0, Bare = (flags & ClashBare) != 0, Wood = (flags & ClashWood) != 0,
             });
         }
 

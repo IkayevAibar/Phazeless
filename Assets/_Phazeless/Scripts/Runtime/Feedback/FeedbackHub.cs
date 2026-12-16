@@ -121,6 +121,8 @@ namespace Phazeless.Feedback
             public float Strength;
             public ParticleKind Particles;
             public float KickStrength;
+            /// <summary>Whose ground the particles fall on.</summary>
+            public ActiveRagdoll Ground;
             public Health KickIf, OrIf; // the camera is kicked if one of them is the local player
         }
 
@@ -265,8 +267,8 @@ namespace Phazeless.Feedback
             float strength = Mathf.InverseLerp(3f, 16f, clash.Speed);
             Tell(w.Health, new Told
             {
-                Sound = clash.OnShield ? SoundKind.OnShield : clash.Bare ? SoundKind.FleshBlunt : SoundKind.BladeOnBlade,
-                Point = clash.Point, Strength = strength, Particles = clash.Bare ? ParticleKind.None : ParticleKind.Sparks,
+                Sound = clash.OnShield ? SoundKind.OnShield : clash.Bare ? SoundKind.FleshBlunt : clash.Wood ? SoundKind.Wood : SoundKind.BladeOnBlade,
+                Point = clash.Point, Strength = strength, Particles = clash.Bare || clash.Wood ? ParticleKind.None : ParticleKind.Sparks,
             });
             if (clash.BrokeGuard) Tell(w.Health, new Told { Sound = SoundKind.GuardBroken, Point = clash.Point, Strength = 1f }, 0.05f);
         }
@@ -274,6 +276,7 @@ namespace Phazeless.Feedback
         /// <summary>(What comes of a blow follows it by a moment: two loud sounds that begin together are one, too loud for the loudspeaker.)</summary>
         void Tell(Health whose, Told what, float after = 0f)
         {
+            what.Ground = whose.Ragdoll;
             what.Due = Time.timeAsDouble + after + (whose.IsReplica ? ReplicaDelay : 0f);
             _told.Add(what);
         }
@@ -447,6 +450,7 @@ namespace Phazeless.Feedback
                 case SoundKind.FleshBlunt: return 0.75f;
                 case SoundKind.FleshPierce: return 0.75f;
                 case SoundKind.BladeOnBlade: return 0.85f;
+                case SoundKind.Wood: return 0.9f;
                 default: return 1f;
             }
         }
@@ -473,7 +477,7 @@ namespace Phazeless.Feedback
                     if (t.Particles != ParticleKind.None)
                     {
                         if (Particles == null) Particles = new FeedbackParticles(transform);
-                        e.Emitted = Particles.Emit(t.Particles, t.Point, t.Way, t.Strength, ref _dice);
+                        e.Emitted = Particles.Emit(t.Particles, t.Point, t.Way, t.Strength, ref _dice, t.Ground != null && t.Ground.HasGround ? t.Ground.GroundPoint.y : float.NegativeInfinity);
                     }
                     if (t.KickStrength > 0f && Camera != null)
                     {
