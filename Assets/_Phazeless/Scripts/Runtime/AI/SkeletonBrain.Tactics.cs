@@ -39,7 +39,6 @@ namespace Phazeless.AI
         public float Drive { get; private set; } = 0.6f;
         /// <summary>Swings it called off because the target had got out of reach.</summary>
         public int CalledOff { get; private set; }
-        public string Why = ""; // DEBUG
         /// <summary>Times it would have struck but for a friend in the way.</summary>
         public int HeldForAFriend { get; private set; }
 
@@ -364,7 +363,6 @@ namespace Phazeless.AI
 
         bool WantsToStrike(Vector3 self, float best, float furthest, float wish, float caution, bool open, bool down, float danger)
         {
-            Why = $"arm {(ArmReady() ? 1 : 0)} lock {_arm.Swing.LockLeft:F1} poise {(_health.PoiseAllowsAttack ? 1 : 0)} up {OnItsFeetFor(Target):F1} circ {_circleTime:F1} danger {danger:F1} seen {(_targetSeenAt - self).magnitude:F2}";
             if (!ArmReady() || _arm.Swing.LockLeft > 0f || (_health != null && !_health.PoiseAllowsAttack)) return false;
             var to = _targetSeenAt - self;
             to.y = 0f;
