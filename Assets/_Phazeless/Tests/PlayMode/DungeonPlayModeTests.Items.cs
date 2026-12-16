@@ -238,6 +238,13 @@ namespace Phazeless.Tests
                     p.Floor = floor;
                     var layout = DungeonGenerator.Generate(seed, p);
                     int here = 0, firstRoom = -1;
+                    for (int s = 0; floor == 0 && s < 40; s++)
+                        for (int r = 0; r < layout.Rooms.Count; r++)
+                            if (layout.Rooms[r].EnemySpawns.Count > 0)
+                            {
+                                Assert.IsFalse(EnemyMix.HoldsAt(layout, r, EnemyKind.Skeleton, 100 * seed + s).IsTwoHanded(), "a two-handed weapon in the first room with enemies");
+                                break;
+                            }
                     for (int r = 0; r < layout.Rooms.Count; r++)
                     {
                         int n = layout.Rooms[r].EnemySpawns.Count, inRoom = 0;

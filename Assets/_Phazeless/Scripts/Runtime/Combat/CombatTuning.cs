@@ -170,10 +170,10 @@ namespace Phazeless.Combat
         /// <summary>A one-handed axe: between the sword and the mace.</summary>
         public static WeaponStats NewAxe() => new WeaponStats
         {
-            SwingRate = 0.95f, EndSlowdown = 0.55f, RecoveryFactor = 0.6f, ReboundFactor = 0.85f, TurnFactor = 0.92f,
-            HeadStart = 0.7f, HaftFactor = 0.25f, CanThrust = false,
+            SwingRate = 1f, EndSlowdown = 0.55f, RecoveryFactor = 0.6f, ReboundFactor = 0.85f, TurnFactor = 0.92f,
+            HeadStart = 0.66f, HaftFactor = 0.25f, CanThrust = false,
             Cut = new DamageSplit(0.4f, 0.6f, 0f), Heavy = new DamageSplit(0.4f, 0.6f, 0f), Thrust = new DamageSplit(0.4f, 0.6f, 0f),
-            DamageFactor = 1.5f,
+            DamageFactor = 1.15f,
             GuardDamage = 2.6f, GuardShove = 0.12f, GuardShake = 0.015f,
         };
 

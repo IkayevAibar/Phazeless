@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Phazeless.AI;
 using Phazeless.Character;
@@ -44,7 +45,7 @@ namespace Phazeless.Tests
             for (int b = 0; b < 256; b++) Assert.AreEqual(System.Array.IndexOf(Loadouts.All, (Loadout)b) >= 0, Loadouts.IsKnown((byte)b), b.ToString());
             Assert.IsFalse(Loadouts.IsKnown((byte)(2 * (int)ItemKind.Halberd + 1)));
 
-            // The same seed gives the same; neighbouring seeds give every one about as often.
+            // The same seed gives the same; neighbouring seeds give every one as often as it is in the list.
             var of = Enemies.Of(EnemyKind.Skeleton).Holds;
             var counts = new int[of.Length];
             for (int seed = 0; seed < 4000; seed++)
@@ -52,7 +53,12 @@ namespace Phazeless.Tests
                 Assert.AreEqual(Loadouts.FromSeed(seed, of), Loadouts.FromSeed(seed, of));
                 counts[System.Array.IndexOf(of, Loadouts.FromSeed(seed, of))]++;
             }
-            foreach (int n in counts) Assert.That(n, Is.InRange(0.85f * 4000f / of.Length, 1.15f * 4000f / of.Length), string.Join(", ", counts));
+            for (int i = 0; i < of.Length; i++)
+            {
+                if (System.Array.IndexOf(of, of[i]) != i) continue; // counted where it stands first
+                float often = 4000f * of.Count(l => l == of[i]) / of.Length;
+                Assert.That(counts[i], Is.InRange(0.85f * often, 1.15f * often), of[i].Name() + ": " + string.Join(", ", counts));
+            }
         }
 
         [Test]

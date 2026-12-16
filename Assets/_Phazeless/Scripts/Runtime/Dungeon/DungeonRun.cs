@@ -95,8 +95,10 @@ namespace Phazeless.Dungeon
         /// a child of the floor. A co-op host makes networked ones.
         /// </summary>
         public System.Func<RoomLayout, int, Vector3, Quaternion, int, EnemyKind, SkeletonBrain> SkeletonFactory;
-        /// <summary>What the enemy of this kind with this brain seed holds. By default any its kind may hold, decided by the seed; tests may pin it.</summary>
-        public System.Func<EnemyKind, int, Loadout> EnemyLoadout = Enemies.LoadoutFor;
+        /// <summary>What the enemy of this kind with this brain seed holds; tests may pin it. Null: <see cref="EnemyMix.HoldsAt"/>.</summary>
+        public System.Func<EnemyKind, int, Loadout> EnemyLoadout;
+        /// <summary>The same for an enemy of this room.</summary>
+        public Loadout LoadoutFor(int room, EnemyKind kind, int seed) => EnemyLoadout != null ? EnemyLoadout(kind, seed) : EnemyMix.HoldsAt(Layout, room, kind, seed);
         /// <summary>Who stands on an enemy spawn point (layout, room, index in the room). By default <see cref="EnemyMix"/>; tests and the command line may pin it.</summary>
         public System.Func<DungeonLayout, int, int, EnemyKind> EnemyAt = EnemyMix.At;
         /// <summary>Takes away a skeleton the factory made when its floor goes (it is not the floor's child). Null: nothing to do.</summary>
@@ -304,7 +306,7 @@ namespace Phazeless.Dungeon
                 var go = new GameObject($"{(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}");
                 go.transform.SetParent(World.transform, false);
                 go.transform.SetPositionAndRotation(feet, rotation);
-                brain = SkeletonBuilder.Build(go, seed, loadout: EnemyLoadout(kind, seed), kind: kind);
+                brain = SkeletonBuilder.Build(go, seed, loadout: LoadoutFor(room.Index, kind, seed), kind: kind);
             }
             brain.AggroRange = SkeletonRange;
             brain.LeashRange = SkeletonRange;

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using NUnit.Framework;
 using Phazeless.AI;
@@ -320,7 +321,7 @@ namespace Phazeless.Tests
             foreach (var skeleton in Kind(host, NetCharacterKind.Skeleton))
             {
                 var shown = client.Session.FindCharacter(skeleton.NetworkObjectId);
-                Assert.AreEqual(Loadouts.InMode(Enemies.LoadoutFor(skeleton.Info.Enemy, skeleton.Brain.Seed), CombatSettings.CurrentMode), skeleton.SwordArm.Loadout);
+                Assert.AreEqual(Loadouts.InMode(host.Run.LoadoutFor(host.Run.Skeletons.ToList().FindIndex(room => room.Contains(skeleton.Brain)), skeleton.Info.Enemy, skeleton.Brain.Seed), CombatSettings.CurrentMode), skeleton.SwordArm.Loadout);
                 Assert.AreEqual(skeleton.SwordArm.Loadout, shown.SwordArm.Loadout, "what a skeleton holds");
                 Assert.AreEqual(skeleton.Brain.Kind, shown.Info.Enemy, "which kind of enemy it is");
                 Assert.AreEqual(skeleton.SwordArm.Shield != null, shown.SwordArm.Shield != null);

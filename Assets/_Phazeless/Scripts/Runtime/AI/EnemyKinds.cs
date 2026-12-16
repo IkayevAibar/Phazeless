@@ -53,7 +53,7 @@ namespace Phazeless.AI
         public float PoiseLoss = 1f;
 
         // What it does.
-        /// <summary>What it may hold; its seed decides.</summary>
+        /// <summary>What it may hold; its seed decides. Twice in the list: twice as often.</summary>
         public Loadout[] Holds;
         public System.Func<CombatSettings, SkeletonTuning> Tuning;
         public float WalkSpeed = 2.2f, RunSpeed = 4.5f;
@@ -74,7 +74,14 @@ namespace Phazeless.AI
             {
                 Kind = EnemyKind.Skeleton, Name = "skeleton", Body = SkeletonBuilder.BoneColor, Limbs = SkeletonBuilder.BoneColor,
                 MaxHealth = SkeletonBuilder.DefaultMaxHealth, Takes = s => s.SkeletonTakes, Tuning = s => s.Skeletons,
-                Holds = new[] { Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield, Loadout.Spear, Loadout.Greatsword, Loadout.Halberd, Loadout.Axe, Loadout.AxeShield },
+                // The four they began with are three times as common as each of the others, which hurt more.
+                Holds = new[]
+                {
+                    Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield,
+                    Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield,
+                    Loadout.Sword, Loadout.SwordShield, Loadout.Mace, Loadout.MaceShield,
+                    Loadout.Spear, Loadout.Greatsword, Loadout.Halberd, Loadout.Axe, Loadout.AxeShield,
+                },
             },
             // Bent double, thin and quick: runs in, stabs two or three times and is gone again. It
             // does not parry and takes no notice of a raised weapon, and one good blow is nearly
