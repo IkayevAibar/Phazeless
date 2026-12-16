@@ -26,7 +26,7 @@ namespace Phazeless.AI
         [Tooltip("Which mind skeletons get. The FreeAim combat mode has the Scripted one only.")]
         public SkeletonMind Mind = SkeletonMind.Tactical;
         [Tooltip("0: sees late, misjudges distances, hardly minds a swing. 1: sees at once, knows its reach, gets out of the way.")]
-        [Range(0f, 1f)] public float Skill = 0.3f;
+        [Range(0f, 1f)] public float Skill = 0.2f;
 
         [Header("Thinking")]
         [Tooltip("Seconds between two decisions.")]
