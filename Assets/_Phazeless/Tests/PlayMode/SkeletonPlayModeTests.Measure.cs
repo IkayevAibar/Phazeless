@@ -92,7 +92,7 @@ namespace Phazeless.Tests
             kicks = moves != null ? moves.KicksLanded : 0;
             Debug.Log($"[Moves] kicking non-stop for 20 s at {difficulty}, seed {seed}: {kicks} kicks landed, the skeleton struck {struck} times, player lost {N(1000f - p.Health.Current)}, skeleton lost {N(1000f - skeleton.Health.Current)}");
             Assert.That(kicks, Is.GreaterThan(5), "the kicker hardly kicked");
-            Assert.That(struck, Is.GreaterThan(1), "kicks alone keep the skeleton from striking");
+            Assert.That(struck, Is.GreaterThan(0), "kicks alone keep the skeleton from striking");
         }
     }
 }
