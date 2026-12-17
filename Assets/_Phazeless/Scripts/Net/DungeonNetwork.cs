@@ -464,15 +464,15 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ host
 
-        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, EnemyKind kind, Loadout loadout, Outfit wears)
+        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, EnemyKind kind, Loadout loadout, Outfit wears, EliteTrait elite = EliteTrait.None)
         {
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout, Enemy = kind, Worn = wears };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout, Enemy = kind, Worn = wears, Elite = (byte)elite };
             return Session != null ? Session.SpawnCharacter(info, feet, rotation) : null;
         }
 
         SkeletonBrain SpawnSkeleton(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed, EnemyKind kind)
         {
-            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed), Run.OutfitFor(room.Index, kind, seed));
+            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed), Run.OutfitFor(room.Index, kind, seed), Run.EliteFor(room.Index, index, kind));
             if (character == null || character.Brain == null) return null;
             character.name = $"Net {DungeonRun.EnemyObjectName(kind)} {room.Index}.{index + 1}";
             _skeletons.Add(character);

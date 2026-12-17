@@ -20,6 +20,8 @@ namespace Phazeless.Duel
         Ghoul,
         /// <summary>The boss of the run's last floor (EnemyKind.Warden), in what it always wears unless the duel says otherwise.</summary>
         Warden,
+        /// <summary>«Громила» (EnemyKind.Brute).</summary>
+        Brute,
     }
 
     public enum DuelOutcome
@@ -162,7 +164,7 @@ namespace Phazeless.Duel
             if (kind != DuelFighter.Autopilot)
             {
                 // The second one darker, to tell them apart.
-                var enemy = kind == DuelFighter.Ghoul ? EnemyKind.Ghoul : kind == DuelFighter.Warden ? EnemyKind.Warden : EnemyKind.Skeleton;
+                var enemy = kind == DuelFighter.Ghoul ? EnemyKind.Ghoul : kind == DuelFighter.Warden ? EnemyKind.Warden : kind == DuelFighter.Brute ? EnemyKind.Brute : EnemyKind.Skeleton;
                 side.Brain = SkeletonBuilder.Build(go, seed, look: second && kind == DuelFighter.Skeleton ? new Color(0.55f, 0.30f, 0.26f) : (Color?)null, loadout: loadout,
                     kind: enemy, wears: ArmourSettings.InUse ? Enemies.Of(enemy).Wears : default);
                 side.Health = go.GetComponent<Health>();

@@ -373,6 +373,9 @@ namespace Phazeless.AI
                 _shovedInVain = false;
             }
 
+            // The brute's and the boss's own moves (SkeletonBrain.Moves), when they have the body.
+            if (RunMoves(ref intent, dir, distance, dt)) return intent;
+
             if (attacking)
             {
                 if (Tactical) ContinueStrike(ref intent, dir, dt);

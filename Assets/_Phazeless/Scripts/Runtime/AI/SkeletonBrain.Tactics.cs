@@ -113,6 +113,7 @@ namespace Phazeless.AI
             _thinkIn = 0f;
             _targetSeen = null;
             GiveUpTurn();
+            ForgetMoves();
         }
 
         // ------------------------------------------------------------------ each frame
@@ -120,6 +121,7 @@ namespace Phazeless.AI
         /// <summary>Moving, and striking, near the target. False: too far off, the older way of getting there applies.</summary>
         bool Fight(ref CharacterIntent intent, Vector3 dir, float distance, float dt)
         {
+            if (Elite != EliteTrait.None) KeepUpTheElite(dt);
             if (Drive < 1f) Drive = Mathf.Min(1f, Drive + Tuning.DrivePerSecond * (Presses ? 1.5f : 1f) * Steadiness() * dt);
             if (_arm.Parrying != SwingKind.None) _answer = _arm.Parrying;
             CountIdle(distance, dt);

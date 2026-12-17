@@ -309,6 +309,8 @@ namespace Phazeless.Dungeon
             var rotation = face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(new Vector3(face.x, 0f, face.y)) : Quaternion.identity;
             int seed = DungeonRandom.Derive(Layout.Seed, room.Index, index);
             var kind = EnemyAt(Layout, room.Index, index);
+            // The difficulty's brutes, where who stands where is the floor's own (not pinned by a test or the command line).
+            if (EnemyAt.Equals((System.Func<DungeonLayout, int, int, EnemyKind>)EnemyMix.At)) kind = EnemyMix.WithBrutes(kind, Layout, room.Index, index, DifficultyNow);
             return MakeEnemy(room, index, feet, rotation, seed, kind);
         }
 
@@ -326,7 +328,10 @@ namespace Phazeless.Dungeon
                 var go = new GameObject($"{EnemyObjectName(kind)} {room.Index}.{index + 1}");
                 go.transform.SetParent(World.transform, false);
                 go.transform.SetPositionAndRotation(feet, rotation);
-                brain = SkeletonBuilder.Build(go, seed, loadout: LoadoutFor(room.Index, kind, seed), kind: kind, wears: OutfitFor(room.Index, kind, seed));
+                var trait = EliteFor(room.Index, index, kind);
+                brain = SkeletonBuilder.Build(go, seed, look: trait != EliteTrait.None ? Elites.Tint(kind) : (Color?)null,
+                    loadout: LoadoutFor(room.Index, kind, seed), kind: kind, wears: OutfitFor(room.Index, kind, seed));
+                Elites.Mark(go.GetComponent<Phazeless.Character.ActiveRagdoll>(), kind, trait); // (a co-op host's NetCharacter marks its own)
             }
             brain.AggroRange = SkeletonRange;
             brain.LeashRange = SkeletonRange;
@@ -335,6 +340,7 @@ namespace Phazeless.Dungeon
             health.MaxHealth = Enemies.Of(kind).MaxHealth * SkeletonHealth / SkeletonBuilder.DefaultMaxHealth;
             // The difficulty's row for this floor (DifficultyTable; «Спокойно» changes nothing).
             DifficultyTable.Apply(brain, DifficultyNow);
+            Elites.Make(brain, EliteFor(room.Index, index, kind));
             health.RespawnDelay = 0f; // in the dungeon the dead stay dead
             int r = room.Index;
             health.Died += () => OnSkeletonDied(brain, r);
@@ -615,6 +621,11 @@ namespace Phazeless.Dungeon
 
         /// <summary>The difficulty's row for the present floor: what its enemies are made (host and offline). FreeAim: always «Спокойно».</summary>
         public DifficultyRow DifficultyNow => CombatSettings.CurrentMode == CombatMode.Committed ? DifficultyTable.Row(Level, Layout != null ? Layout.Parameters.Floor : 0) : DifficultyTable.Calm;
+
+        /// <summary>The elite trait of the enemy at this place of this floor (EnemyMix.EliteAt), by the difficulty's row; host and offline.</summary>
+        public EliteTrait EliteFor(int room, int index, EnemyKind kind) =>
+            Layout == null || room < 0 || room >= Layout.Rooms.Count || index >= Layout.Rooms[room].EnemySpawns.Count ? EliteTrait.None
+            : EnemyMix.EliteAt(Layout, room, index, kind, DifficultyNow);
 
         public bool TargetInDoorway(SkeletonBrain skeleton, Vector3 target, out Vector3 mouth, out Vector3 inward)
         {

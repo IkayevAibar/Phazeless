@@ -41,6 +41,8 @@ namespace Phazeless.Net
         /// it has not built yet (NetSession.ShownEpoch). 0 in the sandbox.
         /// </summary>
         public uint Epoch;
+        /// <summary>An enemy's elite trait (AI.EliteTrait; 0: none): its look and the name over its bar (protocol 14).</summary>
+        public byte Elite;
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
@@ -52,9 +54,10 @@ namespace Phazeless.Net
             serializer.SerializeValue(ref EmptyHanded);
             serializer.SerializeValue(ref Worn.Code);
             serializer.SerializeValue(ref Epoch);
+            serializer.SerializeValue(ref Elite);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Enemy == other.Enemy && EmptyHanded == other.EmptyHanded && Worn == other.Worn && Epoch == other.Epoch;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Enemy == other.Enemy && EmptyHanded == other.EmptyHanded && Worn == other.Worn && Epoch == other.Epoch && Elite == other.Elite;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
         public override int GetHashCode() => ((int)Kind << 16) ^ ((int)Loadout << 12) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
@@ -328,12 +331,16 @@ namespace Phazeless.Net
             Body.SetActive(false);
             Body.transform.SetParent(transform, false);
             Ragdoll = Body.AddComponent<ActiveRagdoll>();
-            if (info.Kind == NetCharacterKind.Skeleton) Enemies.ApplyLook(Ragdoll, info.Enemy);
+            if (info.Kind == NetCharacterKind.Skeleton) Enemies.ApplyLook(Ragdoll, info.Enemy, info.Elite != 0 ? Elites.Tint(info.Enemy) : (Color?)null);
             else Ragdoll.ClothesColor = info.Kind == NetCharacterKind.Player
                 ? PlayerColors[Mathf.Clamp(info.Slot, 0, PlayerColors.Length - 1)]
                 : DummyColor;
             Body.SetActive(true);
-            if (info.Kind == NetCharacterKind.Skeleton) Enemies.Adorn(Ragdoll, info.Enemy);
+            if (info.Kind == NetCharacterKind.Skeleton)
+            {
+                Enemies.Adorn(Ragdoll, info.Enemy);
+                Elites.Mark(Ragdoll, info.Enemy, (EliteTrait)Mathf.Min(info.Elite, (byte)EliteTrait.Rallying));
+            }
 
             bool localPlayer = info.Kind == NetCharacterKind.Player && IsOwner;
             if (IsServer)

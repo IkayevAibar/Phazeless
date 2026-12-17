@@ -106,7 +106,7 @@ namespace Phazeless.AI
         // Worth of being behind the target, for one that waits.
         const float BehindWorth = 0.35f;
         // The close shove: metres at which a body-to-body target is shoved, the push, the blow, and seconds between two.
-        const float BodyToBody = 0.8f, ShovePush = 5f, ShoveDamage = 4f, ShoveEvery = 1.5f;
+        const float BodyToBody = 0.8f, ShovePush = 3.5f, ShoveDamage = 4f, ShoveEvery = 1.5f;
         // Seconds after a swing within which a lead of the target's movement is aimed for.
         const float MostLead = 0.6f;
 
@@ -367,7 +367,9 @@ namespace Phazeless.AI
             to.y = 0f;
             if (to.magnitude > TooCloseFor() + 0.35f || Target.Ragdoll.IsPuppet) return;
             var dir = to.normalized;
-            Target.Ragdoll.ApplyImpact(BodyPartId.Chest, (dir + Vector3.up * 0.1f) * ShovePush);
+            // The whole body is pushed off (its feet find little hold for a moment), and shaken.
+            Target.Ragdoll.Shove(dir * ShovePush, 0.35f);
+            Target.Ragdoll.Stagger(0.5f);
             var chest = Target.Ragdoll.Part(BodyPartId.Chest).transform.position;
             float damage = ShoveDamage * (_arm.StrikeBonus > 0f ? _arm.StrikeBonus : 1f);
             Target.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = chest, Velocity = dir * ShovePush, Damage = damage, Blunt = damage, Attacker = gameObject });
