@@ -27,6 +27,8 @@ namespace Phazeless.Dungeon
         Busy,
         /// <summary>The gear could not be given (the hands were busy too long, or it is of no use any more).</summary>
         Gear,
+        /// <summary>The player has as many of this upgrade as a run allows (two open offers may hold its last one): the offer stays, for another card.</summary>
+        AtLimit,
     }
 
     /// <summary>
@@ -427,6 +429,7 @@ namespace Phazeless.Dungeon
             if (!offer.Open) return RewardRefusal.Taken;
             if (offer.Pending) return RewardRefusal.Busy;
             if (card < 0 || card >= offer.Cards.Count) return RewardRefusal.BadCard;
+            if (_slots[slot].Have.AtLimit(offer.Cards[card])) return RewardRefusal.AtLimit;
             if (!Run.IsCleared(room)) return RewardRefusal.NotCleared;
             if (who == null || who.IsDead || who.Ragdoll == null || who.Ragdoll.IsLimp || SlotOf(who) != slot) return RewardRefusal.Down;
             if (!AtAltar(who, room, slack)) return RewardRefusal.TooFar;

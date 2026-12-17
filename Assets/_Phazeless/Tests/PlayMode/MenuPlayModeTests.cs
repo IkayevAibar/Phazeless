@@ -379,7 +379,7 @@ namespace Phazeless.Tests
             var taken = GameShell.TakenThisRun();
             Assert.AreEqual(1, taken.Count, string.Join("|", taken));
             StringAssert.StartsWith("Быстрые руки", taken[0]);
-            StringAssert.Contains("10 %", taken[0]);
+            StringAssert.Contains("10\u00A0%", taken[0]);
             Assert.IsTrue(Shell.HandleEscape(), "Esc did not open the pause menu");
             Assert.IsTrue(Shell.PauseOpen);
             yield return Frames(2);

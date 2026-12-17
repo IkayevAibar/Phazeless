@@ -123,8 +123,9 @@ namespace Phazeless.Dungeon
         /// <summary>What it does: (the body's upgrades, Per times the cards taken).</summary>
         public System.Action<PlayerUpgrades, float> Apply;
 
+        // (A no-break space: a card's line must not break between the number and its sign.)
         public string Number(float value) =>
-            Percent ? Mathf.RoundToInt(value * 100f).ToString(CultureInfo.InvariantCulture) + " %" : Mathf.RoundToInt(value).ToString(CultureInfo.InvariantCulture);
+            Percent ? Mathf.RoundToInt(value * 100f).ToString(CultureInfo.InvariantCulture) + "\u00A0%" : Mathf.RoundToInt(value).ToString(CultureInfo.InvariantCulture);
 
         /// <summary>The card's line: what one more card gives.</summary>
         public string CardLine => string.Format(CultureInfo.InvariantCulture, Line, Number(Per));
@@ -206,6 +207,10 @@ namespace Phazeless.Dungeon
         readonly byte[] _count = new byte[Upgrades.MaxId + 1];
 
         public int Count(UpgradeId id) => (int)id <= Upgrades.MaxId ? _count[(int)id] : 0;
+
+        /// <summary>Is this card an upgrade of which the player already has all a run allows?</summary>
+        public bool AtLimit(RewardCard card) =>
+            card.Kind == RewardKind.Upgrade && Upgrades.Of(card.Upgrade) is UpgradeSpec u && Count(u.Id) >= u.Max;
 
         public int Total
         {
@@ -355,13 +360,14 @@ namespace Phazeless.Dungeon
             switch (card.Kind)
             {
                 case RewardKind.Heal:
-                    return $"вернуть {Mathf.RoundToInt(RewardDefaults.HealFraction * 100f)} % здоровья";
+                    return $"вернуть {Mathf.RoundToInt(RewardDefaults.HealFraction * 100f)}\u00A0% здоровья";
                 case RewardKind.Upgrade:
                 {
                     var u = Upgrades.Of(card.Upgrade);
                     if (u == null) return "";
                     int n = have != null ? have.Count(u.Id) : 0;
                     string line = Capital(u.CardLine);
+                    if (n >= u.Max) return $"{line} (уже {n} из {u.Max}: больше нельзя, выберите другую)";
                     return n > 0 ? $"{line} (уже {n} из {u.Max})" : line;
                 }
                 case RewardKind.Gear:

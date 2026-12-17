@@ -99,6 +99,10 @@ namespace Phazeless.Dungeon
         {
             if (!IsOpen) return RewardRefusal.NoOffer;
             int room = OpenRoom;
+            // One of which no more can be had: the cards stay open, for another.
+            var offer = Rewards.Mine.In(room);
+            if (offer != null && index >= 0 && index < offer.Cards.Count && Rewards.Mine.Have.AtLimit(offer.Cards[index]))
+                return LastAnswer = RewardRefusal.AtLimit;
             // Time first: a piece of gear is handed over in a physics step.
             Close();
             LastAnswer = Rewards.Ask(room, index);
@@ -242,7 +246,7 @@ namespace Phazeless.Dungeon
             {
                 var card = offer.Cards[i];
                 var r = new Rect(x0 + i * (cw + gap), y, cw, ch);
-                bool over = r.Contains(e.mousePosition);
+                bool over = r.Contains(e.mousePosition) && !have.AtLimit(card);
                 Fill(r, over ? new Color(0.3f, 0.22f, 0.13f, 0.97f) : new Color(0.12f, 0.11f, 0.11f, 0.95f));
                 Fill(new Rect(r.x, r.y, r.width, 5f), KindColor(card.Kind));
                 Fill(new Rect(r.x + 12f, r.y + 16f, 34f, 34f), new Color(0.98f, 0.78f, 0.4f));

@@ -257,6 +257,11 @@ namespace Phazeless.Dungeon
             if (_rewardStood < 0.4f || !AsksForRewards) return true; // it looks at the cards for a moment
             _rewardStood = 0f;
             int card = BestCard(offer);
+            if (card < 0)
+            {
+                _skipRooms.Add(offer.Room); // nothing in it that it may still take
+                return false;
+            }
             RewardsAsked++;
             var why = Rewards.Ask(offer.Room, card);
             if (why != RewardRefusal.None && why != RewardRefusal.TooFar && why != RewardRefusal.Busy) _skipRooms.Add(offer.Room);
@@ -273,11 +278,12 @@ namespace Phazeless.Dungeon
         int BestCard(RunRewards.Offer offer)
         {
             float hp = _health != null && _health.MaxHealth > 0f ? _health.Current / _health.MaxHealth : 1f;
-            int best = 0;
+            int best = -1;
             float bestScore = float.MinValue;
             for (int i = 0; i < offer.Cards.Count; i++)
             {
                 var c = offer.Cards[i];
+                if (Rewards.Mine.Have.AtLimit(c)) continue;
                 float score;
                 if (c.Kind == RewardKind.Heal) score = (1f - hp) * 32f; // below 60 % of its health: above every upgrade
                 else if (c.Kind == RewardKind.Upgrade)

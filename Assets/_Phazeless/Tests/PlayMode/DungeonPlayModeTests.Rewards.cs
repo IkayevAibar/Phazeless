@@ -112,8 +112,8 @@ namespace Phazeless.Tests
                 Assert.AreSame(u, Upgrades.Of(u.Id));
             }
             foreach (UpgradeId id in System.Enum.GetValues(typeof(UpgradeId))) Assert.IsNotNull(Upgrades.Of(id), "no entry for " + id);
-            Assert.AreEqual("здоровье +25 %", Upgrades.Of(UpgradeId.Vigour).CardLine);
-            Assert.AreEqual("здоровье +50 %", Upgrades.Of(UpgradeId.Vigour).LineFor(2));
+            Assert.AreEqual("здоровье +25\u00A0%", Upgrades.Of(UpgradeId.Vigour).CardLine);
+            Assert.AreEqual("здоровье +50\u00A0%", Upgrades.Of(UpgradeId.Vigour).LineFor(2));
             // Gear says what it replaces.
             Assert.AreEqual("в руки вместо меча", RewardText.Line(RewardCard.Of(ItemKind.Mace), Loadout.Sword, default, null));
             StringAssert.Contains("щит придётся бросить", RewardText.Line(RewardCard.Of(ItemKind.Greatsword), Loadout.SwordShield, default, null));
@@ -570,6 +570,18 @@ namespace Phazeless.Tests
             Assert.AreEqual(now + max * 0.25f, me.Current, 0.01f, "vigour gives the more health at once");
             // The rest by hand, on a third offer of the same room (a test's liberty).
             second.Taken = -1;
+            // Two open offers may hold an upgrade's last card: the second is refused and the offer stays for another.
+            var vigour = Upgrades.Of(UpgradeId.Vigour);
+            rewards.Mine.Have.Set(UpgradeId.Vigour, vigour.Max);
+            Assert.AreEqual(RewardRefusal.AtLimit, rewards.Choose(0, next, 0, me));
+            Assert.IsTrue(second.Open, "a card that cannot be had used the offer up");
+            Assert.AreEqual(vigour.Max, rewards.Mine.Have.Count(UpgradeId.Vigour), "past its limit");
+            boot.RewardScreen.ReadKeys = false;
+            Assert.IsTrue(boot.RewardScreen.Open(next));
+            Assert.AreEqual(RewardRefusal.AtLimit, boot.RewardScreen.Pick(0));
+            Assert.IsTrue(boot.RewardScreen.IsOpen, "the cards closed on a card that cannot be had");
+            boot.RewardScreen.Close();
+            rewards.Mine.Have.Set(UpgradeId.Vigour, 1);
             Assert.AreEqual(RewardRefusal.None, rewards.Choose(0, next, 1, me));
             me.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = me.Ragdoll.Pelvis.position, Damage = 20f });
             yield return Run(2f);
