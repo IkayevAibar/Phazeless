@@ -276,11 +276,23 @@ namespace Phazeless.Combat
         }
 
         /// <summary>Full health, strength comes back, raises Revived.</summary>
-        public void Revive()
+        public void Revive() => Revive(1f);
+
+        /// <summary>
+        /// Back on its feet with <paramref name="fraction"/> of <see cref="MaxHealth"/> in each pool
+        /// (1: full health, as <see cref="Revive()"/>): a co-op player raised by a friend.
+        /// </summary>
+        public void Revive(float fraction)
         {
             if (IsReplica) return; // decided elsewhere, see SetReplicaState
             _reviveTimer = -1f;
-            _currentSet = false; // full health: follows MaxHealth again until the next hit
+            fraction = Mathf.Clamp01(fraction);
+            if (fraction >= 1f) _currentSet = false; // full health: follows MaxHealth again until the next hit
+            else
+            {
+                _current = _daze = Mathf.Max(1f, MaxHealth * fraction);
+                _currentSet = true;
+            }
             IsDead = false;
             Poise = 1f;
             if (_ragdoll != null)

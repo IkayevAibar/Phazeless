@@ -23,6 +23,7 @@ namespace Phazeless.Core
         public int LoadoutPressed;    // 1..10 (the last is the 0 key): take that loadout in hand (Committed combat mode); 0: no such key
         public bool TakePressed;      // G: pick up the marked item (dungeon)
         public bool PutDownPressed;   // X: put the shield down (dungeon)
+        public bool RaiseHeld;        // V: raise a friend who is down (co-op dungeon)
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
     }
@@ -123,6 +124,7 @@ namespace Phazeless.Core
                 f.ThrustHeld = false;
                 f.LoadoutPressed = 0;
                 f.TakePressed = f.PutDownPressed = false;
+                f.RaiseHeld = false;
                 f.ToggleLimpPressed = false;
                 f.ShoveDebugPressed = false;
             }
@@ -165,6 +167,7 @@ namespace Phazeless.Core
             ("Колесо мыши", "приблизить / отдалить камеру", null),
             ("G", "поднять подсвеченное оружие, щит или доспех", null),
             ("X", "положить щит", null),
+            ("V (держать)", "поднять упавшего друга (стоя рядом с ним)", null),
             ("1 ... 9, 0", "взять оружие по номеру (на арене)", ""),
             ("R", "отладка: обмякнуть / встать", null),
             ("F", "отладка: толкнуть себя", null),
@@ -189,6 +192,7 @@ namespace Phazeless.Core
                     if (kb[(Key)((int)Key.Digit1 + i)].wasPressedThisFrame) f.LoadoutPressed = i + 1; // Digit0 comes after Digit9
                 f.TakePressed = kb.gKey.wasPressedThisFrame;
                 f.PutDownPressed = kb.xKey.wasPressedThisFrame;
+                f.RaiseHeld = kb.vKey.isPressed;
                 f.ToggleLimpPressed = kb.rKey.wasPressedThisFrame;
                 f.ShoveDebugPressed = kb.fKey.wasPressedThisFrame;
             }
@@ -211,6 +215,7 @@ namespace Phazeless.Core
                 if (Input.GetKeyDown(i < 9 ? KeyCode.Alpha1 + i : KeyCode.Alpha0)) f.LoadoutPressed = i + 1;
             f.TakePressed = Input.GetKeyDown(KeyCode.G);
             f.PutDownPressed = Input.GetKeyDown(KeyCode.X);
+            f.RaiseHeld = Input.GetKey(KeyCode.V);
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
             f.MouseScreen = Input.mousePosition;

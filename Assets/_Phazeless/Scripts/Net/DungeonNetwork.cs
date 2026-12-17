@@ -34,6 +34,14 @@ namespace Phazeless.Net
     /// the others are on: the first room is always clear and every door behind the others is
     /// open, so the way to them is safe, whereas next to them may be the middle of a fight.
     ///
+    /// The run (<see cref="RunRules"/>) is the host's too: who is down, who raises whom, the end and
+    /// the numbers. Its rules run on the host as offline; the players count under their slots; a
+    /// client is told the run in phz.run (when it joins, at once when the run ends or begins anew,
+    /// and every <see cref="RunMessageEvery"/> seconds while a number or a raise changes) and asks
+    /// for nothing but with its intents (the raise key). A new run (the host's end screen) is a new
+    /// first floor for everybody, every player made anew with what it begins with
+    /// (<see cref="NewRun"/>).
+    ///
     /// When the session ends (Disconnect, the host leaving, a failed Join) the peer is in a
     /// working offline dungeon again: the floor it was on, from its start (a client keeps the
     /// host's seed and floor), with its own offline player and skeletons.
@@ -43,7 +51,11 @@ namespace Phazeless.Net
     {
         /// <summary>The hello signature of a dungeon session: the mode and the generator's version (the layout itself is checked later).</summary>
         public static readonly uint WorldSignature = NetWorld.ComputeSignature(0x44554E47, DungeonGenerator.Version, 0f); // "DUNG"
-        const int StateBytes = 41;
+        const int StateBytes = 42;
+        /// <summary>phz.run up to the count of raises going on (see NetProtocol): 11 bytes, then 10 per slot.</summary>
+        const int RunBytes = 11 + 10 * RunRecord.Slots;
+        /// <summary>Seconds between two phz.run messages while only numbers and raises change (a new phase goes at once).</summary>
+        public const float RunMessageEvery = 0.1f;
         const int ReadyBytes = 8;
         const int MaxFloor = 100000;
 
@@ -118,6 +130,62 @@ namespace Phazeless.Net
             run.PlayerOutOfBounds += OnPlayerOutOfBounds;
             run.ItemsMade += Items.Watch;
             if (run.Items != null) Items.Watch(run.Items);
+            var screen = Bootstrap != null ? Bootstrap.GetComponent<RunScreen>() : null;
+            if (screen != null) screen.WaitsForHost = () => Session != null && !Session.IsHost;
+            var rules = Rules;
+            if (rules != null)
+            {
+                rules.Changed += OnRulesChanged;
+                rules.NewRunAsked += OnNewRunAsked;
+                _hookedRules = rules;
+            }
+        }
+        RunRules _hookedRules;
+        public RunRules Rules => Bootstrap != null ? Bootstrap.Rules : null;
+        /// <summary>Host: phz.run messages sent. Client: applied.</summary>
+        public int RunMessages { get; private set; }
+        /// <summary>Host: phz.run messages that came from a client (only the host may send one): thrown away.</summary>
+        public int ForgedRunMessages { get; private set; }
+        /// <summary>Host: runs begun in this session after the first (the end screen's button).</summary>
+        public int NewRuns { get; private set; }
+        bool _runDirty, _freshGear;
+        float _lastRunSend = float.NegativeInfinity;
+        RunPhase _lastPhaseSent;
+
+        void OnRulesChanged(RunRules rules) => _runDirty = true;
+
+        /// <summary>The slot a player's character counts under in the run (its player slot); 0 for anything else.</summary>
+        static int SlotOfHealth(Phazeless.Combat.Health h)
+        {
+            var c = h != null ? h.GetComponentInParent<NetCharacter>() : null;
+            return c != null && c.Info.Kind == NetCharacterKind.Player ? c.Info.Slot : 0;
+        }
+
+        /// <summary>The run is over and the host (or an end screen's button) asked for a new one: begin it, for everybody in the session.</summary>
+        void OnNewRunAsked(RunRules rules)
+        {
+            if (Session == null || !Session.IsHost) return; // alone: the bootstrap's
+            NewRun();
+        }
+
+        /// <summary>
+        /// Host: a new run for the whole session. As alone, everything of the old one goes (the
+        /// floor, what lay there, what anybody had found, the numbers); every player begins anew at
+        /// the start of the first floor (or -phazelessStartFloor) with what it starts with, on a new
+        /// seed unless the seed was given. Clients build the new floor from the state message as
+        /// for any new floor.
+        /// </summary>
+        public bool NewRun()
+        {
+            var session = Session;
+            if (session == null || !session.IsHost || Bootstrap == null || Run == null) return false;
+            NewRuns++;
+            Bootstrap.PrepareNewRun();
+            _freshGear = true;
+            try { Bootstrap.BeginRun(); }
+            finally { _freshGear = false; }
+            Log($"new run seed={Run.Seed} floor={Run.Floor + 1} run={Bootstrap.Runs}");
+            return true;
         }
 
         /// <summary>Host: a new floor begins: what is spawned for it from now on (skeletons, then players) carries its epoch.</summary>
@@ -152,6 +220,11 @@ namespace Phazeless.Net
 
         void OnDestroy()
         {
+            if (_hookedRules != null)
+            {
+                _hookedRules.Changed -= OnRulesChanged;
+                _hookedRules.NewRunAsked -= OnNewRunAsked;
+            }
             if (_hookedRun != null)
             {
                 _hookedRun.FloorStarted -= OnFloorStarted;
@@ -182,7 +255,8 @@ namespace Phazeless.Net
                 Signature = WorldSignature,
                 Description = $"the dungeon (generator {DungeonGenerator.Version})",
                 Camera = Bootstrap.FollowCamera,
-                PlayerRespawnDelay = DungeonBootstrap.PlayerRespawnDelay,
+                PlayerRespawnDelay = DungeonBootstrap.PlayerRespawnDelay, // none: one who is down is raised by a friend (RunRules)
+                PlayerMaxHealth = Bootstrap.PlayerHealth,
             };
             world.WeaponKeys = CombatSettings.DungeonWeaponKeys;
             world.HostHolds = () => Bootstrap.Held;
@@ -253,6 +327,7 @@ namespace Phazeless.Net
             var messaging = session.Manager.CustomMessagingManager;
             messaging.RegisterNamedMessageHandler(NetProtocol.DungeonReadyMessage, OnReadyMessage);
             messaging.RegisterNamedMessageHandler(NetProtocol.DungeonStateMessage, OnForgedState);
+            messaging.RegisterNamedMessageHandler(NetProtocol.RunMessage, OnForgedRun);
             Items.Begin(session);
             session.ClientJoined += OnClientJoined;
             session.ClientLeft += OnClientLeft;
@@ -280,6 +355,7 @@ namespace Phazeless.Net
             _anyStateApplied = false;
             _lastSeqApplied = 0;
             session.Manager.CustomMessagingManager.RegisterNamedMessageHandler(NetProtocol.DungeonStateMessage, OnStateMessage);
+            session.Manager.CustomMessagingManager.RegisterNamedMessageHandler(NetProtocol.RunMessage, OnRunMessage);
             Items.Begin(session);
             return true;
         }
@@ -293,6 +369,13 @@ namespace Phazeless.Net
         {
             _online = true;
             Bootstrap.Online = true; // the offline player goes; the session's come
+            var rules = Rules;
+            if (rules != null)
+            {
+                rules.SlotOf = SlotOfHealth;
+                rules.Coop = true;
+                _runDirty = true;
+            }
             var run = Run;
             if (session.IsHost)
             {
@@ -341,6 +424,14 @@ namespace Phazeless.Net
             if (run == null) return;
             run.SkeletonFactory = null;
             run.SkeletonRemover = null;
+            var rules = Rules;
+            if (rules != null)
+            {
+                // Alone again: this peer's own numbers go on as the offline player's (slot 0).
+                rules.KeepOnly(_mySlot);
+                rules.SlotOf = _ => 0;
+                rules.Coop = false;
+            }
             Bootstrap.Online = false;
             if (!wasOnline && !run.FollowsHost && run.Layout != null) return; // a failed join: nothing was touched
             // Back to an offline dungeon: the floor this peer was on, from its start.
@@ -373,7 +464,7 @@ namespace Phazeless.Net
         {
             var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed), Run.OutfitFor(room.Index, kind, seed));
             if (character == null || character.Brain == null) return null;
-            character.name = $"Net {(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}";
+            character.name = $"Net {DungeonRun.EnemyObjectName(kind)} {room.Index}.{index + 1}";
             _skeletons.Add(character);
             return character.Brain;
         }
@@ -398,7 +489,7 @@ namespace Phazeless.Net
                 _floorStartStamp = NetProtocol.PackStamp(Time.fixedTimeAsDouble);
                 SetSpawns(session.World);
                 session.SetLooseBodies(run.World.Crates, Time.fixedTimeAsDouble);
-                session.RespawnPlayers(); // none yet when hosting begins: the session spawns the host's next
+                session.RespawnPlayers(_freshGear); // none yet when hosting begins: the session spawns the host's next
                 Log($"floor epoch={Epoch} floor={run.Floor + 1} seed={run.Layout.Seed} signature={run.Layout.Signature:X8} crates={run.World.Crates.Count} skeletons={_skeletons.Count}");
                 Broadcast();
             }
@@ -409,7 +500,11 @@ namespace Phazeless.Net
             if (Session != null && Session.IsHost) Broadcast();
         }
 
-        void OnClientJoined(NetSession session, ulong clientId) => Send(clientId);
+        void OnClientJoined(NetSession session, ulong clientId)
+        {
+            Send(clientId);
+            SendRun(clientId); // a late joiner: who is down, the end screen if the run is over
+        }
 
         void OnClientLeft(NetSession session, ulong clientId)
         {
@@ -430,7 +525,9 @@ namespace Phazeless.Net
         {
             if (character.Info.Kind != NetCharacterKind.Player || character.SwordArm == null || !character.IsServer) return;
             // The host goes on with what it holds, on the next floor and offline again. (A client
-            // goes back to what it had before it joined: what it held here stays here.)
+            // goes back to what it had before it joined: what it held here stays here.) Not into a
+            // new run: that begins with nothing found.
+            if (_freshGear) return;
             if (character.IsOwner)
             {
                 Bootstrap.Held = character.SwordArm.Wanted;
@@ -449,6 +546,124 @@ namespace Phazeless.Net
         internal uint BuiltEpoch => Session != null && Session.IsHost ? Epoch : _clientBuiltEpoch;
 
         void FixedUpdate() => Items.Step();
+
+        // ------------------------------------------------------------------ the run: host -> clients
+
+        /// <summary>Host: the run's state to every client, now.</summary>
+        void BroadcastRun()
+        {
+            var session = Session;
+            if (session == null || !session.IsHost) return;
+            _runDirty = false;
+            _lastRunSend = Time.unscaledTime;
+            var rules = Rules;
+            if (rules != null) _lastPhaseSent = rules.Phase;
+            foreach (var id in session.RemoteClients) SendRun(id);
+        }
+
+        void SendRun(ulong clientId)
+        {
+            var session = Session;
+            var rules = Rules;
+            if (session == null || !session.IsHost || rules == null || session.Manager == null) return;
+            var r = rules.Record;
+            var raises = rules.Raises;
+            int n = Mathf.Min(raises.Count, RunRecord.Slots);
+            using (var writer = new FastBufferWriter(RunBytes + 1 + 3 * n, Allocator.Temp))
+            {
+                writer.WriteValueSafe((byte)r.Phase);
+                writer.WriteValueSafe(r.Seed);
+                writer.WriteValueSafe((byte)Mathf.Clamp(r.Floors, 0, 255));
+                writer.WriteValueSafe((byte)Mathf.Clamp(r.FloorReached, 0, 255));
+                writer.WriteValueSafe(r.Seconds);
+                for (int s = 0; s < RunRecord.Slots; s++)
+                {
+                    var p = r.Players[s];
+                    writer.WriteValueSafe((byte)(p.Present ? 1 : 0));
+                    writer.WriteValueSafe((ushort)Mathf.Clamp(p.Kills, 0, ushort.MaxValue));
+                    writer.WriteValueSafe((ushort)Mathf.Clamp(p.Raises, 0, ushort.MaxValue));
+                    writer.WriteValueSafe((ushort)Mathf.Clamp(p.Downs, 0, ushort.MaxValue));
+                    writer.WriteValueSafe((byte)p.Cause);
+                    writer.WriteValueSafe((byte)p.KillerKind);
+                    writer.WriteValueSafe((byte)(p.KillerSlot < 0 ? 255 : p.KillerSlot));
+                }
+                writer.WriteValueSafe((byte)n);
+                for (int i = 0; i < n; i++)
+                {
+                    writer.WriteValueSafe((byte)raises[i].DownSlot);
+                    writer.WriteValueSafe((byte)raises[i].RaiserSlot);
+                    writer.WriteValueSafe((byte)Mathf.RoundToInt(Mathf.Clamp01(raises[i].Progress) * 255f));
+                }
+                session.Manager.CustomMessagingManager.SendNamedMessage(NetProtocol.RunMessage, clientId, writer, NetworkDelivery.ReliableSequenced);
+                RunMessages++;
+            }
+        }
+
+        /// <summary>Host: only the host says how the run goes. Whatever a client sends under that name is counted and dropped.</summary>
+        void OnForgedRun(ulong sender, FastBufferReader reader)
+        {
+            ForgedRunMessages++;
+            if (_runForgers.Add(sender)) Log($"dropped a run message from client id={sender} (and will drop any more, unlogged)");
+        }
+        readonly HashSet<ulong> _runForgers = new HashSet<ulong>();
+
+        readonly RunRecord _told = new RunRecord();
+        readonly List<RaiseShown> _toldRaises = new List<RaiseShown>();
+        int _mySlot;
+        RunPhase _lastPhaseTold;
+
+        /// <summary>Client: the host's word on the run.</summary>
+        void OnRunMessage(ulong sender, FastBufferReader reader)
+        {
+            var session = Session;
+            if (session == null || session.IsHost || session.Manager == null || sender != NetworkManager.ServerClientId) return;
+            if (reader.Length - reader.Position < RunBytes + 1) { MalformedMessages++; return; }
+            reader.ReadValueSafe(out byte phase);
+            reader.ReadValueSafe(out int seed);
+            reader.ReadValueSafe(out byte floors);
+            reader.ReadValueSafe(out byte reached);
+            reader.ReadValueSafe(out float seconds);
+            if (phase > (byte)RunPhase.Lost || !(seconds >= 0f && seconds < 1e7f)) { MalformedMessages++; return; }
+            _told.Phase = (RunPhase)phase;
+            _told.Seed = seed;
+            _told.Floors = floors;
+            _told.FloorReached = reached;
+            _told.Seconds = seconds;
+            for (int s = 0; s < RunRecord.Slots; s++)
+            {
+                reader.ReadValueSafe(out byte present);
+                reader.ReadValueSafe(out ushort kills);
+                reader.ReadValueSafe(out ushort raises);
+                reader.ReadValueSafe(out ushort downs);
+                reader.ReadValueSafe(out byte cause);
+                reader.ReadValueSafe(out byte killer);
+                reader.ReadValueSafe(out byte killerSlot);
+                _told.Players[s] = new PlayerRunStats
+                {
+                    Present = present != 0, Kills = kills, Raises = raises, Downs = downs,
+                    Cause = cause <= (byte)DownCause.Other ? (DownCause)cause : DownCause.Other,
+                    KillerKind = (Phazeless.AI.EnemyKind)killer, KillerSlot = killerSlot < RunRecord.Slots ? killerSlot : -1,
+                };
+            }
+            reader.ReadValueSafe(out byte n);
+            if (n > RunRecord.Slots || reader.Length - reader.Position < 3 * n) { MalformedMessages++; return; }
+            _toldRaises.Clear();
+            for (int i = 0; i < n; i++)
+            {
+                reader.ReadValueSafe(out byte down);
+                reader.ReadValueSafe(out byte by);
+                reader.ReadValueSafe(out byte progress);
+                if (down >= RunRecord.Slots || by >= RunRecord.Slots) continue;
+                _toldRaises.Add(new RaiseShown { DownSlot = down, RaiserSlot = by, Progress = progress / 255f });
+            }
+            RunMessages++;
+            var local = session.LocalPlayer;
+            if (local != null) _mySlot = local.Info.Slot;
+            if (RunMessages == 1 || _told.Phase != _lastPhaseTold)
+                Log($"run told phase={_told.Phase.ToString().ToLowerInvariant()} seed={_told.Seed} floor={_told.FloorReached} of={_told.Floors} seconds={_told.Seconds:F1}");
+            _lastPhaseTold = _told.Phase;
+            Rules?.ApplyShown(_told, _toldRaises);
+        }
 
         void Broadcast()
         {
@@ -474,6 +689,7 @@ namespace Phazeless.Net
                 writer.WriteValueSafe((byte)p.MinRoomSize);
                 writer.WriteValueSafe((byte)p.MaxRoomSize);
                 writer.WriteValueSafe((byte)(p.NoEnemies ? 1 : 0));
+                writer.WriteValueSafe((byte)p.Floors);
                 writer.WriteValueSafe(_floorStartStamp);
                 writer.WriteValueSafe(state.DoorsOpen);
                 writer.WriteValueSafe(state.Awake);
@@ -528,6 +744,13 @@ namespace Phazeless.Net
         void Update()
         {
             Items.Show();
+            var s = Session;
+            if (s != null && s.IsHost && Rules != null)
+            {
+                if (s.LocalPlayer != null) _mySlot = s.LocalPlayer.Info.Slot;
+                if (_runDirty && (Time.unscaledTime - _lastRunSend >= RunMessageEvery || Rules.Phase != _lastPhaseSent)) BroadcastRun();
+            }
+            else if (s != null && s.LocalPlayer != null) _mySlot = s.LocalPlayer.Info.Slot;
             for (int i = 0; i < _delayedStates.Count; i++)
             {
                 var d = _delayedStates[i];
@@ -561,6 +784,7 @@ namespace Phazeless.Net
             reader.ReadValueSafe(out byte minSize);
             reader.ReadValueSafe(out byte maxSize);
             reader.ReadValueSafe(out byte flags);
+            reader.ReadValueSafe(out byte floors);
             reader.ReadValueSafe(out uint floorStart);
             var state = new DungeonState();
             reader.ReadValueSafe(out state.DoorsOpen);
@@ -580,7 +804,7 @@ namespace Phazeless.Net
             bool newFloor = epoch != _clientBuiltEpoch;
             if (newFloor)
             {
-                var p = new DungeonParameters { RoomCount = rooms, MinRoomSize = minSize, MaxRoomSize = maxSize, NoEnemies = (flags & 1) != 0 };
+                var p = new DungeonParameters { RoomCount = rooms, MinRoomSize = minSize, MaxRoomSize = maxSize, NoEnemies = (flags & 1) != 0, Floors = floors };
                 if (ClientParametersForTests != null) p = ClientParametersForTests(p);
                 p = p.Clamped(); // whatever a host sends, the generator works within its bounds
                 int previousSeed = run.Seed;

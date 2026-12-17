@@ -90,6 +90,14 @@ namespace Phazeless.Dungeon
         /// </summary>
         public bool FollowsHost { get; set; }
         /// <summary>
+        /// The run is over (<see cref="RunRules"/>): the enemies fight nobody, no room wakes and
+        /// nobody goes down the exit until a new run begins. The floor stays as it is, to be seen
+        /// behind the end screen.
+        /// </summary>
+        public bool Halted { get; set; }
+        /// <summary>This floor is the run's last: the boss's. Its exit never opens: the boss's death ends the run.</summary>
+        public bool IsBossFloor => Layout != null && Layout.BossRoom >= 0;
+        /// <summary>
         /// Makes the skeleton for one enemy spawn point (room, index in the room, feet, rotation,
         /// brain seed, kind) and returns its brain, or null. Null (the default): an ordinary skeleton,
         /// a child of the floor. A co-op host makes networked ones.
@@ -290,6 +298,9 @@ namespace Phazeless.Dungeon
             return Nav.TrySnap(best, out at) ? new Vector3(at.x, 0f, at.y) : new Vector3(best.x, 0f, best.y);
         }
 
+        /// <summary>"Skeleton", "Ghoul", "Warden": the start of an enemy's object name.</summary>
+        public static string EnemyObjectName(EnemyKind kind) => kind == EnemyKind.Ghoul ? "Ghoul" : kind == EnemyKind.Warden ? "Warden" : "Skeleton";
+
         SkeletonBrain MakeSkeleton(RoomLayout room, int index)
         {
             var at = room.EnemySpawns[index];
@@ -307,7 +318,7 @@ namespace Phazeless.Dungeon
             }
             else
             {
-                var go = new GameObject($"{(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}");
+                var go = new GameObject($"{EnemyObjectName(kind)} {room.Index}.{index + 1}");
                 go.transform.SetParent(World.transform, false);
                 go.transform.SetPositionAndRotation(feet, rotation);
                 brain = SkeletonBuilder.Build(go, seed, loadout: LoadoutFor(room.Index, kind, seed), kind: kind, wears: OutfitFor(room.Index, kind, seed));
@@ -344,7 +355,7 @@ namespace Phazeless.Dungeon
             RoomCleared?.Invoke(room);
             var r = Layout.Rooms[room];
             if (r.ExitDoor >= 0) World.Doors[r.ExitDoor].SetOpen(true, immediately);
-            else if (room == Layout.Rooms.Count - 1) World.SetExitActive(true);
+            else if (room == Layout.Rooms.Count - 1 && !IsBossFloor) World.SetExitActive(true);
             NotifyStateChanged();
         }
 
@@ -412,7 +423,7 @@ namespace Phazeless.Dungeon
         /// <summary>Wake a room's skeletons (a player walked in, or one of them was hurt).</summary>
         public void Wake(int room)
         {
-            if (FollowsHost || room < 0 || room >= _awake.Length || _awake[room]) return;
+            if (FollowsHost || Halted || room < 0 || room >= _awake.Length || _awake[room]) return;
             _awake[room] = true;
             Log($"woke room={room}");
             RoomWoke?.Invoke(room);
@@ -537,7 +548,7 @@ namespace Phazeless.Dungeon
                     Wake(r);
                     if (r > FurthestRoom) FurthestRoom = r;
                 }
-                if (!_leaving && World.ExitActive && Vector2.Distance(flat, Layout.Exit) <= DungeonLayout.ExitRadius)
+                if (!_leaving && !Halted && World.ExitActive && Vector2.Distance(flat, Layout.Exit) <= DungeonLayout.ExitRadius)
                 {
                     _leaving = true;
                     Log($"exit floor={Floor + 1} by={NameOf(h)}");
@@ -590,7 +601,7 @@ namespace Phazeless.Dungeon
 
         public bool MayTarget(SkeletonBrain skeleton, Health candidate)
         {
-            if (Layout == null || skeleton == null || candidate == null) return false;
+            if (Layout == null || skeleton == null || candidate == null || Halted) return false;
             var self = skeleton.GetComponent<Phazeless.Character.ActiveRagdoll>().Pelvis.position;
             if (!_homeRoom.TryGetValue(skeleton, out int home)) home = AreaAt(self);
             if (!IsAwake(home)) return false;

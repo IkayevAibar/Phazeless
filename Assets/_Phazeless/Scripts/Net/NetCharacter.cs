@@ -352,6 +352,7 @@ namespace Phazeless.Net
                 {
                     Driver = Body.AddComponent<CharacterIntentDriver>();
                     Health.RespawnDelay = Mathf.Max(0f, world.PlayerRespawnDelay);
+                    if (world.PlayerMaxHealth > 0f) Health.MaxHealth = world.PlayerMaxHealth;
                 }
                 else if (info.Kind == NetCharacterKind.Skeleton)
                 {
@@ -770,6 +771,7 @@ namespace Phazeless.Net
             if (intent.SwingIsWorld) flags |= NetProtocol.IntentSwingIsWorld;
             if (intent.Thrust) flags |= NetProtocol.IntentThrust;
             if (intent.Heavy) flags |= NetProtocol.IntentHeavy;
+            if (intent.Raise) flags |= NetProtocol.IntentRaise;
             var move = Vector2.ClampMagnitude(intent.Move, 1f);
 
             using (var writer = new FastBufferWriter(IntentBytes, Unity.Collections.Allocator.Temp))
@@ -866,6 +868,7 @@ namespace Phazeless.Net
                 SwingIsWorld = (flags & NetProtocol.IntentSwingIsWorld) != 0,
                 Thrust = (flags & NetProtocol.IntentThrust) != 0,
                 Heavy = (flags & NetProtocol.IntentHeavy) != 0,
+                Raise = (flags & NetProtocol.IntentRaise) != 0,
             };
         }
 

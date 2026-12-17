@@ -43,6 +43,8 @@ namespace Phazeless.Net
         /// for the rest of the session.
         /// </summary>
         public float PlayerRespawnDelay;
+        /// <summary>Health of every player's character; 0: what a Health has by default (100).</summary>
+        public float PlayerMaxHealth;
 
         /// <summary>
         /// May players change what they hold with keys 1 to 4? The host's answer counts: without

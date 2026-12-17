@@ -722,11 +722,11 @@ namespace Phazeless.Tests
             uint epoch = host.Net.Epoch;
 
             // A client's own copy of the dungeon's state message, everything open and the next floor.
-            var forged = new byte[41];
+            var forged = new byte[42];
             var bytes = new List<byte>();
             void U(uint v) { bytes.Add((byte)v); bytes.Add((byte)(v >> 8)); bytes.Add((byte)(v >> 16)); bytes.Add((byte)(v >> 24)); }
             U(host.Run.Layout.Signature); U((uint)host.Run.Seed); U((uint)(floor + 1));
-            bytes.Add(3); bytes.Add(8); bytes.Add(14); bytes.Add(0);
+            bytes.Add(3); bytes.Add(8); bytes.Add(14); bytes.Add(0); bytes.Add(5);
             U(0); U(0xFFFFFFFF); U(0xFFFFFFFF); U(0xFFFFFFFF); bytes.Add(1); U(1000); U(epoch + 1);
             bytes.CopyTo(forged);
             for (int i = 0; i < 3; i++) SendBytes(client.Session, NetProtocol.DungeonStateMessage, NetworkManager.ServerClientId, forged);
@@ -783,7 +783,7 @@ namespace Phazeless.Tests
                 var state = client.Run.State;
                 int applied = client.Net.StatesApplied;
                 // Host -> client: a state message cut short at every length.
-                for (int length = 0; length < 41; length++) SendBytes(host.Session, NetProtocol.DungeonStateMessage, clientId, new byte[length]);
+                for (int length = 0; length < 42; length++) SendBytes(host.Session, NetProtocol.DungeonStateMessage, clientId, new byte[length]);
                 // Client -> host: a ready message cut short, one about a floor long gone, and the right one again and again.
                 SendBytes(client.Session, NetProtocol.DungeonReadyMessage, NetworkManager.ServerClientId, new byte[5]);
                 var stale = new List<byte>();
@@ -794,11 +794,11 @@ namespace Phazeless.Tests
                 void G(uint v) { good.Add((byte)v); good.Add((byte)(v >> 8)); good.Add((byte)(v >> 16)); good.Add((byte)(v >> 24)); }
                 G(host.Net.Epoch); G(host.Run.Layout.Signature);
                 for (int i = 0; i < 20; i++) SendBytes(client.Session, NetProtocol.DungeonReadyMessage, NetworkManager.ServerClientId, good.ToArray());
-                yield return WaitUntil(() => client.Net.MalformedMessages >= 41 && host.Net.MalformedMessages >= 1, 5f, "the broken messages to arrive");
+                yield return WaitUntil(() => client.Net.MalformedMessages >= 42 && host.Net.MalformedMessages >= 1, 5f, "the broken messages to arrive");
                 yield return RunFor(1f);
                 Debug.Log($"[TEST] broken messages: client malformed {client.Net.MalformedMessages}, host malformed {host.Net.MalformedMessages}, refusals {host.Net.SignatureRefusals}, " +
                           $"ready lines logged {readyLines} for 20 repeats, states applied {client.Net.StatesApplied - applied}");
-                Assert.AreEqual(41, client.Net.MalformedMessages, "not every cut-short state message was counted");
+                Assert.AreEqual(42, client.Net.MalformedMessages, "not every cut-short state message was counted");
                 Assert.AreEqual(1, host.Net.MalformedMessages);
                 Assert.AreEqual(0, host.Net.SignatureRefusals, "a ready message about another floor put the client out");
                 Assert.AreEqual(0, readyLines, "a repeated ready message was logged again");

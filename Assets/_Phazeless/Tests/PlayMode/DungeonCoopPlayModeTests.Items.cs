@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
+using Phazeless.Dungeon;
 using Phazeless.Net;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -440,9 +441,9 @@ namespace Phazeless.Tests
             yield return Refused(() => client.Net.Items.Ask(false, near), ItemRefusal.Down, "limp");
             mine.Ragdoll.SetLimp(false);
             yield return RunFor(4f);
-            mine.Health.RespawnDelay = 3f;
             KillOnHost(mine);
-            yield return Refused(() => client.Net.Items.Ask(false, near), ItemRefusal.Down, "dead");
+            yield return Refused(() => client.Net.Items.Ask(false, near), ItemRefusal.Down, "down");
+            mine.Health.Revive(RunDefaults.RaiseHealthFraction); // as a raise would
             yield return RunUntil(() => !mine.Health.IsDead, 5f);
             yield return RunFor(4f);
 

@@ -20,6 +20,7 @@ namespace Phazeless.Dungeon
 
         public static EnemyKind At(DungeonLayout layout, int room, int index)
         {
+            if (room == layout.BossRoom) return EnemyKind.Warden; // in either combat mode
             if (CombatSettings.CurrentMode != CombatMode.Committed) return EnemyKind.Skeleton;
             if (layout.Parameters.Floor == 0 && room <= FirstWithEnemies(layout)) return EnemyKind.Skeleton;
             if (index % 2 == 0) return EnemyKind.Skeleton; // the first, third ... of a room
@@ -46,7 +47,9 @@ namespace Phazeless.Dungeon
         public static Outfit WearsAt(DungeonLayout layout, int room, EnemyKind kind, int seed)
         {
             var outfit = new Outfit();
-            if (kind != EnemyKind.Skeleton || !ArmourSettings.InUse) return outfit;
+            if (!ArmourSettings.InUse) return outfit;
+            if (!Enemies.Of(kind).Wears.Nothing) return Enemies.Of(kind).Wears; // the boss: always the same
+            if (kind != EnemyKind.Skeleton) return outfit;
             int floor = layout.Parameters.Floor;
             if (floor == 0 && room <= FirstWithEnemies(layout)) return outfit;
             var dice = new DungeonRandom(DungeonRandom.Derive(seed, 907, 1));

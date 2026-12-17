@@ -62,6 +62,12 @@ namespace Phazeless.Character
         /// </summary>
         public bool Heavy;
 
+        /// <summary>
+        /// Held: raise a friend who is down (co-op dungeon, V). Held state like Attack: the host
+        /// counts how long it has been held next to whom.
+        /// </summary>
+        public bool Raise;
+
         /// <summary>One-shot debug command: go limp / get up (R).</summary>
         public bool ToggleLimp;
 

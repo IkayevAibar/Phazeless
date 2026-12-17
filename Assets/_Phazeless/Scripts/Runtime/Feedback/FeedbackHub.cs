@@ -251,7 +251,8 @@ namespace Phazeless.Feedback
         // Called from within the physics step: write it down, nothing else.
         void Blow(Watched w, in HitInfo hit, float final)
         {
-            bool bone = KindOf(w.Health) == EnemyKind.Skeleton;
+            var kindOf = KindOf(w.Health);
+            bool bone = kindOf.HasValue && Enemies.Of(kindOf.Value).Bony;
             SoundKind sound;
             switch (hit.Type)
             {
@@ -297,7 +298,7 @@ namespace Phazeless.Feedback
             if (kind == null) return;
             Tell(w.Health, new Told
             {
-                Sound = kind == EnemyKind.Skeleton ? SoundKind.SkeletonDeath : SoundKind.GhoulDeath,
+                Sound = Enemies.Of(kind.Value).Bony ? SoundKind.SkeletonDeath : SoundKind.GhoulDeath,
                 On = w.Health.Ragdoll.Part(BodyPartId.Chest).transform, Strength = 1f,
             }, 0.12f);
         }

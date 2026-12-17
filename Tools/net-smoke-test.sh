@@ -40,6 +40,11 @@
 # A sixth round, the dungeon again, is about what the dead drop (-phazelessAutoTake): the host's
 # player and client G's each pick up something they do not hold; both sides must agree on who
 # holds what and on where the rest lies, and client L, who joins afterwards, sees it too.
+# A seventh round is the run's end (RunRules): a host and client J, both played by the autopilot
+# with 3 health each (-phazelessPlayerHealth on the host counts for every player), go down to the
+# first skeleton they meet; the run must end for both once both are down at once (a player down
+# is raised by the other meanwhile, if it can), client K joins on the end screen and must see it,
+# and the host (-phazelessAutoRestart) begins a new run that both clients build.
 #
 # Last, a single duel of two AIs (-phazelessDuel), and then whether every process that had something
 # to make heard and seen was told of it: in batch mode nothing is played or drawn, but
@@ -65,7 +70,7 @@ if [ ! -f "$EXE" ]; then
 fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
-rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log "$OUT"/ihost.log "$OUT"/iclientG.log "$OUT"/iclientL.log "$OUT"/duel.log
+rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log "$OUT"/ihost.log "$OUT"/iclientG.log "$OUT"/iclientL.log "$OUT"/rhost.log "$OUT"/rclientJ.log "$OUT"/rclientK.log "$OUT"/duel.log
 winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 PIDS=()
@@ -98,6 +103,18 @@ wait_for() { # wait_for <file> <regex> <seconds> <what>
   while ! grep -q -E "$2" "$1" 2>/dev/null; do
     if [ "$(date +%s)" -ge "$deadline" ]; then
       fail "timed out after $3 s waiting for: $4"
+      return 1
+    fi
+    sleep 0.5
+  done
+  return 0
+}
+
+wait_after() { # wait_after <file> <regex to start after> <regex> <seconds> <what>: a line matching <regex> after the first that matches the other
+  local deadline=$(( $(date +%s) + $4 ))
+  while [ -z "$(facts_after "$1" "$2" "$3" 2>/dev/null | head -1)" ]; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      fail "timed out after $4 s waiting for: $5"
       return 1
     fi
     sleep 0.5
@@ -616,6 +633,42 @@ for f in "$IH" "$G" "$L"; do
   [ -f "$f" ] || continue
   n=$(count "$f" "Exception: |\[PhazelessNet\] failed|\[PhazelessDungeon\] failed|Crash!!!|items .*malformed=[1-9]")
   if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash, failure or malformed item message"; else fail "$(basename "$f"): $n such line(s)"; facts "$f" "Exception: |failed|malformed=[1-9]" | head -5; fi
+done
+
+# --- seventh round: the end of a run in co-op, a joiner on the end screen, and the next run
+echo
+echo "== seventh round: the end of a run in co-op, on UDP port $((PORT + 5))"
+RH="$OUT/rhost.log"; RJ="$OUT/rclientJ.log"; RK="$OUT/rclientK.log"
+launch_dungeon rhost -phazelessHost "$((PORT + 5))" -phazelessDungeonSeed 30 -phazelessRooms 3 -phazelessPlayerHealth 3 -phazelessAutopilot -phazelessAutoRestart 25 -phazelessQuitAfter 170
+RH_PID=$LAST_PID; RJ_PID=""; RK_PID=""
+if wait_for "$RH" "\[PhazelessNet\] floor epoch=1 " 90 "the seventh round's host to build its floor"; then
+  check "run host: a run of 5 floors begins on seed 30" has "$RH" "\[PhazelessDungeon\] run begins seed=30 floors=5"
+  launch_dungeon rclientJ -phazelessJoin "127.0.0.1:$((PORT + 5))" -phazelessAutopilot -phazelessQuitAfter 160
+  RJ_PID=$LAST_PID
+  wait_for "$RJ" "\[PhazelessNet\] run told phase=playing seed=30 " 60 "client J to be told the run" && pass "client J: told the run (seed 30, playing)"
+  if wait_for "$RH" "\[PhazelessDungeon\] run over result=lost" 120 "both players to be down at once"; then
+    pass "run host: the run is lost once everybody is down: $(facts "$RH" "\[PhazelessDungeon\] run over result=lost" | head -1 | sed 's/.*run over //')"
+    wait_for "$RJ" "\[PhazelessDungeon\] run over \(as the host says\) result=lost" 10 "client J to be told the run is over" && pass "client J: told the run is over"
+    launch_dungeon rclientK -phazelessJoin "127.0.0.1:$((PORT + 5))" -phazelessQuitAfter 45
+    RK_PID=$LAST_PID
+    wait_for "$RK" "\[PhazelessNet\] run told phase=lost seed=30 " 25 "client K (joining on the end screen) to be told the run is over" && pass "client K: joined on the end screen and was told the run is over"
+    wait_for "$RH" "\[PhazelessNet\] new run seed=30 floor=1 run=2" 40 "the host to begin the next run" && pass "run host: began the next run (same seed: it was given)"
+    # (Its floor's epoch depends on how far the lost run went: the first floor built after the end.)
+    wait_after "$RJ" "\[PhazelessDungeon\] run over \(as the host says\)" "\[PhazelessNet\] built floor epoch=[0-9]+ floor=1 seed=30 " 20 "client J to build the next run's floor" && pass "client J: built the next run's first floor"
+    wait_for "$RJ" "\[PhazelessNet\] run told phase=playing seed=30 floor=1 .*seconds=0" 20 "client J to be told the next run plays" && pass "client J: told the next run is on"
+    [ -f "$RK" ] && wait_after "$RK" "\[PhazelessDungeon\] run over \(as the host says\)" "\[PhazelessNet\] built floor epoch=[0-9]+ floor=1 seed=30 " 20 "client K to build the next run's floor" && pass "client K: built the next run's first floor"
+  fi
+fi
+[ -n "$RK_PID" ] && wait_exit "$RK_PID" 90 "run client K"
+[ -n "$RJ_PID" ] && wait_exit "$RJ_PID" 190 "run client J"
+wait_exit "$RH_PID" 200 "the seventh round's host"
+downs=$(count "$RH" "\[PhazelessDungeon\] down player=")
+if [ "$downs" -ge 2 ]; then pass "run host: players went down $downs time(s), raised $(count "$RH" "\[PhazelessDungeon\] raised player=") time(s)"; else fail "run host: players went down $downs time(s)"; fi
+check "run host: nobody got up by themselves (no revived player but by a raise)" test "$(count "$RH" "\[PhazelessNet\] revived net=[0-9]+ kind=Player")" -le "$(count "$RH" "\[PhazelessDungeon\] raised player=")"
+for f in "$RH" "$RJ" "$RK"; do
+  [ -f "$f" ] || continue
+  n=$(count "$f" "Exception: |\[PhazelessNet\] failed|\[PhazelessDungeon\] failed|Crash!!!|built a different dungeon")
+  if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash or failure line"; else fail "$(basename "$f"): $n such line(s)"; facts "$f" "Exception: |failed" | head -5; fi
 done
 
 echo

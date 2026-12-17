@@ -649,16 +649,16 @@ namespace Phazeless.Tests
             yield return Run(1.5f);
             Assert.AreEqual(Loadout.MaceShield, arm.Loadout);
 
-            // Dead and up again: it never let go.
+            // Down and up again (as a friend raises one in co-op; alone nobody gets up): it never let go.
             var health = boot.Player.GetComponent<Health>();
-            health.RespawnDelay = 1f;
+            boot.Rules.LoseDelay = 60f; // not the end of the run yet
             int lying = boot.Run.Items.Items.Count;
             Kill(health);
             yield return Run(0.5f);
             Assert.AreEqual(lying, boot.Run.Items.Items.Count, "a dead player dropped something");
-            yield return RunUntil(() => !health.IsDead, 3f);
+            health.Revive(RunDefaults.RaiseHealthFraction);
             yield return Run(3f);
-            Assert.AreEqual(Loadout.MaceShield, arm.Loadout, "after a death");
+            Assert.AreEqual(Loadout.MaceShield, arm.Loadout, "after being down");
 
             // Out of the dungeon and back.
             var old = boot.Player;

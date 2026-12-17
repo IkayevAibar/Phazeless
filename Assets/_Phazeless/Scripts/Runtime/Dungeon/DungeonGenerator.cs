@@ -25,7 +25,10 @@ namespace Phazeless.Dungeon
         /// Raise whenever the same (seed, parameters) would give a different layout: co-op peers
         /// with different generators refuse each other at connect (DungeonNetwork).
         /// </summary>
-        public const int Version = 1;
+        public const int Version = 2; // 2: the boss floor (DungeonParameters.Floors)
+
+        /// <summary>Metres: the boss's room is this square, whatever the parameters say of rooms.</summary>
+        public const int BossRoomSize = 16;
 
         const int Attempts = 60;
         const int PlacementTries = 40;
@@ -42,6 +45,9 @@ namespace Phazeless.Dungeon
         /// </summary>
         public static int EnemiesFor(int room, int floor) =>
             room <= 0 ? 0 : Mathf.Min(MaxEnemiesPerRoom, 1 + (room - 1) / 2 + Mathf.Max(0, floor) / 2);
+
+        /// <summary>The boss stands alone in its room.</summary>
+        public const int EnemiesInTheBossRoom = 1;
 
         /// <summary>For tests: when it says so for a seed, <see cref="Generate"/> fails for it as if no layout could be found.</summary>
         internal static System.Func<int, bool> FailForTests;
@@ -97,6 +103,9 @@ namespace Phazeless.Dungeon
                 for (int t = 0; t < PlacementTries && !placed; t++)
                 {
                     int w = rng.Range(minSize, maxSize), d = rng.Range(minSize, maxSize);
+                    // The boss's room: always the same large square (the dice are thrown all the same,
+                    // so that every other room of the floor is what it would have been).
+                    if (p.IsBossFloor && i == p.RoomCount - 1) w = d = BossRoomSize;
                     dirs.Clear();
                     for (int k = 0; k < 4; k++)
                         if (!hasPrev || (Direction)k != Directions.Opposite(prev)) dirs.Add((Direction)k);
@@ -161,7 +170,7 @@ namespace Phazeless.Dungeon
                 if (!placed) return null;
             }
 
-            var layout = new DungeonLayout { Seed = seed, Parameters = p };
+            var layout = new DungeonLayout { Seed = seed, Parameters = p, BossRoom = p.IsBossFloor ? rooms.Count - 1 : -1 };
             for (int i = 0; i < rooms.Count; i++)
                 layout.Rooms.Add(new RoomLayout { Index = i, Interior = rooms[i].Box });
             for (int i = 0; i < links.Count; i++)
@@ -370,6 +379,7 @@ namespace Phazeless.Dungeon
             var solids = new List<Box2>();     // this room's pillars and inner wall
             var center = new Vector2(Mathf.Round(r.Center.x * 2f) * 0.5f, Mathf.Round(r.Center.y * 2f) * 0.5f);
             bool first = room.Index == 0, last = room.Index == layout.Rooms.Count - 1;
+            bool boss = room.Index == layout.BossRoom;
             Vector2 entry = room.EntryDoor >= 0 ? layout.Doors[room.EntryDoor].Center : center;
 
             if (first)
@@ -383,7 +393,8 @@ namespace Phazeless.Dungeon
                 layout.PlayersFace = toExit.sqrMagnitude > 1e-4f ? toExit.normalized : Vector2.up;
             }
 
-            if (obstacles)
+            // The boss's room is bare: room to fight in and to get out of the way.
+            if (obstacles && !boss)
             {
                 // An inner wall in a big room: joined to one of its walls and reaching a little
                 // over half way across, so it has to be walked round.
@@ -435,8 +446,17 @@ namespace Phazeless.Dungeon
             }
 
             // Enemies: away from the way in, from the walls and from each other.
-            int enemies = layout.Parameters.NoEnemies ? 0 : EnemiesFor(room.Index, layout.Parameters.Floor);
+            int enemies = layout.Parameters.NoEnemies ? 0 : boss ? EnemiesInTheBossRoom : EnemiesFor(room.Index, layout.Parameters.Floor);
             room.EnemiesFace = room.EntryDoor >= 0 ? layout.Doors[room.EntryDoor].Beyond : center;
+            if (boss && enemies > 0)
+            {
+                // In the middle, facing whoever comes in.
+                var at = center;
+                if (Vector2.Distance(at, entry) < 6f) at += (center - entry).normalized * (6f - Vector2.Distance(at, entry));
+                at = new Vector2(Mathf.Round(at.x * 2f) * 0.5f, Mathf.Round(at.y * 2f) * 0.5f);
+                room.EnemySpawns.Add(at);
+                enemies = 0;
+            }
             if (enemies > 0)
             {
                 var candidates = Lattice(r, 1.25f);
@@ -454,7 +474,7 @@ namespace Phazeless.Dungeon
             }
 
             // Loose crates, out of everybody's way.
-            int crates = rng.Range(2, 4);
+            int crates = boss ? 0 : rng.Range(2, 4);
             var crateSpots = Lattice(r, 0.9f);
             rng.Shuffle(crateSpots);
             var placed = new List<Vector2>();

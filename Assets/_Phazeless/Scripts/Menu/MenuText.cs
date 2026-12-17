@@ -43,6 +43,7 @@ namespace Phazeless.Menu
             switch (fighter)
             {
                 case DuelFighter.Ghoul: return "упырь";
+                case DuelFighter.Warden: return "Страж склепа (босс)";
                 case DuelFighter.Autopilot: return "автопилот (тело игрока)";
                 default: return "скелет";
             }
