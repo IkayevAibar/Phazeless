@@ -142,13 +142,15 @@ namespace Phazeless.Character
                 Kick = input.BlockHeld && !_rightHeld,
             };
             _rightHeld = input.BlockHeld;
-            if (intent.Dash)
+            // The cues of a press are the Committed mode's only (RMB is the block in FreeAim).
+            bool moves = CombatSettings.CurrentMode == CombatMode.Committed;
+            if (intent.Dash && moves)
             {
                 Phazeless.Feedback.HitStop.End(); // a dash press never waits on a hit-stop
                 if (!ApplyLocally) DashGauge.Local.Pressed(); // a co-op client counts its own charges for its HUD
                 DashPressedHere?.Invoke(this);
             }
-            if (intent.Kick) KickPressedHere?.Invoke(this);
+            if (intent.Kick && moves) KickPressedHere?.Invoke(this);
 
             // Camera-relative movement, resolved to world.
             var camFwd = _cam.transform.forward; camFwd.y = 0f; camFwd.Normalize();

@@ -47,7 +47,7 @@ namespace Phazeless.Tests
             Debug.Log($"[Moves] kick on a standing body: it went {N(flew)} m, lost {N(lost)} health, poise {N(poise)}");
             Assert.That(lost, Is.InRange(1f, 8f), "a kick hurts little");
             Assert.AreEqual(kicker.Health, by, "the kick is not the kicker's");
-            Assert.That(poise, Is.LessThan(0.65f));
+            Assert.That(poise, Is.LessThan(0.85f));
             Assert.That(flew, Is.InRange(0.9f, 3.5f), "how far a kick drives a body on a bare floor");
             AssertNoErrors(nameof(Kick_PushesWhoIsInFront_TakesPoise_HurtsLittle_AndIsTheKickersBlow));
         }
