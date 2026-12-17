@@ -34,6 +34,7 @@ namespace Phazeless.Tests
 
         float _savedFixedDt, _savedCaptureDt, _savedVolume, _savedMaster, _savedKick;
         bool _savedEffects, _savedRunInBackground;
+        int _savedFrameRate, _savedVSync;
         string _settingsPath;
         readonly List<string> _errors = new List<string>();
 
@@ -55,6 +56,9 @@ namespace Phazeless.Tests
             _savedFixedDt = Time.fixedDeltaTime;
             _savedCaptureDt = Time.captureDeltaTime;
             _savedRunInBackground = Application.runInBackground;
+            // The duel's show caps a batch run at 60 frames a second: every test after it would run in real time.
+            _savedFrameRate = Application.targetFrameRate;
+            _savedVSync = QualitySettings.vSyncCount;
             _savedVolume = AudioListener.volume;
             var feedback = FeedbackSettings.Active;
             _savedMaster = feedback.MasterVolume;
@@ -111,6 +115,8 @@ namespace Phazeless.Tests
             Time.fixedDeltaTime = _savedFixedDt;
             Time.captureDeltaTime = _savedCaptureDt;
             Application.runInBackground = _savedRunInBackground;
+            Application.targetFrameRate = _savedFrameRate;
+            QualitySettings.vSyncCount = _savedVSync;
         }
 
         // ------------------------------------------------------------------ helpers
