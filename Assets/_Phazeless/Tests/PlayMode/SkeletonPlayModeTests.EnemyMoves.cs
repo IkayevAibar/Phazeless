@@ -124,7 +124,16 @@ namespace Phazeless.Tests
                     return intent;
                 };
                 float nearest = 99f;
-                yield return Run(12f, () => nearest = Mathf.Min(nearest, Flat(w.Position, t.Position)));
+                var trace = new System.Text.StringBuilder();
+                string last = "";
+                yield return Run(12f, () =>
+                {
+                    nearest = Mathf.Min(nearest, Flat(w.Position, t.Position));
+                    if (w.Brain.CurrentMove != EnemyMove.Lunge) { last = ""; return; }
+                    string now = $"{w.Brain.Phase} swinging={w.Arm.IsSwinging} live={(w.Arm.IsSwinging && w.Arm.Swing.IsLive)} kind={w.Arm.Swing.Kind}";
+                    if (now != last) { last = now; trace.Append($"\n      t={Time.time:F2} d={Flat(w.Position, t.Position):F2} v={w.Ragdoll.HorizontalVelocity.magnitude:F1} tv={t.Ragdoll.HorizontalVelocity.magnitude:F1} prog={(w.Arm.IsSwinging ? w.Arm.Swing.Progress : -1f):F2} {now}"); }
+                });
+                Debug.Log("[TEST] lunge trace:" + trace);
                 lunges[i] = w.Brain.Lunges;
                 lost[i] = t.Health.MaxHealth - t.Health.Current;
                 Debug.Log($"[TEST] warden at {(i == 0 ? "calm" : "normal")}: {w.Brain.Lunges} lunges in 12 s at one that keeps 3.5 m away, came as near as {nearest:F1} m; target lost {t.Health.MaxHealth - t.Health.Current:F0}");
