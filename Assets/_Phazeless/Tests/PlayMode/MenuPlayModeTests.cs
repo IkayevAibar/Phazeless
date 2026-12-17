@@ -34,7 +34,7 @@ namespace Phazeless.Tests
 
         float _savedFixedDt, _savedCaptureDt, _savedVolume, _savedMaster, _savedKick;
         bool _savedEffects, _savedRunInBackground;
-        int _savedFrameRate, _savedVSync;
+        int _savedFrameRate, _savedVSync, _savedSolverIterations, _savedVelocityIterations;
         string _settingsPath;
         readonly List<string> _errors = new List<string>();
 
@@ -58,6 +58,8 @@ namespace Phazeless.Tests
             _savedRunInBackground = Application.runInBackground;
             // The duel's show caps a batch run at 60 frames a second: every test after it would run in real time.
             _savedFrameRate = Application.targetFrameRate;
+            _savedSolverIterations = Physics.defaultSolverIterations;
+            _savedVelocityIterations = Physics.defaultSolverVelocityIterations;
             _savedVSync = QualitySettings.vSyncCount;
             _savedVolume = AudioListener.volume;
             var feedback = FeedbackSettings.Active;
@@ -116,6 +118,8 @@ namespace Phazeless.Tests
             Time.captureDeltaTime = _savedCaptureDt;
             Application.runInBackground = _savedRunInBackground;
             Application.targetFrameRate = _savedFrameRate;
+            Physics.defaultSolverIterations = _savedSolverIterations;
+            Physics.defaultSolverVelocityIterations = _savedVelocityIterations;
             QualitySettings.vSyncCount = _savedVSync;
         }
 
