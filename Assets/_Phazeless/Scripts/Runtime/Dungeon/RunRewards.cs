@@ -202,11 +202,20 @@ namespace Phazeless.Dungeon
             }
         }
 
-        void MarkChanged(int slot) => Changed?.Invoke(slot);
+        void MarkChanged(int slot)
+        {
+            ShowAltars();
+            Changed?.Invoke(slot);
+        }
+
+        static string Inv(System.FormattableString text) => System.FormattableString.Invariant(text);
 
         // ------------------------------------------------------------------ the run and the floors
 
-        void OnRestarted(RunRules rules)
+        void OnRestarted(RunRules rules) => Restart();
+
+        /// <summary>Nothing for anybody: a new run (or a co-op client that begins to follow a host's).</summary>
+        public void Restart()
         {
             for (int s = 0; s < _slots.Length; s++)
             {
@@ -267,7 +276,7 @@ namespace Phazeless.Dungeon
                 if (offer.Cards.Count == 0) continue;
                 mine.Offers.Add(offer);
                 OffersMade++;
-                DungeonRun.Log($"reward offered slot={slot} room={room} floor={Run.Floor + 1} cards={string.Join(",", offer.Cards)} hp={(h.IsDead ? 0f : h.Current):F1}");
+                DungeonRun.Log(Inv($"reward offered slot={slot} room={room} floor={Run.Floor + 1} cards={string.Join(",", offer.Cards)} hp={(h.IsDead ? 0f : h.Current):F1}"));
                 MarkChanged(slot);
             }
         }
@@ -295,7 +304,7 @@ namespace Phazeless.Dungeon
         public void ApplyTo(GameObject body, int slot)
         {
             var u = PlayerUpgrades.Apply(body, Of(slot).Have);
-            if (u != null) DungeonRun.Log($"upgrades on body={body.name.Replace(' ', '_')} slot={slot} have={u.Applied} max_hp={u.Health.MaxHealth:F0}");
+            if (u != null) DungeonRun.Log(Inv($"upgrades on body={body.name.Replace(' ', '_')} slot={slot} have={u.Applied} max_hp={u.Health.MaxHealth:F0}"));
         }
 
         void OnKilled(Health killer, Health victim)
@@ -303,7 +312,7 @@ namespace Phazeless.Dungeon
             var u = PlayerUpgrades.Of(killer);
             if (u == null || !(u.HealPerKill > 0f) || killer.IsDead) return;
             float got = killer.Heal(u.HealPerKill);
-            if (got > 0f) DungeonRun.Log($"bloodthirst slot={SlotOf(killer)} healed={got:F1} hp={killer.Current:F1}");
+            if (got > 0f) DungeonRun.Log(Inv($"bloodthirst slot={SlotOf(killer)} healed={got:F1} hp={killer.Current:F1}"));
         }
 
         // ------------------------------------------------------------------ choosing
@@ -366,7 +375,7 @@ namespace Phazeless.Dungeon
                         if (answer != ItemRefusal.None)
                         {
                             Refuse(slot, room, card, RewardRefusal.Gear);
-                            DungeonRun.Log($"reward gear refused slot={slot} room={room} item={c.Item.LogName()} why={answer}");
+                            DungeonRun.Log(Inv($"reward gear refused slot={slot} room={room} item={c.Item.LogName()} why={answer}"));
                             MarkChanged(slot);
                             return;
                         }
@@ -386,7 +395,7 @@ namespace Phazeless.Dungeon
             offer.Taken = card;
             if (c.Kind == RewardKind.Gear) mine.Gear.Add(c.Item);
             var who = BodyOf(slot);
-            DungeonRun.Log($"reward taken slot={slot} room={offer.Room} floor={Run.Floor + 1} card={c} have={mine.Have} hp={(who != null ? who.Current : 0f):F1}/{(who != null ? who.MaxHealth : 0f):F0}");
+            DungeonRun.Log(Inv($"reward taken slot={slot} room={offer.Room} floor={Run.Floor + 1} card={c} have={mine.Have} hp={(who != null ? who.Current : 0f):F1}/{(who != null ? who.MaxHealth : 0f):F0}"));
             Chosen?.Invoke(slot, offer.Room, c);
             MarkChanged(slot);
         }
@@ -412,7 +421,7 @@ namespace Phazeless.Dungeon
         {
             Refusals++;
             LastRefusal = why;
-            DungeonRun.Log($"reward refused slot={slot} room={room} card={card} why={why}");
+            DungeonRun.Log(Inv($"reward refused slot={slot} room={room} card={card} why={why}"));
             return why;
         }
 
@@ -482,6 +491,12 @@ namespace Phazeless.Dungeon
                 if (!Run.IsCleared(r) || !HasReward(r) || AltarIn(r) != null) continue;
                 _altars.Add(RewardAltar.Build(Run.World.transform, r, AltarAt(r)));
             }
+            ShowAltars();
+        }
+
+        /// <summary>Each altar lit while this peer's player has something to take there.</summary>
+        void ShowAltars()
+        {
             var mine = Mine;
             for (int i = _altars.Count - 1; i >= 0; i--)
             {

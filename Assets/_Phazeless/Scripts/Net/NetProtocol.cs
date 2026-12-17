@@ -96,6 +96,24 @@ namespace Phazeless.Net
     ///             its shield down". 7 bytes: uint floor epoch, byte what (0, 1), ushort id. There
     ///             is no answer but what comes of it: the items and what the character holds.
     ///
+    ///  phz.reward host -> one client, the dungeon only, reliable (ReliableSequenced): that client's
+    ///             rewards between rooms, whole (NetRewards), sent when it joins, when it has built a
+    ///             floor, and whenever they change (an offer made or taken, a new floor, a new run):
+    ///               uint          sequence number (the client applies only newer ones)
+    ///               uint          floor epoch the offers belong to (a client that has not built it shows none)
+    ///               byte          the client's slot
+    ///               byte          rewards on (1) or off (the host's -phazelessNoRewards)
+    ///               byte n        upgrades taken, each: byte UpgradeId, byte count
+    ///               byte          healing cards taken
+    ///               byte g        gear given (the last 32 at most), each: byte ItemKind
+    ///               byte m        offers on this floor, each: byte room, byte card taken (255 none),
+    ///                             byte 1 while gear is being handed over, byte c cards (at most 3),
+    ///                             each: byte RewardKind, byte UpgradeId or ItemKind
+    ///  phz.choose client -> host, the dungeon only, reliable: "my player takes card C of its offer in
+    ///             room R" (6 bytes: uint floor epoch, byte R, byte C). Whose choice it is is the sender's;
+    ///             the host checks the rest (RunRewards.Choose) and answers with what comes of it, and a
+    ///             refused one with phz.reward again.
+    ///
     /// Everything else (who exists, what kind and colour, health, hits) goes through Netcode's
     /// reliable channel: spawn messages, NetworkVariables and an RPC on <see cref="NetCharacter"/>.
     ///
@@ -115,12 +133,12 @@ namespace Phazeless.Net
     /// wears (NetCharacterInfo.Worn, a byte the host alone writes), and its kinds among the items.
     /// 12 - the run: phz.run, the floors of a run in phz.dstate (one byte more, 42), the boss
     /// (EnemyKind.Warden in NetCharacterInfo.Enemy), the raise flag in the intent (IntentRaise), and
-    /// players that never get up by themselves.
+    /// players that never get up by themselves. 13 - rewards between rooms: phz.reward, phz.choose.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 12;
+        public const ushort Version = 13;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
@@ -134,6 +152,8 @@ namespace Phazeless.Net
         public const string ItemMotionMessage = "phz.imove";
         public const string TakeMessage = "phz.take";
         public const string RunMessage = "phz.run";
+        public const string RewardMessage = "phz.reward";
+        public const string ChooseMessage = "phz.choose";
 
         /// <summary>A snapshot is sent every this many physics steps: 30 Hz at 60 Hz physics.</summary>
         public const int SnapshotEveryFixedSteps = 2;
