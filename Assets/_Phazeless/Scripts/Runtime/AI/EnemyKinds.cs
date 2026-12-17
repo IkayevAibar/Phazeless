@@ -12,6 +12,8 @@ namespace Phazeless.AI
         Ghoul = 1,
         /// <summary>The boss of the run's last floor (protocol 12).</summary>
         Warden = 2,
+        /// <summary>«Громила»: big, slow, slams (protocol 14).</summary>
+        Brute = 3,
     }
 
     /// <summary>A bit of a body that is only there to be seen: a primitive on one of its bones.</summary>
@@ -71,6 +73,8 @@ namespace Phazeless.AI
         public float RunBeyond;
         /// <summary>How fast it swings (a player: 1).</summary>
         public float SwingSpeed = 0.75f;
+        /// <summary>Its swings get quicker with the difficulty table's rows (<see cref="DifficultyRow.SwingSpeed"/>). Not a ghoul's dagger: already as quick as can be seen coming.</summary>
+        public bool SwingGrows = true;
     }
 
     /// <summary>
@@ -136,7 +140,7 @@ namespace Phazeless.AI
                 },
                 MaxHealth = 22f, Takes = s => s.GhoulTakes, PoiseLoss = 2.2f, Tuning = s => s.Ghouls,
                 Holds = new[] { Loadout.Dagger },
-                WalkSpeed = 2.6f, RunSpeed = 5.2f, RunBeyond = 3f, SwingSpeed = 0.6f,
+                WalkSpeed = 2.6f, RunSpeed = 5.2f, RunBeyond = 3f, SwingSpeed = 0.6f, SwingGrows = false,
             },
             // The boss: a skeleton gone dark with age, broad in the shoulders and the bones, crowned
             // with iron, in mail and a helmet, with a greatsword. It is hard to put off balance and
@@ -172,9 +176,69 @@ namespace Phazeless.AI
                 Wears = Outfit.Of(ItemKind.Mail, ItemKind.Helmet),
                 WalkSpeed = 2f, RunSpeed = 4f, SwingSpeed = WardenTuning.SwingSpeed,
             },
+            // «Громила»: a skeleton of a giant, half again as broad, slow and heavy. It does not
+            // parry and light blows hardly stagger it; every blow it strikes is an overhead slam
+            // with a long wind-up, which knocks down whoever is near where it strikes the floor
+            // (SkeletonBrain.Moves). A slam that meets nobody leaves it stuck for a moment.
+            new EnemySpec
+            {
+                Kind = EnemyKind.Brute, Name = "brute", Title = "громила", Bony = true, Body = BruteBone, Limbs = BruteBone,
+                Shape = new BodyShape()
+                    .Scale(BodyPartId.Pelvis, 1.35f, 1.1f, 1.3f).Scale(BodyPartId.Chest, 1.6f, 1.15f, 1.5f).Scale(BodyPartId.Head, 1.15f, 1.05f, 1.15f)
+                    .Scale(BodyPartId.UpperArmL, 1.6f, 1.1f, 1.6f).Scale(BodyPartId.UpperArmR, 1.6f, 1.1f, 1.6f)
+                    .Scale(BodyPartId.LowerArmL, 1.55f, 1.1f, 1.55f).Scale(BodyPartId.LowerArmR, 1.55f, 1.1f, 1.55f)
+                    .Scale(BodyPartId.ThighL, 1.55f, 1.05f, 1.55f).Scale(BodyPartId.ThighR, 1.55f, 1.05f, 1.55f)
+                    .Scale(BodyPartId.ShinL, 1.5f, 1.05f, 1.5f).Scale(BodyPartId.ShinR, 1.5f, 1.05f, 1.5f),
+                Stoop = 14f,
+                Ornaments = new[]
+                {
+                    // A heavy jaw, ribs, iron on the shoulders and a chain belt; eyes like coals.
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Cube, new Vector3(0f, 0.02f, 0.1f), new Vector3(0.19f, 0.08f, 0.12f), BruteRot),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Sphere, new Vector3(-0.05f, 0.12f, 0.12f), Vector3.one * 0.045f, new Color(1f, 0.45f, 0.1f)),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Sphere, new Vector3(0.05f, 0.12f, 0.12f), Vector3.one * 0.045f, new Color(1f, 0.45f, 0.1f)),
+                    new BodyOrnament(BodyPartId.Chest, PrimitiveType.Cube, new Vector3(0f, 0.18f, 0.12f), new Vector3(0.36f, 0.04f, 0.05f), BruteRot),
+                    new BodyOrnament(BodyPartId.Chest, PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.12f), new Vector3(0.34f, 0.04f, 0.05f), BruteRot),
+                    new BodyOrnament(BodyPartId.Chest, PrimitiveType.Cube, new Vector3(0f, -0.02f, 0.12f), new Vector3(0.3f, 0.04f, 0.05f), BruteRot),
+                    new BodyOrnament(BodyPartId.UpperArmL, PrimitiveType.Cube, new Vector3(0f, -0.02f, 0f), new Vector3(0.24f, 0.1f, 0.24f), BruteIron, new Vector3(0f, 0f, 20f)),
+                    new BodyOrnament(BodyPartId.UpperArmR, PrimitiveType.Cube, new Vector3(0f, -0.02f, 0f), new Vector3(0.24f, 0.1f, 0.24f), BruteIron, new Vector3(0f, 0f, -20f)),
+                    new BodyOrnament(BodyPartId.Pelvis, PrimitiveType.Cylinder, new Vector3(0f, 0.06f, 0f), new Vector3(0.36f, 0.035f, 0.3f), BruteIron),
+                },
+                MaxHealth = BruteTuning.Health, Takes = s => s.SkeletonTakes, PoiseLoss = BruteTuning.PoiseLoss,
+                Tuning = s =>
+                {
+                    var t = s.Skeletons.Clone();
+                    t.Parries = false; // it takes what comes and answers with the slam
+                    t.ThrustShare = 0f;
+                    t.HeavyShare = 1f;
+                    t.FriendSpace = 1.9f;
+                    return t;
+                },
+                // A mace (bare fists are not a thing one holds: Loadouts.All, what is dropped).
+                Holds = new[] { Loadout.Mace },
+                WalkSpeed = 1.8f, RunSpeed = 3.2f, SwingSpeed = BruteTuning.SwingSpeed,
+            },
         };
 
-        static readonly Color WardenBone = new Color(0.58f, 0.53f, 0.44f), Iron = new Color(0.22f, 0.21f, 0.2f), WardenHorn = new Color(0.3f, 0.26f, 0.2f), WardenEyes = new Color(1f, 0.32f, 0.12f);
+        /// <summary>The brute's numbers (<see cref="EnemyKind.Brute"/>), chosen by Claude.</summary>
+        public static class BruteTuning
+        {
+            /// <summary>Hit points (a skeleton has 60).</summary>
+            public const float Health = 150f;
+            /// <summary>Times what a blow takes from its poise: light blows hardly stagger it.</summary>
+            public const float PoiseLoss = 0.3f;
+            /// <summary>How fast it swings (a skeleton 0.75): its slam is long in coming.</summary>
+            public const float SwingSpeed = 0.5f;
+        }
+
+        // (Properties, not fields: All above is made before any field declared after it has its value, and was black.)
+        static Color BruteBone => new Color(0.66f, 0.6f, 0.5f);
+        static Color BruteRot => new Color(0.36f, 0.33f, 0.26f);
+        static Color BruteIron => new Color(0.28f, 0.26f, 0.24f);
+
+        static Color WardenBone => new Color(0.58f, 0.53f, 0.44f);
+        static Color Iron => new Color(0.22f, 0.21f, 0.2f);
+        static Color WardenHorn => new Color(0.3f, 0.26f, 0.2f);
+        static Color WardenEyes => new Color(1f, 0.32f, 0.12f);
 
         /// <summary>The boss of the run, in one place.</summary>
         public static EnemySpec Boss => Of(EnemyKind.Warden);

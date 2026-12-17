@@ -139,6 +139,9 @@ namespace Phazeless.Net
     /// 14 - rare loot: a flags byte for every item in phz.items and phz.imove (the remains of the dead, not to be taken).
     /// 14 - the dash and the kick: two more counters in phz.intent (32 bytes); hazards in the rooms
     /// (built by both ends from the layout, the braziers among the loose bodies of phz.world).
+    /// 14 - enemies that press: a reliable RPC for what an enemy shows of a blow to come (its glint,
+    /// a slam's shock: AI.EnemyCue and its seconds, 2 bytes), the run's difficulty (two bits of
+    /// phz.dstate's flags byte), the brute (EnemyKind.Brute) and an elite's trait (NetCharacterInfo.Elite).
     /// </summary>
     public static class NetProtocol
     {

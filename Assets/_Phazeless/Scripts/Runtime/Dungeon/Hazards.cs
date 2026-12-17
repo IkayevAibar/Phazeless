@@ -17,12 +17,12 @@ namespace Phazeless.Dungeon
         protected double Clock => World != null && World.Clock != null ? World.Clock() : Time.timeAsDouble;
 
         /// <summary>A hazard's blow: whoever threw the body there is the one who struck it (a kick onto spikes is the kicker's kill), and a card may make it worse for enemies.</summary>
-        protected static float Hurt(Health h, BodyPartId part, Vector3 point, float damage, bool piercing, float poise)
+        protected static float Hurt(Health h, BodyPartId part, Vector3 point, float damage, bool piercing, float poise, HitSource source)
         {
             var by = Thrown.ByOf(h);
             if (by != null && by.TryGetComponent<PlayerMoves>(out var m) && m.Perks.HazardFactor > 0f && PlayerMoves.MayHurt(by, h)) damage *= m.Perks.HazardFactor;
             if (by != null && !PlayerMoves.MayHurt(by, h)) by = null; // a friend pushed there: the hazard's own blow, nobody's
-            var hit = new HitInfo { Part = part, Point = point, Damage = damage, Attacker = by != null ? by.gameObject : null };
+            var hit = new HitInfo { Part = part, Point = point, Damage = damage, Source = source, Attacker = by != null ? by.gameObject : null };
             if (piercing) hit.Piercing = damage;
             float dealt = h.ApplyHit(hit);
             if (poise > 0f) h.TakePoise(poise);
@@ -145,7 +145,7 @@ namespace Phazeless.Dungeon
                 if (h == null || h.IsDead) return;
                 var by = Thrown.ByOf(h);
                 // On the body, whatever bone touched first (a foot would take half: Health's part factors).
-                float dealt = Hurt(h, BodyPartId.Pelvis, point, damage, piercing: true, poise: fast ? HazardDefaults.BedPoise : 0f);
+                float dealt = Hurt(h, BodyPartId.Pelvis, point, damage, piercing: true, poise: fast ? HazardDefaults.BedPoise : 0f, source: HitSource.Spikes);
                 Blows++;
                 Hits++;
                 MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Spikes, Point = point, Strength = fast ? 1f : 0.4f, On = h, By = by });
@@ -231,7 +231,7 @@ namespace Phazeless.Dungeon
             {
                 if (h == null || h.IsDead) return;
                 var by = Thrown.ByOf(h);
-                float dealt = Hurt(h, BodyPartId.Pelvis, point, HazardDefaults.PlateDamage, piercing: true, poise: HazardDefaults.PlatePoise);
+                float dealt = Hurt(h, BodyPartId.Pelvis, point, HazardDefaults.PlateDamage, piercing: true, poise: HazardDefaults.PlatePoise, source: HitSource.FloorSpikes);
                 Blows++;
                 Hits++;
                 MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Spikes, Point = point, Strength = 0.8f, On = h, By = by });
@@ -386,7 +386,7 @@ namespace Phazeless.Dungeon
                 var by = _by != null && PlayerMoves.MayHurt(_by, h) ? _by : null;
                 float damage = HazardDefaults.FireDamage;
                 if (by != null && by.TryGetComponent<PlayerMoves>(out var m) && m.Perks.HazardFactor > 0f) damage *= m.Perks.HazardFactor;
-                h.ApplyHit(new HitInfo { Part = BodyPartId.Pelvis, Point = h.Ragdoll.Pelvis.position, Damage = damage, Attacker = by != null ? by.gameObject : null });
+                h.ApplyHit(new HitInfo { Part = BodyPartId.Pelvis, Point = h.Ragdoll.Pelvis.position, Damage = damage, Source = HitSource.Fire, Attacker = by != null ? by.gameObject : null });
                 Blows++;
             }
         }

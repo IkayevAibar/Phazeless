@@ -214,6 +214,17 @@ namespace Phazeless.Combat
                     GUI.color = Color.Lerp(Color.red, Color.green, frac);
                     GUI.DrawTexture(new Rect(bg.x, bg.y, bg.width * frac, bg.height), tex);
                 }
+                // An elite's name (or the brute's), over its bar.
+                if (!h.IsDead && h.TryGetComponent<Phazeless.AI.EnemyNameplate>(out var plate) && !string.IsNullOrEmpty(plate.Text))
+                {
+                    var label = new Rect(bg.center.x - 120f, bg.y - 22f, 240f, 20f);
+                    GUI.color = Color.white;
+                    GUI.Label(new Rect(label.x + 1f, label.y + 1f, label.width, label.height), plate.Text, _shadowStyle);
+                    var old = _numberStyle.normal.textColor;
+                    _numberStyle.normal.textColor = plate.Color;
+                    GUI.Label(label, plate.Text, _numberStyle);
+                    _numberStyle.normal.textColor = old;
+                }
                 if (h.HasTwoPools && !h.IsDead)
                 {
                     // Under the health bar, thinner: what blunt blows have left of it.

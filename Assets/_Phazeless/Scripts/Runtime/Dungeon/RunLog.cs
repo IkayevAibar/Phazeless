@@ -81,6 +81,8 @@ namespace Phazeless.Dungeon
             public float Wounds, Daze, Max;
             public bool Limp, GuardBroken, Dead, Seen;
             public int Parries, Absorbed, SwingCount;
+            public PlayerMoves Moves;
+            public int Dashes, Kicks, KicksLanded;
             public readonly Swing Swing = new Swing();
             public float FirstWound = -1f;
             public Who LastBy;
@@ -120,12 +122,14 @@ namespace Phazeless.Dungeon
             Run.ItemsMade += OnItemsMade;
             Run.LootDecided += OnLoot;
             if (Rewards != null) Rewards.Changed += OnRewardsChanged;
+            EnemyCues.Raised += OnCue;
         }
 
         void Unhook()
         {
             if (!_hooked) return;
             _hooked = false;
+            EnemyCues.Raised -= OnCue;
             if (Rules != null) Rules.Restarted -= OnRestarted;
             if (Run != null)
             {
@@ -189,6 +193,7 @@ namespace Phazeless.Dungeon
             Totals = new RunLogTotals
             {
                 Role = Role, Seed = SeedNow, Floors = Rules != null ? Rules.Record.Floors : 0,
+                Difficulty = Run != null ? DifficultyTable.Title(Run.Level) : "",
                 Began = now.ToString("yyyy-MM-dd HH:mm:ss", Inv),
             };
             _file = RunLogFile.Open(now, SeedNow, Role);
@@ -203,7 +208,7 @@ namespace Phazeless.Dungeon
              .Str("build", Application.isEditor ? "editor" : Debug.isDebugBuild ? "development" : "release")
              .Str("build_guid", Application.isEditor ? null : Application.buildGUID).Str("commit", Commit);
             if (Protocol.HasValue) l.Int("protocol", Protocol.Value); else l.Null("protocol");
-            l.Str("combat", CombatSettings.CurrentMode.ToString()).Bool("armour", ArmourSettings.InUse).Bool("rewards", Rewards == null || Rewards.RewardsOn);
+            l.Str("difficulty", Run != null ? DifficultyTable.Name(Run.Level) : null).Str("combat", CombatSettings.CurrentMode.ToString()).Bool("armour", ArmourSettings.InUse).Bool("rewards", Rewards == null || Rewards.RewardsOn);
             if (Facts != null)
                 foreach (var f in Facts()) l.Str(f.Key, f.Value);
             l.Arr("switches");
@@ -232,7 +237,7 @@ namespace Phazeless.Dungeon
             if (Rules != null) l.Num("record_seconds", Rules.Record.Seconds, 1).Int("record_kills", Rules.Record.TotalKills);
             l.Int("kills", Totals.Kills).Int("deaths", Totals.Deaths).Num("taken", Totals.Taken, 1).Num("dealt", Totals.Dealt, 1).Num("healed", Totals.Healed, 1)
              .Int("hits_taken", Totals.HitsTaken).Int("hits_dealt", Totals.HitsDealt).Int("swings", Totals.Swings).Int("swing_hits", Totals.SwingHits)
-             .Int("parries", Totals.Parries).Int("drops", Totals.Drops).Int("pickups", Totals.Pickups).Int("rewards", Totals.Rewards)
+             .Int("parries", Totals.Parries).Int("dashes", Totals.Dashes).Int("kicks", Totals.Kicks).Int("kicks_landed", Totals.KicksLanded).Int("drops", Totals.Drops).Int("pickups", Totals.Pickups).Int("rewards", Totals.Rewards)
              .Num("combat_s", Totals.CombatSeconds, 1).Num("walk_s", Totals.WalkSeconds, 1).Num("menu_s", Totals.MenuSeconds, 1);
             Write(flush: true);
             int lines = _file != null ? _file.Lines : 0;
@@ -401,6 +406,12 @@ namespace Phazeless.Dungeon
             w.Max = h.MaxHealth;
             w.Dead = h.IsDead;
             w.Limp = h.Ragdoll.IsLimp;
+            if (w.Player && h.TryGetComponent(out w.Moves))
+            {
+                w.Dashes = w.Moves.Dashes;
+                w.Kicks = w.Moves.Kicks;
+                w.KicksLanded = w.Moves.KicksLanded;
+            }
             if (w.Arm != null)
             {
                 w.Parries = w.Arm.Parries;
@@ -496,6 +507,7 @@ namespace Phazeless.Dungeon
                 if (w.Player) Totals.Knockdowns++;
             }
             w.Limp = limp;
+            PollMoves(w);
             if (w.Arm == null) return;
             if (w.Arm.Parries > w.Parries && _open)
             {
@@ -519,6 +531,63 @@ namespace Phazeless.Dungeon
             }
             w.GuardBroken = w.Arm.GuardBroken;
             if (w.Player) PollSwing(w);
+        }
+
+        /// <summary>A player's dashes and kicks (the host's and alone; a client's body is a puppet).</summary>
+        void PollMoves(Who w)
+        {
+            if (!w.Player || w.H == null) return;
+            if (w.Moves == null) w.H.TryGetComponent(out w.Moves); // (the driver gives a body its moves with the first intent)
+            var m = w.Moves;
+            if (m == null) return;
+            if (_open && m.Dashes > w.Dashes)
+            {
+                Line("dash").Str("who", w.Id);
+                Write();
+                Totals.Dashes += m.Dashes - w.Dashes;
+            }
+            if (_open && m.Kicks > w.Kicks)
+            {
+                Line("kick").Str("who", w.Id);
+                Write();
+                Totals.Kicks += m.Kicks - w.Kicks;
+            }
+            if (_open && m.KicksLanded > w.KicksLanded)
+            {
+                Line("kick_landed").Str("who", w.Id).Int("on", m.KicksLanded - w.KicksLanded);
+                Write();
+                Totals.KicksLanded += m.KicksLanded - w.KicksLanded;
+            }
+            w.Dashes = m.Dashes;
+            w.Kicks = m.Kicks;
+            w.KicksLanded = m.KicksLanded;
+        }
+
+        /// <summary>A brute's or the boss's move, an elite's rage (the ordinary heavy blow and the shove are in the hits).</summary>
+        void OnCue(Health who, EnemyCue cue, float seconds) => Safe(() =>
+        {
+            if (!_open || who == null || cue == EnemyCue.None || cue == EnemyCue.Heavy || cue == EnemyCue.Shove || !_who.TryGetValue(who, out var w)) return;
+            Line("enemy_move").Str("who", w.Id).Str("kind", w.Kind).Str("move", cue.ToString().ToLowerInvariant()).Num("warns_s", seconds, 2);
+            Write();
+        });
+
+        static string SourceName(HitSource s)
+        {
+            switch (s)
+            {
+                case HitSource.Kick: return "kick";
+                case HitSource.WallSlam: return "wall";
+                case HitSource.BodyHit: return "body";
+                case HitSource.Crate: return "crate";
+                case HitSource.Burst: return "burst";
+                case HitSource.Dash: return "dash";
+                case HitSource.Spikes: return "spikes";
+                case HitSource.FloorSpikes: return "floor-spikes";
+                case HitSource.Fire: return "fire";
+                case HitSource.Shock: return "slam-shock";
+                case HitSource.Shove: return "shove";
+                default: return null;
+            }
         }
 
         /// <summary>An enemy parried: the swings of players near it that met its weapon were parried.</summary>
@@ -608,8 +677,9 @@ namespace Phazeless.Dungeon
             float wound = Mathf.Max(0f, victim.Wounds - h.Wounds), daze = Mathf.Max(0f, victim.Daze - h.Daze);
             victim.Wounds = h.Wounds;
             victim.Daze = h.Daze;
-            string weapon = Weapon(by);
-            var swing = by != null && by.Arm != null && by.Arm.Swing != null ? by.Arm.Swing.Kind : SwingKind.None;
+            bool own = hit.Source == HitSource.Weapon;
+            string weapon = own ? Weapon(by) : SourceName(hit.Source);
+            var swing = own && by != null && by.Arm != null && by.Arm.Swing != null ? by.Arm.Swing.Kind : SwingKind.None;
 
             var l = Line("hit");
             l.Str("by", by?.Id).Str("by_kind", by?.Kind).Str("weapon", weapon).Str("attack", by != null ? AttackOf(swing) : null)
@@ -651,7 +721,7 @@ namespace Phazeless.Dungeon
                 Totals.HitsDealt++;
                 if (f != null) f.Dealt += lost;
                 RunLogTotals.Add(Totals.DealtByWeapon, weapon, lost);
-                if (by.Swing.Active) by.Swing.Hit = true;
+                if (own && by.Swing.Active) by.Swing.Hit = true;
             }
         }
 
@@ -727,7 +797,7 @@ namespace Phazeless.Dungeon
                     foreach (var w in _list)
                     {
                         if (!w.Enemy || w.H == null || w.H.IsDead || Run.AreaAt(w.H.Ragdoll.Pelvis.position) != r) continue;
-                        l.Obj(null).Str("id", w.Id).Str("kind", w.Kind).Str("holds", Holds(w)).Str("wears", Wears(w.H)).Num("hp", w.H.Current, 1).EndObj();
+                        l.Obj(null).Str("id", w.Id).Str("kind", w.Kind).Str("holds", Holds(w)).Str("wears", Wears(w.H)).Num("hp", w.H.Current, 1).Str("elite", EliteOf(w.H)).EndObj();
                     }
                     l.EndArr().Arr("players");
                     foreach (var w in _list)
@@ -756,6 +826,8 @@ namespace Phazeless.Dungeon
                 }
             }
         }
+
+        static string EliteOf(Health h) => h.TryGetComponent<SkeletonBrain>(out var b) && b.Elite != EliteTrait.None ? b.Elite.ToString().ToLowerInvariant() : null;
 
         // ------------------------------------------------------------------ samples
 

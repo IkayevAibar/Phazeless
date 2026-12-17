@@ -132,7 +132,7 @@ namespace Phazeless.Combat
                     if (h == _health || h.IsDead || !_kickedNow.Add(h)) continue;
                     var to = h.Ragdoll.Pelvis.position - from;
                     to.y = 0f;
-                    if (to.magnitude > reach || Vector3.Angle(forward, to) > MoveTuning.KickArc) continue;
+                    if (to.magnitude > reach || Vector3.Angle(forward, to) > MoveTuning.KickArc || WallBetween(from, h.Ragdoll.Pelvis.position)) continue;
                     KickCharacter(h, to.sqrMagnitude > 1e-4f ? (to.normalized + forward).normalized : forward, shield);
                     continue;
                 }
@@ -147,13 +147,30 @@ namespace Phazeless.Combat
             if (_kickedNow.Count > 0 && Perks.KickWave > 0f) Wave(from + forward * 0.8f, forward);
         }
 
+        static readonly RaycastHit[] s_between = new RaycastHit[16];
+
+        /// <summary>Something fixed (a wall, a pillar, a closed door) between the kicker's hips and the other's: the foot does not go through it.</summary>
+        static bool WallBetween(Vector3 from, Vector3 to)
+        {
+            var way = to - from;
+            int n = Physics.RaycastNonAlloc(from, way.normalized, s_between, way.magnitude, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = s_between[i].collider;
+                if (c == null || Health.TryFind(c, out _, out _)) continue;
+                if (c.attachedRigidbody != null && (!c.attachedRigidbody.isKinematic || c.GetComponentInParent<ActiveRagdoll>() != null)) continue;
+                return true;
+            }
+            return false;
+        }
+
         void KickCharacter(Health h, Vector3 dir, bool shield)
         {
             KicksLanded++;
             bool hurts = MayHurt(_health, h);
             var arm = h.GetComponent<SwordArmController>();
             bool broke = false, interrupted = false;
-            if (arm != null)
+            if (arm != null && !h.Braced)
             {
                 broke = arm.BreakGuard();
                 if (arm.Swing != null && arm.Swing.WindingUp)
@@ -167,9 +184,9 @@ namespace Phazeless.Combat
                 h.ApplyHit(new HitInfo
                 {
                     Part = BodyPartId.Chest, Point = point, Damage = MoveTuning.KickDamage, Blunt = MoveTuning.KickDamage,
-                    Attacker = gameObject, // Velocity zero: no second push from the blow itself (Health.Push)
+                    Source = HitSource.Kick, Attacker = gameObject, // Velocity zero: no second push from the blow itself (Health.Push)
                 });
-            float push = MoveTuning.KickShove * (shield ? MoveTuning.ShieldShoveFactor : 1f) * (Perks.KickShove > 0f ? Perks.KickShove : 1f);
+            float push = MoveTuning.KickShove * (shield ? MoveTuning.ShieldShoveFactor : 1f) * (Perks.KickShove > 0f ? Perks.KickShove : 1f) * (h.Braced ? Health.BracedTakes : 1f);
             Throw(h, dir * push, MoveTuning.KickShoveSeconds, _health);
             h.TakePoise(MoveTuning.KickPoise * (interrupted ? 1.3f : 1f));
             MoveCues.Tell(new MoveCue { Kind = MoveCueKind.KickLanded, Point = point, Way = dir, Strength = broke || interrupted ? 1f : 0.7f, By = _health, On = h });
@@ -198,7 +215,7 @@ namespace Phazeless.Combat
                 to.y = 0f;
                 var dir = to.sqrMagnitude > 1e-4f ? to.normalized : forward;
                 if (MayHurt(_health, h))
-                    h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject });
+                    h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject, Source = HitSource.Burst });
                 Throw(h, dir * (MoveTuning.KickShove * 0.6f), MoveTuning.KickShoveSeconds, _health);
                 h.TakePoise(MoveTuning.KickPoise * 0.6f);
             }
@@ -257,7 +274,7 @@ namespace Phazeless.Combat
                 if (h == null || h.IsDead) return;
                 var side = h.Ragdoll.Pelvis.position - _ragdoll.Pelvis.position;
                 side.y = 0f;
-                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject });
+                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject, Source = HitSource.Dash });
                 Throw(h, side.normalized * 3.5f, 0.5f, _health);
                 h.TakePoise(1f);
                 MoveCues.Tell(new MoveCue { Kind = MoveCueKind.BodyHit, Point = h.Ragdoll.Pelvis.position, Way = side.normalized, Strength = 0.8f, By = _health, On = h });

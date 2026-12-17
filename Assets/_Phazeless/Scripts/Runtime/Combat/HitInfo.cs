@@ -31,6 +31,19 @@ namespace Phazeless.Combat
             : Cutting >= Piercing ? DamageType.Cutting : DamageType.Piercing;
         /// <summary>Root GameObject of the attacking character, may be null.</summary>
         public GameObject Attacker;
+        /// <summary>What did it, if not the attacker's weapon (for the run's log; not sent to clients).</summary>
+        public HitSource Source;
+    }
+
+    /// <summary>What a hit came from: the attacker's weapon, or something it set going.</summary>
+    public enum HitSource : byte
+    {
+        Weapon = 0,
+        Kick, WallSlam, BodyHit, Crate, Burst, Dash,
+        /// <summary>A spike bed, floor spikes, burning floor (with whoever drove the body there as the attacker, if anybody).</summary>
+        Spikes, FloorSpikes, Fire,
+        /// <summary>An enemy's slam on the floor; its shove at close quarters.</summary>
+        Shock, Shove,
     }
 
     /// <summary>A blade stopped by a weapon or a shield (<see cref="Sword.Clashed"/>): what there is to show of it.</summary>

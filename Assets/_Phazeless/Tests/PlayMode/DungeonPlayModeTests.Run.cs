@@ -59,6 +59,7 @@ namespace Phazeless.Tests
             Assert.IsTrue(lines.Exists(l => l.StartsWith("Этаж: 1 из 5")), "floor reached");
             Assert.IsTrue(lines.Exists(l => l.StartsWith("Что вас убило: ")), "what killed you");
             Assert.IsTrue(lines.Exists(l => l == "Зерно: 7"), "the seed");
+            Assert.IsTrue(lines.Exists(l => l == "Сложность: Спокойно"), "the difficulty (tests run at «Спокойно»)");
             Object.Destroy(boot.gameObject);
             AssertNoErrors("solo death");
         }

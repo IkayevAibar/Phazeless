@@ -1,3 +1,4 @@
+using Phazeless.AI;
 using Phazeless.CameraRig;
 using Phazeless.Character;
 using Phazeless.Combat;
@@ -203,6 +204,11 @@ namespace Phazeless.Dungeon
             Rules.Run = Run;
             Rules.Floors = p.Floors;
             Rules.NewRunAsked += OnNewRunAsked;
+            // What a new floor gives back of the health lost (the difficulty's; «Спокойно»: all of it, as before).
+            var heal = gameObject.AddComponent<FloorHeal>();
+            heal.Run = Run;
+            heal.Rules = Rules;
+            heal.Hook();
             Run.FloorStarted += OnFloorStarted;
             Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
             if (CommandLine.Enemies.HasValue)
@@ -276,6 +282,8 @@ namespace Phazeless.Dungeon
         public void BeginRun()
         {
             Runs++;
+            Run.Level = DifficultyTable.Current; // the menu's, the command line's (DifficultyTable)
+            DungeonRun.Log($"difficulty={DifficultyTable.Name(Run.Level)}");
             Rules.Restart(Seed);
             Run.Halted = false;
             if (!Run.StartFloor(ClampedStartFloor))

@@ -290,7 +290,8 @@ namespace Phazeless.Tests
             Assert.IsNotNull(table, "Netcode's __rpc_func_table is gone");
             var ofCharacter = (IDictionary)((IDictionary)table.GetValue(null))[typeof(NetCharacter)];
             Assert.IsNotNull(ofCharacter, "NetCharacter has no RPC table");
-            Assert.AreEqual(2, ofCharacter.Count, "NetCharacter no longer has exactly two RPCs: forge the new one too");
+            // Three: a hit, a clash and (protocol 14) an enemy's cue. The bytes written below are more than a cue reads: it is forged too.
+            Assert.AreEqual(3, ofCharacter.Count, "NetCharacter no longer has exactly three RPCs: forge the new one too");
             var begin = typeof(NetworkBehaviour).GetMethod("__beginSendRpc", AnyMember);
             var end = typeof(NetworkBehaviour).GetMethod("__endSendRpc", AnyMember);
             Assert.IsNotNull(begin, "Netcode's __beginSendRpc is gone");

@@ -23,6 +23,8 @@ namespace Phazeless.Dungeon
 
         public string Role = "solo";
         public string Began = "";
+        public string Difficulty = "";
+        public int Dashes, Kicks, KicksLanded;
         public int Seed, Floors, Players = 1;
         public string Result = "";
         public int FloorReached;
@@ -77,9 +79,29 @@ namespace Phazeless.Dungeon
             {
                 case "skeleton": return "скелет";
                 case "ghoul": return "упырь";
+                case "brute": return "громила";
                 case "warden": return "Страж склепа";
                 case "player": return "игрок";
                 case "?": return "без удара (падение и прочее)";
+                default: return k;
+            }
+        }
+
+        static string CauseText(string k)
+        {
+            switch (k)
+            {
+                case "kick": return "пинок";
+                case "wall": return "удар о стену";
+                case "body": return "тело в тело";
+                case "crate": return "ящик";
+                case "burst": return "взрыв карточки";
+                case "dash": return "таран";
+                case "spikes": return "шипы у стены";
+                case "floor-spikes": return "плита с шипами";
+                case "fire": return "огонь";
+                case "slam-shock": return "волна удара о пол";
+                case "shove": return "тычок";
                 default: return k;
             }
         }
@@ -93,7 +115,7 @@ namespace Phazeless.Dungeon
             for (int i = 0; i < list.Count; i++)
             {
                 if (i > 0) sb.Append(", ");
-                sb.Append(kinds ? KindText(list[i].Key) : list[i].Key).Append(' ').Append(N(list[i].Value));
+                sb.Append(kinds ? KindText(list[i].Key) : CauseText(list[i].Key)).Append(' ').Append(N(list[i].Value));
             }
             sb.Append('\n');
         }
@@ -104,6 +126,7 @@ namespace Phazeless.Dungeon
             sb.Append("Забег ").Append(Began).Append(", зерно ").Append(Seed.ToString(Inv)).Append(", роль: ").Append(RoleText(Role));
             if (Players > 1) sb.Append(", игроков: ").Append(Players.ToString(Inv));
             sb.Append('\n');
+            if (Difficulty != "") sb.Append("Сложность: ").Append(Difficulty).Append('\n');
             sb.Append("Итог: ").Append(ResultText(Result)).Append("; этаж ").Append(FloorReached.ToString(Inv)).Append(" из ").Append(Floors.ToString(Inv))
               .Append("; время ").Append(Clock(Seconds)).Append(" (без пауз)\n\n");
 
@@ -118,6 +141,7 @@ namespace Phazeless.Dungeon
               .Append("; мимо ").Append(SwingsMissed.ToString(Inv)).Append("; брошены до удара ").Append(SwingsCancelled.ToString(Inv)).Append(")\n");
             sb.Append("Парирований (ваших): ").Append(Parries.ToString(Inv)).Append("; защита сбита: ").Append(GuardBreaks.ToString(Inv))
               .Append("; сбиты с ног: ").Append(Knockdowns.ToString(Inv)).Append('\n');
+            if (Role != "client") sb.Append("Рывков: ").Append(Dashes.ToString(Inv)).Append("; пинков: ").Append(Kicks.ToString(Inv)).Append(" (попаданий ").Append(KicksLanded.ToString(Inv)).Append(")\n");
             sb.Append("Предметов упало: ").Append(Drops.ToString(Inv)).Append(", поднято: ").Append(Pickups.ToString(Inv)).Append("; наград взято: ").Append(Rewards.ToString(Inv)).Append('\n');
             float all = CombatSeconds + WalkSeconds + MenuSeconds;
             sb.Append("Время: в бою ").Append(Percent(CombatSeconds, all)).Append(", в пути ").Append(Percent(WalkSeconds, all)).Append(", в меню ").Append(Percent(MenuSeconds, all))

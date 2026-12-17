@@ -278,12 +278,22 @@ namespace Phazeless.Combat
         }
 
         /// <summary>
+        /// Set in its footing (a brute or the boss in the middle of a move of its own, SkeletonBrain):
+        /// a kick neither breaks its guard nor cuts its blow short, and shakes and drives it little.
+        /// Stuck after a miss, it is not: that is the moment to kick it.
+        /// </summary>
+        [System.NonSerialized] public bool Braced;
+        /// <summary>Times what a kick, a slam, a thrown body take of the poise and push while <see cref="Braced"/>.</summary>
+        public const float BracedTakes = 0.35f;
+
+        /// <summary>
         /// Lose this share of the poise there is (a kick, a slam, a body knocked into this one): it
         /// staggers, and if too little is left it goes down as a blow would put it down. The
         /// Committed mode only; less while protected (a dash).
         /// </summary>
         public void TakePoise(float share)
         {
+            if (Braced) share *= BracedTakes;
             if (Mode != CombatMode.Committed || IsDead || IsReplica || !isActiveAndEnabled || _ragdoll == null || _ragdoll.IsPuppet) return;
             if (IsProtected) share *= Mathf.Clamp01(ProtectedTakes);
             if (!(share > 0f)) return;

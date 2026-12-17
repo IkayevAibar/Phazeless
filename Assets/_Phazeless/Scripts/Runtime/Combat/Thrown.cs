@@ -133,10 +133,10 @@ namespace Phazeless.Combat
                 dealt = _self.ApplyHit(new HitInfo
                 {
                     Part = BodyPartId.Chest, Point = point, Damage = damage, Blunt = damage,
-                    Attacker = By != null ? By.gameObject : null, // Velocity zero: the wall does not push it again
+                    Source = HitSource.WallSlam, Attacker = By != null ? By.gameObject : null, // Velocity zero: the wall does not push it again
                 });
             _self.TakePoise(MoveTuning.SlamPoise);
-            if (speed >= MoveTuning.SlamFellSpeed && !_self.IsDead) _ragdoll.SetLimp(true, 1.2f);
+            if (speed >= MoveTuning.SlamFellSpeed && !_self.IsDead && !_self.Braced) _ragdoll.SetLimp(true, 1.2f);
             Slams++;
             LastSlamSpeed = speed;
             LastSlamDamage = dealt;
@@ -162,10 +162,10 @@ namespace Phazeless.Combat
             {
                 if (other == null || other.IsDead) return;
                 if (MayHurt(other))
-                    other.ApplyHit(new HitInfo { Part = part, Point = point, Damage = MoveTuning.BodyDamage, Blunt = MoveTuning.BodyDamage, Attacker = By != null ? By.gameObject : null });
+                    other.ApplyHit(new HitInfo { Part = part, Point = point, Damage = MoveTuning.BodyDamage, Blunt = MoveTuning.BodyDamage, Source = HitSource.BodyHit, Attacker = By != null ? By.gameObject : null });
                 other.TakePoise(MoveTuning.BodyPoise);
                 var arm = other.GetComponent<SwordArmController>();
-                if (arm != null && arm.Swing != null && arm.Swing.WindingUp) arm.Swing.Break();
+                if (arm != null && arm.Swing != null && arm.Swing.WindingUp && !other.Braced) arm.Swing.Break();
                 PlayerMoves.Throw(other, rel * MoveTuning.BodyShoveShare, 0.4f, By);
                 MoveCues.Tell(new MoveCue { Kind = MoveCueKind.BodyHit, Point = point, Way = rel.normalized, Strength = Mathf.InverseLerp(MoveTuning.BodyMinSpeed, 7f, speed), By = By, On = other });
                 PlayerMoves.DungeonLog?.Invoke($"body into body thrown={(_self != null ? _self.name.Replace(' ', '_') : "?")} struck={other.name.Replace(' ', '_')} speed={speed:F2}");
@@ -191,7 +191,7 @@ namespace Phazeless.Combat
                 {
                     if (h == null || h.IsDead) return;
                     if (MayHurt(h))
-                        h.ApplyHit(new HitInfo { Part = id, Point = at, Damage = damage, Blunt = damage, Attacker = By != null ? By.gameObject : null });
+                        h.ApplyHit(new HitInfo { Part = id, Point = at, Damage = damage, Blunt = damage, Source = HitSource.Crate, Attacker = By != null ? By.gameObject : null });
                     h.TakePoise(MoveTuning.BodyPoise);
                     PlayerMoves.Throw(h, v * 0.5f, 0.4f, By);
                     MoveCues.Tell(new MoveCue { Kind = MoveCueKind.CrateHit, Point = at, Way = v.normalized, Strength = Mathf.InverseLerp(MoveTuning.CrateMinSpeed, 8f, speed), By = By, On = h });
@@ -218,7 +218,7 @@ namespace Phazeless.Combat
                 if (!Health.TryFind(s_near[i], out var h, out _) || h == spare || !done.Add(h) || !MayHurt(h)) continue;
                 var away = h.Ragdoll.Pelvis.position - at;
                 away.y = 0f;
-                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = damage, Blunt = damage, Attacker = By != null ? By.gameObject : null });
+                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = damage, Blunt = damage, Source = HitSource.Burst, Attacker = By != null ? By.gameObject : null });
                 h.TakePoise(0.3f);
                 PlayerMoves.Throw(h, away.normalized * 3f, 0.3f, By);
             }

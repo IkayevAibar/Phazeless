@@ -47,7 +47,7 @@ namespace Phazeless.Feedback
     /// is made in LateUpdate. Random numbers are its own (<see cref="Dice"/>).
     /// </summary>
     [DefaultExecutionOrder(500)]
-    public sealed class FeedbackHub : MonoBehaviour
+    public sealed partial class FeedbackHub : MonoBehaviour
     {
         /// <summary>
         /// A client is told of a blow before it shows it (it shows the past by so many seconds,

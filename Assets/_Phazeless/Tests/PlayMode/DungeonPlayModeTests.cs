@@ -233,9 +233,9 @@ namespace Phazeless.Tests
                 CollectionAssert.AreEqual(first, again, $"seed {seed}");
                 all.UnionWith(first);
             }
-            // Every one that some kind of enemy may hold.
+            // Every one that some kind of enemy may hold (not the brute: there is none at «Спокойно», at which tests run).
             var held = new HashSet<Loadout>();
-            foreach (var kind in Enemies.All) held.UnionWith(kind.Holds);
+            foreach (var kind in Enemies.All) if (kind.Kind != EnemyKind.Brute) held.UnionWith(kind.Holds);
             CollectionAssert.AreEquivalent(held, all, string.Join(", ", all));
         }
 
