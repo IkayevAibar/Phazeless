@@ -1100,6 +1100,9 @@ namespace Phazeless.Menu
             Open(MenuPage.Controls);
             yield return Shot(dir, "07-controls");
             Back();
+            Open(MenuPage.NewRun);
+            yield return Shot(dir, "07b-new-run");
+            Back();
 
             StartArena();
             yield return WaitWhileBusy();
