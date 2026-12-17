@@ -136,8 +136,8 @@ namespace Phazeless.Feedback
                 Heavy = f == Force.Heavy;
                 Variant = variant;
             }
-            /// <summary>Seconds steel touches steel: shorter the harder (Hertz: as the speed to the -1/5), longer under a heavy head.</summary>
-            public float SteelContact => Heavy ? 0.00030f : Mathf.Lerp(0.00028f, 0.00014f, Hard);
+            /// <summary>Seconds steel touches steel: shorter the harder (Hertz: as the speed to the -1/5).</summary>
+            public float SteelContact => Mathf.Lerp(0.00028f, 0.00014f, Hard);
             /// <summary>How much of the arms and bodies is in it.</summary>
             public float Weight => Heavy ? 0.5f : Mathf.Lerp(0.04f, 0.55f, Hard * Hard);
             /// <summary>How long what rings rings, against a firm blow (a touch dies under the noise of the rest at once).</summary>
@@ -223,7 +223,6 @@ namespace Phazeless.Feedback
             RingAll(s, 0, pulse, BladeModes(ref d, second, edge * 0.8f, b.Sustain), 0.75f);
             Click(s, ref d, 0, b, 1f);
             Weight(s, ref d, 0, b, 1f);
-            if (b.Heavy) Head(s, ref d, 0, 0.9f); // a mace's or an axe's head: thick, it does not ring
             return s;
         }
 
@@ -241,15 +240,6 @@ namespace Phazeless.Feedback
             float hz = b.Heavy ? 95f : 140f;
             Sweep(s, (float)at / Rate, hz * d.Around(1.25f, 0.05f), hz * 0.6f, b.Heavy ? 0.07f : 0.045f, 1.3f * w);
             Rumble(s, ref d, (float)at / Rate, b.Heavy ? 420f : 600f, b.Heavy ? 0.04f : 0.025f, 1.2f * w);
-        }
-
-        /// <summary>A thick iron head: a few stiff modes that die at once.</summary>
-        static void Head(float[] s, ref Dice d, int at, float loud)
-        {
-            var modes = new List<Mode>();
-            foreach (float f in new[] { 620f, 1180f, 1900f, 2750f })
-                modes.Add(new Mode(f * d.Around(1f, 0.08f), 0.012f + 0.01f * d.Unit(), loud * Mathf.Sqrt(620f / f)));
-            RingAll(s, at, Pulse(0.0006f), modes, 1f);
         }
 
         // A breastplate or a helmet: a curved shell, stiff below its ring frequency (c / 2 pi R, some
@@ -275,7 +265,6 @@ namespace Phazeless.Feedback
             RingAll(s, 0, Pulse(b.SteelContact), BladeModes(ref d, SomeBlade(ref d), 0.6f, 0.35f * b.Sustain), 0.22f);
             Click(s, ref d, 0, b, 0.8f);
             Weight(s, ref d, 0, b, 0.8f);
-            if (b.Heavy) Head(s, ref d, 0, 0.7f);
             return s;
         }
 
@@ -303,7 +292,6 @@ namespace Phazeless.Feedback
             Burst(s, ref d, 0f, 0.012f, 2200f, 0.6f, 0.6f);
             RingAll(s, 0, Pulse(b.SteelContact), BladeModes(ref d, SomeBlade(ref d), 0.6f, 0.3f * b.Sustain), 0.18f);
             Weight(s, ref d, 0, b, 1.2f);
-            if (b.Heavy) Head(s, ref d, 0, 0.5f);
             return s;
         }
 

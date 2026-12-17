@@ -24,6 +24,23 @@ namespace Phazeless.Feedback
             return piece.Kind == ItemKind.Mail ? SoundKind.OnMail : SoundKind.OnPlate;
         }
 
+        /// <summary>
+        /// How hard a blow on this piece was (as damage) from what got through: a cut or a thrust lets
+        /// through its share and the stopped rest is felt at <see cref="ArmourSettings.StoppedIsFelt"/>; a
+        /// crush its share. Only what every peer knows (the piece, the type, what got through).
+        /// </summary>
+        public static float Struck(float final, ArmourSpec piece, DamageType type)
+        {
+            if (piece == null || piece.Stats == null) return final;
+            var rules = ArmourSettings.Active;
+            var stats = piece.Stats(rules);
+            float Through(float share) => Mathf.Clamp(share, rules.LeastThrough, 1f);
+            float through = type == DamageType.Blunt ? Through(stats.Blunt)
+                : type == DamageType.Piercing ? Through(stats.Piercing) + (1f - Through(stats.Piercing)) * Mathf.Clamp01(rules.StoppedIsFelt)
+                : Through(stats.Cutting) + (1f - Through(stats.Cutting)) * Mathf.Clamp01(rules.StoppedIsFelt);
+            return final / Mathf.Max(0.05f, through);
+        }
+
         /// <summary>Does a segment on the floor (x, z) pass through this box (not just touch its edge)?</summary>
         public static bool Crosses(Vector2 a, Vector2 b, Box2 box)
         {
@@ -51,8 +68,8 @@ namespace Phazeless.Feedback
         }
 
         /// <summary>
-        /// Is there a wall, a pillar or a door that is not all the way open between the two, on this
-        /// floor? (From the layout: no physics is asked.)
+        /// Is there a wall or a door that is not all the way open between the two, on this floor? (Not a
+        /// pillar: a fight round one is still in the same room. From the layout: no physics is asked.)
         /// </summary>
         public static bool WallBetween(DungeonRun run, Vector3 ear, Vector3 point) => run != null && WallBetween(run.Layout, run.World, ear, point);
 
@@ -64,7 +81,7 @@ namespace Phazeless.Feedback
             var b = new Vector2(point.x, point.z);
             if ((a - b).sqrMagnitude < 0.01f) return false;
             foreach (var solid in layout.Solids)
-                if (Crosses(a, b, solid.Area)) return true;
+                if (solid.Kind != SolidKind.Pillar && Crosses(a, b, solid.Area)) return true;
             for (int i = 0; i < layout.Doors.Count; i++)
             {
                 bool open = world != null && i < world.Doors.Count && world.Doors[i] != null && world.Doors[i].IsPassable;
@@ -75,37 +92,38 @@ namespace Phazeless.Feedback
     }
 
     /// <summary>
-    /// Clashes, one after another: the same meeting told by both blades is one sound; blades that
-    /// stay together and clash again within <see cref="Binding"/> seconds grind (a scrape, at most
-    /// one every <see cref="ScrapeEvery"/> s), they do not ring again and again. By the time each was
-    /// due (the same on host and client), not by when it was told.
+    /// Clashes, one after another: the same meeting told by both blades is one sound; steel that stays
+    /// on steel and clashes again within <see cref="Binding"/> seconds, slowly (under
+    /// <see cref="GrindsBelow"/> m/s), grinds (a scrape, at most one every <see cref="ScrapeEvery"/> s)
+    /// instead of ringing again and again. A shield, a shaft or a fist never grinds; a fast blow after
+    /// another rings. By the time each was due (the same on host and client), not by when it was told.
     /// </summary>
     public sealed class ClashChain
     {
         public enum Outcome { Sound, Scrape, Merged }
 
-        public const float Same = 0.08f, Binding = 0.35f, ScrapeEvery = 0.3f, Near = 1f;
+        public const float Same = 0.08f, Binding = 0.35f, ScrapeEvery = 0.3f, Near = 1f, GrindsBelow = 7f;
 
-        struct Seen { public double At; public Vector3 Point; }
+        struct Seen { public double At; public Vector3 Point; public bool Steel; }
         readonly List<Seen> _recent = new List<Seen>();
         double _lastScrape = double.NegativeInfinity;
 
-        public Outcome Next(double at, Vector3 point)
+        public Outcome Next(double at, Vector3 point, bool steel = true, float speed = 0f)
         {
             _recent.RemoveAll(s => at - s.At > Binding || s.At > at + 1.0);
             var outcome = Outcome.Sound;
             foreach (var s in _recent)
             {
-                if (Vector3.Distance(s.Point, point) > Near) continue;
+                if (Vector3.Distance(s.Point, point) > Near || s.Steel != steel) continue;
                 if (Mathf.Abs((float)(at - s.At)) <= Same) { outcome = Outcome.Merged; break; }
-                outcome = Outcome.Scrape;
+                if (steel && speed < GrindsBelow) outcome = Outcome.Scrape;
             }
             if (outcome == Outcome.Scrape)
             {
                 if (at - _lastScrape < ScrapeEvery) outcome = Outcome.Merged;
                 else _lastScrape = at;
             }
-            _recent.Add(new Seen { At = at, Point = point }); // (merged too: the blades are still together)
+            _recent.Add(new Seen { At = at, Point = point, Steel = steel }); // (merged too: the blades are still together)
             return outcome;
         }
     }

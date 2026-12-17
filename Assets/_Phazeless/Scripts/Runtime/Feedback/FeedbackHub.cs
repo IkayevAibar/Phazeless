@@ -58,6 +58,8 @@ namespace Phazeless.Feedback
         public const float FullDamage = 35f;
         /// <summary>Damage from which a blow kicks the camera.</summary>
         public const float HardDamage = 10f;
+        /// <summary>Metres from a blow or a clash within which a weapon is taken to be the one in it.</summary>
+        public const float WeaponReach = 1.5f;
 
         /// <summary>Make sounds and particles in batch mode too, where nobody hears or sees them (tests).</summary>
         public static bool PresentInBatchMode;
@@ -126,6 +128,16 @@ namespace Phazeless.Feedback
             public Force Force;
             /// <summary>Weapon met weapon: goes through <see cref="ClashChain"/>.</summary>
             public bool Clash;
+            /// <summary>
+            /// Decided when it is shown, from what this peer sees then (the same on host and client):
+            /// a blow on <see cref="Struck"/> (on <see cref="Piece"/>, if it is armour) by the weapon
+            /// nearest it; or a clash of <see cref="Owner"/>'s <see cref="Own"/> with the weapon nearest.
+            /// </summary>
+            public Health Struck, Owner, By;
+            public ArmourSpec Piece;
+            public WeaponSpec Own;
+            public bool OnShield, Steel;
+            public float Speed;
             public ParticleKind Particles;
             public float KickStrength;
             /// <summary>Whose ground the particles fall on.</summary>
@@ -251,32 +263,25 @@ namespace Phazeless.Feedback
             var attacker = hit.Attacker != null ? hit.Attacker.GetComponent<Health>() : null;
             var from = attacker != null && attacker.Ragdoll != null ? hit.Point - attacker.Ragdoll.Pelvis.transform.position : Vector3.zero;
             from.y = 0f;
-            // On armour it is the armour that is heard, whatever is under it; steel rings, but not under a fist.
-            bool bare = IsBareHanded(attacker), rings = armour != null && armour.Metal && !bare;
-            if (armour != null) sound = SoundRules.OnArmour(armour, bare);
-            float strength = Mathf.Clamp01(final / FullDamage);
+            // (On armour, how hard it was struck, not what got through: a full cut on mail is a hard blow.)
+            float strength = Mathf.Clamp01(SoundRules.Struck(final, armour, hit.Type) / FullDamage);
             Tell(w.Health, new Told
             {
-                Sound = sound, Point = hit.Point, Way = from.normalized, Strength = strength,
-                Force = SoundSynth.ForceOf(strength, SoundRules.IsHeavy(WeaponOf(attacker))),
-                Particles = rings ? ParticleKind.Sparks : bone ? ParticleKind.Chips : ParticleKind.Drops,
+                Sound = sound, Point = hit.Point, Way = from.normalized, Strength = strength, Struck = w.Health, Piece = armour, By = attacker,
+                Particles = bone ? ParticleKind.Chips : ParticleKind.Drops,
                 KickStrength = final < HardDamage ? 0f : Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(HardDamage, FullDamage, final)),
                 KickIf = w.Health, OrIf = attacker,
             });
         }
 
-        static bool IsBareHanded(Health who) => who != null && who.TryGetComponent<SwordArmController>(out var arm) && Weapons.Of(arm.Loadout.Weapon()).Nothing;
-
-        static WeaponSpec WeaponOf(Health who) => who != null && who.TryGetComponent<SwordArmController>(out var arm) && arm.Sword != null ? arm.Sword.Spec : null;
-
-        /// <summary>The weapon of somebody else's that is nearest this point: what the blade met.</summary>
-        WeaponSpec OtherWeaponAt(Watched w, Vector3 point)
+        /// <summary>The weapon of somebody else's (not <paramref name="not"/>'s) that is nearest this point, within <see cref="WeaponReach"/>: what struck, or what the blade met.</summary>
+        WeaponSpec WeaponNear(Health not, Vector3 point)
         {
             WeaponSpec best = null;
-            float nearest = 1f;
+            float nearest = WeaponReach;
             foreach (var o in _watched)
             {
-                if (o == w || o.Sword == null) continue;
+                if (o.Health == not || o.Sword == null) continue;
                 var grip = o.Sword.transform.position;
                 var along = o.Sword.TipPosition - grip;
                 float t = Mathf.Clamp01(Vector3.Dot(point - grip, along) / Mathf.Max(1e-6f, along.sqrMagnitude));
@@ -300,11 +305,11 @@ namespace Phazeless.Feedback
         void Clash(Watched w, in ClashInfo clash)
         {
             float strength = Mathf.InverseLerp(3f, 16f, clash.Speed);
-            bool heavy = SoundRules.IsHeavy(w.Sword != null ? w.Sword.Spec : null) || (!clash.OnShield && SoundRules.IsHeavy(OtherWeaponAt(w, clash.Point)));
             Tell(w.Health, new Told
             {
                 Sound = clash.OnShield ? SoundKind.OnShield : clash.Bare ? SoundKind.FleshBlunt : clash.Wood ? SoundKind.Wood : SoundKind.BladeOnBlade,
-                Point = clash.Point, Strength = strength, Force = SoundSynth.ForceOf(strength, heavy), Clash = true,
+                Point = clash.Point, Strength = strength, Clash = true, Owner = w.Health, Own = w.Sword != null ? w.Sword.Spec : null,
+                OnShield = clash.OnShield, Steel = !clash.OnShield && !clash.Bare && !clash.Wood, Speed = clash.Speed,
                 Particles = clash.Bare || clash.Wood ? ParticleKind.None : ParticleKind.Sparks,
             });
             if (clash.BrokeGuard) Tell(w.Health, new Told { Sound = SoundKind.GuardBroken, Point = clash.Point, Strength = 1f }, 0.05f);
@@ -500,14 +505,37 @@ namespace Phazeless.Feedback
         void Now(SoundKind sound, Vector3 point, float strength, ParticleKind particles = ParticleKind.None) =>
             Show(new Told { Sound = sound, Point = point, Strength = Mathf.Clamp01(strength), Particles = particles });
 
-        void Show(in Told t)
+        /// <summary>What a blow or a clash is, decided now (see <see cref="Told.Struck"/>).</summary>
+        Told Decided(Told t)
+        {
+            if (t.Struck is object)
+            {
+                // (Or, if no weapon is there, the striker's, where it is known: a player's, or anybody's on the host.)
+                var weapon = t.Struck != null ? WeaponNear(t.Struck, t.Point) : null;
+                if (weapon == null && t.By != null && t.By.TryGetComponent<SwordArmController>(out var arm)) weapon = Weapons.Of(arm.Loadout.Weapon());
+                bool bare = weapon != null && weapon.Nothing;
+                // On armour it is the armour that is heard, whatever is under it; steel rings and sparks, but not under a fist.
+                if (t.Piece != null)
+                {
+                    t.Sound = SoundRules.OnArmour(t.Piece, bare);
+                    if (t.Piece.Metal && !bare) t.Particles = ParticleKind.Sparks;
+                }
+                t.Force = SoundSynth.ForceOf(t.Strength, SoundRules.IsHeavy(weapon));
+            }
+            else if (t.Owner is object)
+                t.Force = SoundSynth.ForceOf(t.Strength, SoundRules.IsHeavy(t.Own) || (!t.OnShield && t.Owner != null && SoundRules.IsHeavy(WeaponNear(t.Owner, t.Point))));
+            return t;
+        }
+
+        void Show(in Told told)
         {
             var rules = Rules;
+            var t = Decided(told);
             var sound = t.Sound;
             bool merged = false;
             if (t.Clash)
             {
-                var chained = _clashes.Next(t.Due, t.Point);
+                var chained = _clashes.Next(t.Due, t.Point, t.Steel, t.Speed);
                 merged = chained == ClashChain.Outcome.Merged;
                 if (chained == ClashChain.Outcome.Scrape) sound = SoundKind.Scrape;
             }

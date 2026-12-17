@@ -416,6 +416,123 @@ namespace Phazeless.Tests
             Assert.That(outcomes.Count(o => o == ClashChain.Outcome.Scrape), Is.InRange(3, 5), "a scrape every 0.3 s");
             Assert.AreEqual(ClashChain.Outcome.Sound, chain.Next(13.0, here), "a new blow after a pause rings");
             Assert.AreEqual(ClashChain.Outcome.Sound, chain.Next(13.0, here + 5f * Vector3.right), "a clash elsewhere is another");
+            Assert.AreEqual(ClashChain.Outcome.Sound, chain.Next(20.0, here, true, 12f));
+            Assert.AreEqual(ClashChain.Outcome.Sound, chain.Next(20.2, here, true, 12f), "a fast blow soon after another rings, it does not grind");
+            Assert.AreEqual(ClashChain.Outcome.Sound, chain.Next(30.0, here, false, 3f));
+            Assert.AreEqual(ClashChain.Outcome.Sound, chain.Next(30.2, here, false, 3f), "a shield, a shaft or a fist does not grind");
+            Assert.AreEqual(ClashChain.Outcome.Merged, chain.Next(30.2, here, false, 3f), "but one meeting told twice is one");
+        }
+
+        // ------------------------------------------------------------------ in the hub
+
+        /// <summary>Two armed bodies a metre and a half apart, the striker's weapon ready, and a hub that tells all.</summary>
+        static (Health striker, Health victim, FeedbackHub hub, List<FeedbackEvent> told, List<Object> made) Stage(Loadout strikes)
+        {
+            var made = new List<Object>();
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            made.Add(floor);
+            Health Body(string name, Vector3 at, Loadout loadout)
+            {
+                var go = new GameObject(name);
+                made.Add(go);
+                go.transform.position = at;
+                go.AddComponent<Phazeless.Character.ActiveRagdoll>();
+                go.AddComponent<Phazeless.Character.ProceduralGait>();
+                var h = go.AddComponent<Health>();
+                h.MaxHealth = 1e6f;
+                go.AddComponent<SwordArmController>().Equip(loadout);
+                return h;
+            }
+            var striker = Body("Sound Striker", new Vector3(0f, 0f, 1.5f), strikes);
+            var victim = Body("Sound Victim", Vector3.zero, Loadout.Sword);
+            Physics.SyncTransforms();
+            var hub = FeedbackHub.Make(SceneManager.GetActiveScene(), null);
+            made.Add(hub.gameObject);
+            hub.Settings = ScriptableObject.CreateInstance<FeedbackSettings>();
+            made.Add(hub.Settings);
+            var told = new List<FeedbackEvent>();
+            hub.Happened += told.Add;
+            return (striker, victim, hub, told, made);
+        }
+
+        /// <summary>Strike the victim's chest from where the striker's weapon is (so that it is the weapon nearest).</summary>
+        static void StrikeWith(Health striker, Health victim, float cutting)
+        {
+            var sword = striker.GetComponent<SwordArmController>().Sword;
+            var hit = new HitInfo { Part = Phazeless.Character.BodyPartId.Chest, Point = sword.TipPosition, Damage = cutting, Cutting = cutting, Attacker = striker.gameObject };
+            victim.ApplyHit(in hit);
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Sounds_InTheHub_OneClashToldByBothBlades_IsHeardOnce_AMaceStrikesHeavily_AndACutOnMailIsAHardBlow()
+        {
+            FeedbackHub.PresentInBatchMode = true;
+            var made = new List<Object>();
+            try
+            {
+                string log = "";
+                foreach (var weapon in new[] { Loadout.Sword, Loadout.Mace })
+                {
+                    var (striker, victim, hub, told, stage) = Stage(weapon);
+                    made.AddRange(stage);
+                    for (int i = 0; i < 20; i++) yield return null;
+                    StrikeWith(striker, victim, 32f);
+                    for (int i = 0; i < 3; i++) yield return null;
+                    var blow = told.Single(e => e.Sound == SoundKind.FleshCut);
+                    log += $"\n    {weapon}: a cut of 32 is {blow.Force}";
+                    Assert.AreEqual(weapon == Loadout.Mace ? Force.Heavy : Force.Hard, blow.Force, $"{weapon}: a hard blow");
+
+                    // One meeting, told by both blades.
+                    told.Clear();
+                    var point = striker.GetComponent<SwordArmController>().Sword.TipPosition; // (where the striker's weapon met the other)
+                    striker.GetComponent<SwordArmController>().Sword.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 14f });
+                    victim.GetComponent<SwordArmController>().Sword.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 14f });
+                    for (int i = 0; i < 3; i++) yield return null;
+                    log += $"; one clash told twice: {string.Join(", ", told.Select(e => $"{e.Sound} {e.Force} heard {e.Heard} merged {e.Merged}"))}";
+                    Assert.AreEqual(2, told.Count);
+                    Assert.AreEqual(1, told.Count(e => e.Heard), "heard twice");
+                    Assert.AreEqual(1, told.Count(e => e.Merged));
+                    Assert.IsTrue(told.All(e => e.Force == (weapon == Loadout.Mace ? Force.Heavy : Force.Hard)), "a blade against a mace is a heavy clash, for both blades");
+
+                    // On mail, a full cut is a hard blow, though little gets through.
+                    if (weapon == Loadout.Sword)
+                    {
+                        Armour.On(victim.gameObject).Wear(Outfit.Of(ItemKind.Mail));
+                        yield return null;
+                        told.Clear();
+                        StrikeWith(striker, victim, 32f);
+                        for (int i = 0; i < 3; i++) yield return null;
+                        var onMail = told.Single(e => e.Sound == SoundKind.OnMail);
+                        log += $"; a cut of 32 on mail is {onMail.Force} (strength {onMail.Strength:F2})";
+                        Assert.AreEqual(Force.Hard, onMail.Force, "a full cut on mail sounds like a touch");
+                    }
+
+                    // Many at once: the voices are turned down together, and what plays is what the book says.
+                    for (int k = 0; k < 30; k++) StrikeWith(striker, victim, 30f);
+                    for (int i = 0; i < 2; i++) yield return null;
+                    var voices = hub.Voices;
+                    float sum = 0f;
+                    for (int i = 0; i < voices.Count; i++)
+                    {
+                        if (voices.Pool.Bound(i, Time.timeAsDouble) <= 0f) continue; // (not playing)
+                        Assert.AreEqual(voices.Pool.Loud(i), voices.VolumeOf(i), 1e-5f, "a voice plays at another volume than was counted");
+                        sum += voices.Pool.Bound(i, Time.timeAsDouble);
+                    }
+                    log += $"; 30 blows at once: turned down {voices.Pool.Squeezed} times, at most {sum:F2} together";
+                    Assert.That(voices.Pool.Squeezed, Is.GreaterThan(0));
+                    Assert.That(sum, Is.LessThanOrEqualTo(SoundMix.Headroom + 1e-3f));
+                    foreach (var o in stage) if (o != null) Object.Destroy(o);
+                    yield return null;
+                }
+                Debug.Log("[TEST] sounds in the hub:" + log);
+            }
+            finally
+            {
+                FeedbackHub.PresentInBatchMode = false;
+                foreach (var o in made) if (o != null) Object.Destroy(o);
+            }
         }
 
         [Test]
@@ -431,6 +548,8 @@ namespace Phazeless.Tests
             Assert.IsTrue(SoundRules.WallBetween(layout, null, new Vector3(3f, 1f, 0f), new Vector3(7f, 1f, 0f)), "through a closed door");
             Assert.IsFalse(SoundRules.WallBetween(layout, null, new Vector3(3f, 1f, 2f), new Vector3(7f, 1f, 2f)), "beside the door");
             Assert.IsFalse(SoundRules.WallBetween((DungeonLayout)null, null, ear, new Vector3(2f, 1f, 0f)), "no floor, no walls");
+            layout.Solids.Add(new Solid { Kind = SolidKind.Pillar, Area = new Box2(-4.5f, 2.5f, -3.5f, 3.5f), Room = 0 });
+            Assert.IsFalse(SoundRules.WallBetween(layout, null, new Vector3(-4f, 1f, 1f), new Vector3(-4f, 1f, 5f)), "a fight round a pillar is in the same room");
         }
 
         [DefaultExecutionOrder(10000)]
