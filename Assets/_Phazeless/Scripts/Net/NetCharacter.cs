@@ -295,6 +295,7 @@ namespace Phazeless.Net
             var info = _info.Value;
             name = info.Kind == NetCharacterKind.Player ? $"Net Player {info.Slot} (client {OwnerClientId})" : $"Net {info.Kind}";
             BuildBody(info);
+            if (IsServer) EnemyCues.Raised += OnHostCue;
             Session.OnCharacterSpawned(this);
         }
 
@@ -302,6 +303,7 @@ namespace Phazeless.Net
         {
             _health.OnValueChanged -= OnHealthChanged;
             _info.OnValueChanged -= OnInfoChanged;
+            EnemyCues.Raised -= OnHostCue;
             if (SwordArm != null)
             {
                 SwordArm.Rearmed -= OnHostRearmed;
@@ -578,6 +580,22 @@ namespace Phazeless.Net
         {
             var c = attacker != null ? attacker.GetComponentInParent<NetCharacter>() : null;
             return c != null && c.Info.Kind == NetCharacterKind.Player ? c.Info.Slot : NoPlayer;
+        }
+
+        // ------------------------------------------------------------------ what an enemy shows of a blow to come (protocol 14)
+
+        void OnHostCue(Health who, EnemyCue cue, float seconds)
+        {
+            if (!IsSpawned || !IsServer || who == null || who != Health) return;
+            CueRpc((byte)cue, (byte)Mathf.RoundToInt(Mathf.Clamp(seconds, 0f, 2.55f) * 100f));
+        }
+
+        /// <summary>Host -> clients: this enemy shows a blow to come (a glint, a sound), or a slam's shock. Only the host may send it.</summary>
+        [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
+        void CueRpc(byte cue, byte hundredths)
+        {
+            if (Health == null || !HasPose || cue == 0 || cue > (byte)EnemyCue.Rage) return;
+            EnemyCues.Raise(Health, (EnemyCue)cue, 0.01f * hundredths);
         }
 
         // ------------------------------------------------------------------ weapon on weapon: only heard and seen

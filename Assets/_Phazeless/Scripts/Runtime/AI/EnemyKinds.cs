@@ -71,6 +71,8 @@ namespace Phazeless.AI
         public float RunBeyond;
         /// <summary>How fast it swings (a player: 1).</summary>
         public float SwingSpeed = 0.75f;
+        /// <summary>Its swings get quicker with the difficulty table's rows (<see cref="DifficultyRow.SwingSpeed"/>). Not a ghoul's dagger: already as quick as can be seen coming.</summary>
+        public bool SwingGrows = true;
     }
 
     /// <summary>
@@ -136,7 +138,7 @@ namespace Phazeless.AI
                 },
                 MaxHealth = 22f, Takes = s => s.GhoulTakes, PoiseLoss = 2.2f, Tuning = s => s.Ghouls,
                 Holds = new[] { Loadout.Dagger },
-                WalkSpeed = 2.6f, RunSpeed = 5.2f, RunBeyond = 3f, SwingSpeed = 0.6f,
+                WalkSpeed = 2.6f, RunSpeed = 5.2f, RunBeyond = 3f, SwingSpeed = 0.6f, SwingGrows = false,
             },
             // The boss: a skeleton gone dark with age, broad in the shoulders and the bones, crowned
             // with iron, in mail and a helmet, with a greatsword. It is hard to put off balance and

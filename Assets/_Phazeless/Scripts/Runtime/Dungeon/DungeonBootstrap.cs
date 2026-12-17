@@ -1,3 +1,4 @@
+using Phazeless.AI;
 using Phazeless.CameraRig;
 using Phazeless.Character;
 using Phazeless.Combat;
@@ -240,6 +241,8 @@ namespace Phazeless.Dungeon
         public void BeginRun()
         {
             Runs++;
+            Run.Level = DifficultyTable.Current; // the menu's, the command line's (DifficultyTable)
+            DungeonRun.Log($"difficulty={DifficultyTable.Name(Run.Level)}");
             Rules.Restart(Seed);
             Run.Halted = false;
             if (!Run.StartFloor(ClampedStartFloor))

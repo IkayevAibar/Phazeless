@@ -756,6 +756,9 @@ namespace Phazeless.AI
                 return;
             }
 
+            // Its target in a doorway, and another's turn there (a row that presses): it waits in the room.
+            if (HoldBackFromTheDoorway(ref intent, dt)) return;
+
             // A wall between it and its target (only where there is a World): the way round it
             // first. Nothing else applies there, neither keeping its distance nor attacking.
             if (World != null && World.TryGetWaypoint(this, _ragdoll.Pelvis.position, Target.Ragdoll.Pelvis.position, out var waypoint))

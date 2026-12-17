@@ -39,7 +39,7 @@ namespace Phazeless.Dungeon
     /// (living characters of the players' side in this scene), and whoever made them moves them
     /// when a floor starts (<see cref="FloorStarted"/>).
     /// </summary>
-    public sealed class DungeonRun : MonoBehaviour, ISkeletonWorld
+    public sealed class DungeonRun : MonoBehaviour, ISkeletonWorld, ISkeletonDoorways
     {
         [Tooltip("Seed of the first floor; floor n uses Seed + n.")]
         public int Seed = 1;
@@ -299,7 +299,7 @@ namespace Phazeless.Dungeon
         }
 
         /// <summary>"Skeleton", "Ghoul", "Warden": the start of an enemy's object name.</summary>
-        public static string EnemyObjectName(EnemyKind kind) => kind == EnemyKind.Ghoul ? "Ghoul" : kind == EnemyKind.Warden ? "Warden" : "Skeleton";
+        public static string EnemyObjectName(EnemyKind kind) => kind == EnemyKind.Ghoul ? "Ghoul" : kind == EnemyKind.Warden ? "Warden" : kind == EnemyKind.Brute ? "Brute" : "Skeleton";
 
         SkeletonBrain MakeSkeleton(RoomLayout room, int index)
         {
@@ -309,6 +309,11 @@ namespace Phazeless.Dungeon
             var rotation = face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(new Vector3(face.x, 0f, face.y)) : Quaternion.identity;
             int seed = DungeonRandom.Derive(Layout.Seed, room.Index, index);
             var kind = EnemyAt(Layout, room.Index, index);
+            return MakeEnemy(room, index, feet, rotation, seed, kind);
+        }
+
+        SkeletonBrain MakeEnemy(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed, EnemyKind kind)
+        {
             SkeletonBrain brain;
             if (SkeletonFactory != null)
             {
@@ -328,6 +333,8 @@ namespace Phazeless.Dungeon
             brain.World = this;
             var health = brain.GetComponent<Health>();
             health.MaxHealth = Enemies.Of(kind).MaxHealth * SkeletonHealth / SkeletonBuilder.DefaultMaxHealth;
+            // The difficulty's row for this floor (DifficultyTable; «Спокойно» changes nothing).
+            DifficultyTable.Apply(brain, DifficultyNow);
             health.RespawnDelay = 0f; // in the dungeon the dead stay dead
             int r = room.Index;
             health.Died += () => OnSkeletonDied(brain, r);
@@ -598,6 +605,42 @@ namespace Phazeless.Dungeon
         }
 
         // ------------------------------------------------------------------ ISkeletonWorld
+
+        /// <summary>
+        /// How hard this run is (DifficultyTable): set when a run begins, from
+        /// <see cref="DifficultyTable.Current"/> (the menu, the command line); a co-op client is told
+        /// the host's. A run begun another way (a test) is «Спокойно» unless told otherwise.
+        /// </summary>
+        public Difficulty Level = Difficulty.Calm;
+
+        /// <summary>The difficulty's row for the present floor: what its enemies are made (host and offline). FreeAim: always «Спокойно».</summary>
+        public DifficultyRow DifficultyNow => CombatSettings.CurrentMode == CombatMode.Committed ? DifficultyTable.Row(Level, Layout != null ? Layout.Parameters.Floor : 0) : DifficultyTable.Calm;
+
+        public bool TargetInDoorway(SkeletonBrain skeleton, Vector3 target, out Vector3 mouth, out Vector3 inward)
+        {
+            mouth = inward = Vector3.zero;
+            if (Layout == null || skeleton == null || !_homeRoom.TryGetValue(skeleton, out int home) || home < 0 || home >= Layout.Rooms.Count) return false;
+            var room = Layout.Rooms[home];
+            var at = new Vector2(target.x, target.z);
+            for (int k = 0; k < 2; k++)
+            {
+                int index = k == 0 ? room.EntryDoor : room.ExitDoor;
+                if (index < 0 || index >= Layout.Doors.Count) continue;
+                var door = Layout.Doors[index];
+                // In the passage, or a step out of it into the room.
+                if (!door.Corridor.Contains(at, -DoorwayMargin)) continue;
+                var way = Directions.Vector(door.Direction);
+                bool beyond = door.ToRoom == home;
+                var m = beyond ? door.Beyond : door.InFrontOf;
+                mouth = new Vector3(m.x, 0f, m.y);
+                inward = beyond ? new Vector3(way.x, 0f, way.y) : new Vector3(-way.x, 0f, -way.y);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Metres beyond a doorway's passage (into the rooms) that still count as standing in it.</summary>
+        const float DoorwayMargin = 0.6f;
 
         public bool MayTarget(SkeletonBrain skeleton, Health candidate)
         {
