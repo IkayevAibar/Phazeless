@@ -12,7 +12,7 @@ namespace Phazeless.Combat
         /// <summary>Seconds from the press to the moment the foot lands on whoever is in front.</summary>
         public const float KickLandsAt = 0.14f;
         /// <summary>Seconds from one kick to the next.</summary>
-        public const float KickCooldown = 1.1f;
+        public const float KickCooldown = 2.2f;
         /// <summary>Metres from pelvis to pelvis within which the foot reaches, and degrees either side of where the body points.</summary>
         public const float KickReach = 1.45f, KickArc = 55f;
         /// <summary>Damage of the foot itself (blunt): little.</summary>
