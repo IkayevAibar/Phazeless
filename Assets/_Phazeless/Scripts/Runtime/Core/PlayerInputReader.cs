@@ -147,24 +147,28 @@ namespace Phazeless.Core
         /// <summary>
         /// The keys and buttons <see cref="ReadDevices"/> reads, in words, for the controls page of
         /// the menu: keep it in step with ReadDevices (and Esc with the menu's own key). Russian:
-        /// the menu is.
+        /// the menu is. What a key does depends on the combat mode: <c>Committed</c> is what it does
+        /// in the default mode (the blow goes by itself, defence is automatic), <c>FreeAim</c> in the
+        /// old one (null: the same; "": nothing, the line is left out).
         /// </summary>
-        public static readonly (string Keys, string Action)[] Bindings =
+        public static readonly (string Keys, string Committed, string FreeAim)[] Bindings =
         {
-            ("W A S D", "ходьба (относительно камеры)"),
-            ("Shift", "бег"),
-            ("Мышь", "куда смотрит и ведёт оружие"),
-            ("Левая кнопка мыши", "удар (держать и вести мышью)"),
-            ("Правая кнопка мыши", "блок"),
-            ("Левый Alt", "укол (режим Committed)"),
-            ("Q / E", "повернуть камеру"),
-            ("Колесо мыши", "приблизить / отдалить камеру"),
-            ("G", "поднять отмеченный предмет (подземелье)"),
-            ("X", "положить щит (подземелье)"),
-            ("1 ... 9, 0", "взять оружие по номеру (на арене)"),
-            ("R", "отладка: обмякнуть / встать"),
-            ("F", "отладка: толкнуть себя"),
-            ("Esc", "пауза и меню; в меню — назад"),
+            ("W A S D", "ходьба (относительно камеры)", null),
+            ("Shift", "бег", null),
+            ("Мышь", "тело поворачивается к курсору", "куда смотрит и где клинок"),
+            ("Левая кнопка мыши", "держать — удар идёт сам; отпустить рано — обманка", "держать и вести мышью — удар клинком"),
+            ("Курсор правее тела", "в миг нажатия — удар слева направо", ""),
+            ("Двойной щелчок", "второй раз держать — тяжёлый удар сверху", ""),
+            ("Левый Alt + ЛКМ", "укол", ""),
+            ("Правая кнопка мыши", "ничего: защищается сам, пока ЛКМ отпущена", "блок"),
+            ("Q / E", "повернуть камеру", null),
+            ("Колесо мыши", "приблизить / отдалить камеру", null),
+            ("G", "поднять подсвеченное оружие или щит", null),
+            ("X", "положить щит", null),
+            ("1 ... 9, 0", "взять оружие по номеру (на арене)", ""),
+            ("R", "отладка: обмякнуть / встать", null),
+            ("F", "отладка: толкнуть себя", null),
+            ("Esc", "пауза и меню; в меню — назад", null),
         };
 
         static PlayerInputFrame ReadDevices()

@@ -159,7 +159,7 @@ namespace Phazeless.Tests
         {
             Shell.LeaveToMenu();
             yield return Until(() => InMainMenu, 15f, test + ": back in the main menu");
-            yield return Frames(3);
+            yield return Frames(8); // the click that left holds the pointer for a few frames
             AssertNothingLeftOver(test);
         }
 
@@ -308,9 +308,22 @@ namespace Phazeless.Tests
             Shell.SelectRow("Управление");
             Shell.ActivateSelected();
             var rows = Shell.Rows(MenuPage.Controls);
-            Assert.AreEqual(PlayerInputReader.Bindings.Length + 1, rows.Count);
-            for (int i = 0; i < PlayerInputReader.Bindings.Length; i++) Assert.AreEqual(PlayerInputReader.Bindings[i].Keys, rows[i].Label);
+            var lines = GameShell.Controls(CombatSettings.CurrentMode);
+            Assert.AreEqual(lines.Count + 1, rows.Count);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                Assert.AreEqual(lines[i].Keys, rows[i].Label);
+                Assert.AreEqual(lines[i].Action, rows[i].Value());
+            }
             Assert.IsTrue(rows.Any(r => r.Label == "Esc"), "Esc is not on the controls page");
+            // What a key does follows the combat mode: in Committed the right button does nothing (defence is automatic).
+            var committed = GameShell.Controls(CombatMode.Committed);
+            var free = GameShell.Controls(CombatMode.FreeAim);
+            StringAssert.StartsWith("ничего", committed.First(l => l.Keys == "Правая кнопка мыши").Action);
+            Assert.AreEqual("блок", free.First(l => l.Keys == "Правая кнопка мыши").Action);
+            Assert.IsTrue(committed.Any(l => l.Keys.StartsWith("Левый Alt")) && !free.Any(l => l.Keys.StartsWith("Левый Alt")), "the thrust is the Committed mode's only");
+            foreach (var b in PlayerInputReader.Bindings)
+                Assert.IsTrue(committed.Any(l => l.Keys == b.Keys) || free.Any(l => l.Keys == b.Keys), b.Keys + " is on no controls page");
             Shell.Back();
             // Every page builds, and Back leads to the main menu from each.
             foreach (MenuPage page in System.Enum.GetValues(typeof(MenuPage)))
@@ -336,7 +349,10 @@ namespace Phazeless.Tests
                 string test = "offline round " + round;
                 Shell.SelectRow("Новый забег");
                 Shell.ActivateSelected();
+                Assert.IsTrue(PlayerInputReader.PointerClaimed, test + ": the click that started the run is not the menu's");
                 yield return InDungeon();
+                // The mouse button of that click, still down in the new scene's first frames, is no sword blow.
+                Assert.IsFalse(PlayerInputReader.ApplyClaims(new PlayerInputFrame { AttackHeld = true }).AttackHeld, test + ": the menu's click became a blow");
                 var boot = Object.FindAnyObjectByType<DungeonBootstrap>();
                 Assert.IsNotNull(boot.Player, test + ": no player");
                 Assert.AreEqual(Loadout.Sword, boot.Held, test + ": the run did not begin with the sword");
@@ -364,6 +380,8 @@ namespace Phazeless.Tests
 
                 Assert.IsTrue(Shell.HandleEscape(), test + ": Esc did not resume");
                 Assert.IsFalse(Shell.PauseOpen);
+                yield return null;
+                Assert.IsFalse(PlayerInputReader.ApplyClaims(new PlayerInputFrame { AttackHeld = true }).AttackHeld, test + ": a press that came with the resume became a blow");
                 Assert.AreEqual(1f, Time.timeScale);
                 Assert.IsFalse(AudioListener.pause);
                 yield return Frames(10);
@@ -373,7 +391,7 @@ namespace Phazeless.Tests
                 Shell.SelectRow("Выйти в главное меню");
                 Shell.ActivateSelected();
                 yield return Until(() => InMainMenu, 15f, test + ": back in the main menu");
-                yield return Frames(3);
+                yield return Frames(8);
                 AssertNothingLeftOver(test);
             }
             AssertNoErrors("offline");
@@ -462,7 +480,7 @@ namespace Phazeless.Tests
             yield return Until(() => MenuStart.InMenuScene && Shell.Page == MenuPage.Coop && !Shell.Busy, 30f, "back on the co-op page after a join nobody answered");
             Debug.Log("[TEST] menu join failed with: " + Shell.Error);
             Assert.IsNotEmpty(Shell.Error, "no reason was shown");
-            yield return Frames(3);
+            yield return Frames(8);
             Shell.Back();
             AssertNothingLeftOver("failed join");
             AssertNoErrors("failed join");

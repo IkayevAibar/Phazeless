@@ -195,7 +195,9 @@ namespace Phazeless.Menu
         {
             if (!PauseOpen) return;
             _stack.Clear();
+            _textFocused = false;
             RestoreWorld();
+            HoldPointer();
             Log("resume");
         }
 
@@ -203,7 +205,7 @@ namespace Phazeless.Menu
         public bool HandleEscape()
         {
             if (Busy) return false;
-            if (_textFocused)
+            if (_textFocused && _stack.Count > 0)
             {
                 _unfocusText = true; // Esc leaves the field
                 return true;
@@ -357,7 +359,7 @@ namespace Phazeless.Menu
                 case MenuPage.Controls:
                 {
                     var rows = new List<MenuRow>();
-                    foreach (var (keys, action) in PlayerInputReader.Bindings) rows.Add(new MenuRow { Label = keys, Value = () => action, Info = true });
+                    foreach (var (keys, action) in Controls(CombatSettings.CurrentMode)) rows.Add(new MenuRow { Label = keys, Value = () => action, Info = true });
                     rows.Add(BackRow());
                     return rows;
                 }
@@ -371,6 +373,18 @@ namespace Phazeless.Menu
                     };
             }
             return new List<MenuRow>();
+        }
+
+        /// <summary>The controls page's lines in this combat mode (see <see cref="PlayerInputReader.Bindings"/>).</summary>
+        public static List<(string Keys, string Action)> Controls(CombatMode mode)
+        {
+            var lines = new List<(string, string)>();
+            foreach (var (keys, committed, free) in PlayerInputReader.Bindings)
+            {
+                string action = mode == CombatMode.Committed ? committed : free ?? committed;
+                if (!string.IsNullOrEmpty(action)) lines.Add((keys, action));
+            }
+            return lines;
         }
 
         /// <summary>A line under the page: what the command line overrides, a co-op error, ...</summary>
@@ -432,6 +446,38 @@ namespace Phazeless.Menu
             SandboxBootstrap.SkeletonLoadout = Loadout.Sword;
             Joining = null;
             _pendingNet = null;
+            _textFocused = false;
+            HoldPointer();
+        }
+
+        // A click on the menu goes down on a menu row and comes up in the game: until that button
+        // is let go it is the menu's (PlayerInputReader: a press belongs to whoever has the pointer
+        // when it begins), or the first thing the new scene sees is a sword blow.
+        bool _holdPointer;
+        int _holdPointerUntil;
+
+        void HoldPointer()
+        {
+            _holdPointer = true;
+            _holdPointerUntil = Time.frameCount + 3;
+            PlayerInputReader.ClaimPointer();
+        }
+
+        static bool AnyMouseButtonDown()
+        {
+#if PHAZELESS_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
+            var mouse = Mouse.current;
+            return mouse != null && (mouse.leftButton.isPressed || mouse.rightButton.isPressed);
+#else
+            return Input.GetMouseButton(0) || Input.GetMouseButton(1);
+#endif
+        }
+
+        void UpdatePointerHold()
+        {
+            if (!_holdPointer) return;
+            if (Time.frameCount <= _holdPointerUntil || AnyMouseButtonDown()) PlayerInputReader.ClaimPointer();
+            else _holdPointer = false;
         }
 
         void Load(string path, string what)
@@ -527,6 +573,7 @@ namespace Phazeless.Menu
             if (mode != LoadSceneMode.Single) return;
             _network = null;
             _sandboxNetwork = null;
+            if (_holdPointer) _holdPointerUntil = Time.frameCount + 3; // the new scene's first frames too
             if (scene.path == MenuStart.MenuScenePath) return; // the bootstrap shows the menu
             Busy = false;
             if (_pendingNet.HasValue && scene.path == MenuStart.DungeonScenePath)
@@ -632,6 +679,7 @@ namespace Phazeless.Menu
         {
             if (EscapePressed()) HandleEscape();
             UpdatePause();
+            UpdatePointerHold();
 
             // A join from the menu that ended before it got in: back to the co-op page.
             if (Joining != null && !Busy)
