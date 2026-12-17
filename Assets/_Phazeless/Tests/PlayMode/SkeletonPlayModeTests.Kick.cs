@@ -169,7 +169,7 @@ namespace Phazeless.Tests
             for (int i = 0; i < 10; i++) { keys.Kick(); yield return Wait(0.2f); }
             var moves = kicker.Go.GetComponent<PlayerMoves>();
             Debug.Log($"[Moves] ten presses in 2 s: {moves.Kicks} kicks");
-            Assert.That(moves.Kicks, Is.InRange(2, 2));
+            Assert.AreEqual(1, moves.Kicks, "one kick every 2.2 s");
         }
     }
 }
