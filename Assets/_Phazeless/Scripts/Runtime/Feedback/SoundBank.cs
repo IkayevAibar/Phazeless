@@ -96,6 +96,12 @@ namespace Phazeless.Feedback
             if (s_samples != null) return;
             Gather();
             var raw = s_raw.ToArray();
+            if (!Application.isEditor)
+            {
+                var kinds = new SortedSet<string>();
+                foreach (var r in raw) kinds.Add(r.Kind.ToString());
+                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", $"[PhazelessFeedback] recordings: {raw.Length} clips for {string.Join(", ", kinds)}; {s_missing.Count} listed and missing");
+            }
             s_samples = Task.Run(() => Work(raw));
         }
 
