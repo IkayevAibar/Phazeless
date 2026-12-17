@@ -4,6 +4,7 @@
     "references": [
         "Phazeless.Runtime",
         "Phazeless.Net",
+        "Phazeless.Menu",
         "Unity.Netcode.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

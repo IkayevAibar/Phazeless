@@ -13,26 +13,32 @@ namespace Phazeless.Tests
         {
             switch (kind)
             {
-                case SoundKind.SwingLight: return (0.12f, 0.25f, 900f, 4500f);
-                case SoundKind.SwingMedium: return (0.2f, 0.35f, 600f, 2500f);
-                case SoundKind.SwingHeavy: return (0.3f, 0.55f, 300f, 1300f);
-                case SoundKind.BoneBlunt: return (0.2f, 0.4f, 300f, 1500f);
-                case SoundKind.BoneCut: return (0.12f, 0.3f, 400f, 4000f);
-                case SoundKind.BonePierce: return (0.1f, 0.25f, 400f, 5000f);
-                case SoundKind.FleshBlunt: return (0.2f, 0.4f, 40f, 400f);
-                case SoundKind.FleshCut: return (0.15f, 0.4f, 60f, 2500f);
-                case SoundKind.FleshPierce: return (0.1f, 0.3f, 50f, 1500f);
-                case SoundKind.BladeOnBlade: return (0.4f, 0.7f, 1500f, 6000f);
-                case SoundKind.OnShield: return (0.25f, 0.5f, 100f, 900f);
-                case SoundKind.GuardBroken: return (0.45f, 0.85f, 80f, 2500f);
-                case SoundKind.Fall: return (0.35f, 0.7f, 30f, 300f);
-                case SoundKind.SkeletonDeath: return (0.8f, 1.3f, 300f, 3000f);
-                case SoundKind.GhoulDeath: return (0.7f, 1.2f, 80f, 1200f);
-                case SoundKind.Footstep: return (0.05f, 0.15f, 60f, 1200f);
-                case SoundKind.PickUp: return (0.18f, 0.35f, 500f, 5000f);
-                case SoundKind.Wood: return (0.15f, 0.3f, 250f, 1100f);
-                case SoundKind.ItemDrop: return (0.4f, 0.8f, 200f, 4000f);
-                default: return (0.8f, 1.2f, 30f, 400f);
+                // (Each with the room's tail: SoundSynth.Tail more than it was.)
+                case SoundKind.SwingLight: return (0.4f, 0.55f, 900f, 4500f);
+                case SoundKind.SwingMedium: return (0.5f, 0.65f, 600f, 2500f);
+                case SoundKind.SwingHeavy: return (0.65f, 0.85f, 300f, 1300f);
+                case SoundKind.BoneBlunt: return (0.4f, 0.65f, 400f, 1500f);
+                case SoundKind.BoneCut: return (0.4f, 0.65f, 500f, 3000f);
+                case SoundKind.BonePierce: return (0.4f, 0.65f, 800f, 4000f);
+                case SoundKind.FleshBlunt: return (0.45f, 0.65f, 80f, 400f);
+                case SoundKind.FleshCut: return (0.45f, 0.65f, 100f, 800f);
+                case SoundKind.FleshPierce: return (0.45f, 0.65f, 100f, 800f);
+                case SoundKind.BladeOnBlade: return (0.9f, 1.2f, 1500f, 6000f);
+                case SoundKind.OnShield: return (0.7f, 0.9f, 70f, 600f);
+                case SoundKind.GuardBroken: return (0.9f, 1.2f, 1000f, 6000f);
+                case SoundKind.Fall: return (0.65f, 1f, 40f, 300f);
+                case SoundKind.SkeletonDeath: return (1.1f, 1.5f, 300f, 3000f);
+                case SoundKind.GhoulDeath: return (1.1f, 1.45f, 80f, 1200f);
+                case SoundKind.Footstep: return (0.3f, 0.5f, 60f, 1200f);
+                case SoundKind.PickUp: return (0.45f, 0.65f, 500f, 5000f);
+                case SoundKind.Wood: return (0.6f, 0.8f, 250f, 1500f);
+                case SoundKind.ItemDrop: return (0.75f, 1.05f, 200f, 4000f);
+                case SoundKind.OnMail: return (0.6f, 0.8f, 1500f, 6000f);
+                case SoundKind.OnPlate: return (0.65f, 0.85f, 300f, 1500f);
+                case SoundKind.OnPadding: return (0.5f, 0.7f, 60f, 400f);
+                case SoundKind.Scrape: return (0.6f, 0.9f, 1500f, 9000f);
+                case SoundKind.Door: return (1.2f, 1.4f, 30f, 400f);
+                default: throw new System.ArgumentException(kind.ToString());
             }
         }
 

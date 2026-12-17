@@ -1,0 +1,37 @@
+{
+  "packs": [
+    {"folder": "medieval_sfx_weapon_on_weapon_1_of_2", "title": "Medieval sound effects - Weapon impacts (1 of 2)", "author": "Ben Jaszczak & Brian Nelson (Still North Media)", "licence": "CC0", "link": "https://opengameart.org/content/medieval-sound-effects-weapon-impacts"},
+    {"folder": "medieval_sfx_weapon_on_weapon_2_of_2", "title": "Medieval sound effects - Weapon impacts (2 of 2)", "author": "Ben Jaszczak & Brian Nelson (Still North Media)", "licence": "CC0", "link": "https://opengameart.org/content/medieval-sound-effects-weapon-impacts"},
+    {"folder": "rpg_sound_pack", "title": "RPG Sound Pack", "author": "artisticdude", "licence": "CC0", "link": "https://opengameart.org/content/rpg-sound-pack"}
+  ],
+  "kinds": {
+    "BladeOnBlade": {"mode": "recorded", "longest": 1.0, "groups": [
+      {"forces": ["light", "firm", "hard"], "takes": 2, "sources": "^medieval[^/]*/(?=[^/]*(Norse Sword|Seax|Spear))(Dagger|Norse Sword|Sabre|Seax|Spear|Katana) (Dagger|Norse Sword|Sabre|Seax|Spear|Katana) Blade on Blade\\.wav$"},
+      {"forces": ["heavy"], "takes": 2, "sources": "^medieval[^/]*/(Axe|Mace) (Norse Sword|Seax|Spear|Sabre|Katana|Dagger) Blade( on Blade)?\\.wav$"}]},
+    "GuardBroken": {"mode": "recorded", "longest": 1.2, "groups": [
+      {"forces": ["all"], "takes": 4, "strongest": true, "sources": "^medieval[^/]*/(Axe|Mace) (Norse Sword|Seax|Spear|Sabre|Katana|Dagger) Blade( on Blade)?\\.wav$"}]},
+    "Wood": {"mode": "recorded", "longest": 0.7, "groups": [
+      {"forces": ["light", "firm", "hard"], "takes": 2, "sources": "^medieval[^/]*/(Dagger|Seax|Spear|Sabre|Norse Sword|Katana) [^/]*(on [Hh]aft|Haft on)[^/]*\\.wav$"},
+      {"forces": ["heavy"], "takes": 2, "sources": "^medieval[^/]*/(Mace|Axe) [^/]*[Hh]aft[^/]*\\.wav$"}]},
+    "OnShield": {"mode": "layer", "gain": 0.8, "longest": 0.5, "groups": [
+      {"forces": ["light", "firm", "hard", "heavy"], "takes": 2, "sources": "^medieval[^/]*/[^/]* Blade on [Hh]aft\\.wav$"}]},
+    "OnPlate": {"mode": "layer", "gain": 0.9, "longest": 0.5, "groups": [
+      {"forces": ["light", "firm", "hard", "heavy"], "takes": 2, "sources": "^medieval[^/]*/[^/]* (Blade on Hilt|Hilt on Blade)\\.wav$"}]},
+    "OnMail": {"mode": "layer", "gain": 1.0, "longest": 0.8, "groups": [
+      {"forces": ["all"], "takes": 2, "sources": "^rpg_sound_pack/.*/inventory/chainmail[12]\\.wav$"}]},
+    "OnPadding": {"mode": "layer", "gain": 0.7, "longest": 0.6, "groups": [
+      {"forces": ["all"], "takes": 3, "sources": "^rpg_sound_pack/.*/inventory/(cloth|cloth-heavy|armor-light)\\.wav$"}]},
+    "ItemDrop": {"mode": "recorded", "longest": 1.2, "groups": [
+      {"forces": ["all"], "takes": 4, "sources": "^rpg_sound_pack/.*/inventory/(metal-small[123]|metal-ringing)\\.wav$"}]},
+    "PickUp": {"mode": "recorded", "longest": 0.8, "groups": [
+      {"forces": ["all"], "takes": 4, "sources": "^rpg_sound_pack/.*/battle/sword-unsheathe[0-9]*\\.wav$"}]},
+    "SwingLight": {"mode": "recorded", "pitch": 1.15, "reuse": true, "longest": 0.8, "groups": [
+      {"forces": ["all"], "takes": 3, "sources": "^rpg_sound_pack/.*/battle/swing[23]?\\.wav$"}]},
+    "SwingMedium": {"mode": "layer", "gain": 0.9, "reuse": true, "longest": 0.8, "groups": [
+      {"forces": ["all"], "takes": 3, "sources": "^rpg_sound_pack/.*/battle/swing[23]?\\.wav$"}]},
+    "SwingHeavy": {"mode": "layer", "gain": 0.8, "pitch": 0.8, "reuse": true, "longest": 0.9, "groups": [
+      {"forces": ["all"], "takes": 3, "sources": "^rpg_sound_pack/.*/battle/swing[23]?\\.wav$"}]},
+    "GhoulDeath": {"mode": "recorded", "prefer": "longest", "longest": 1.5, "groups": [
+      {"forces": ["all"], "takes": 4, "sources": "^rpg_sound_pack/.*/NPC/gutteral beast/mnstr[0-9]+\\.wav$"}]}
+  }
+}
