@@ -70,7 +70,7 @@ namespace Phazeless.Net
     ///  phz.run    host -> clients, the dungeon only, reliable (ReliableSequenced): the run as the
     ///             host's RunRules has it, sent when a client joins, at once when the run ends or
     ///             begins anew, and at most every DungeonNetwork.RunMessageEvery seconds while a
-    ///             number or a raise changes. 57 bytes and 3 per raise going on:
+    ///             number or a raise changes. 52 bytes and 3 per raise going on:
     ///               byte          RunPhase (0 playing, 1 won, 2 lost)
     ///               int           seed of the run
     ///               byte          floors in the run; byte the deepest floor reached (1 the first)

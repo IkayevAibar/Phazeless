@@ -44,8 +44,8 @@ namespace Phazeless.Net
         /// <summary>The hello signature of a dungeon session: the mode and the generator's version (the layout itself is checked later).</summary>
         public static readonly uint WorldSignature = NetWorld.ComputeSignature(0x44554E47, DungeonGenerator.Version, 0f); // "DUNG"
         const int StateBytes = 42;
-        /// <summary>phz.run without the raises going on (see NetProtocol).</summary>
-        const int RunBytes = 56;
+        /// <summary>phz.run up to the count of raises going on (see NetProtocol): 11 bytes, then 10 per slot.</summary>
+        const int RunBytes = 11 + 10 * RunRecord.Slots;
         /// <summary>Seconds between two phz.run messages while only numbers and raises change (a new phase goes at once).</summary>
         public const float RunMessageEvery = 0.1f;
         const int ReadyBytes = 8;

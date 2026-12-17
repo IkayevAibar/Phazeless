@@ -47,7 +47,9 @@ namespace Phazeless.Dungeon
                 _shadow.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
             }
             int room = Run.FurthestRoom + 1, rooms = Run.Layout.Rooms.Count;
-            string text = $"Floor {Run.Floor + 1}   Room {room}/{rooms}   seed {Run.Layout.Seed}   combat: {(ModeShownIn(gameObject.scene) == CombatMode.Committed ? $"committed   {HoldsText()}" : "free aim")}";
+            int floors = Run.Parameters.Floors;
+            string floor = floors > 0 ? $"Floor {Run.Floor + 1}/{floors}{(Run.IsBossFloor ? " (the boss)" : "")}" : $"Floor {Run.Floor + 1}";
+            string text = $"{floor}   Room {room}/{rooms}   seed {Run.Layout.Seed}   combat: {(ModeShownIn(gameObject.scene) == CombatMode.Committed ? $"committed   {HoldsText()}" : "free aim")}";
             if (Run.ExitOpen) text += "   —   the way down is open";
             float h = _style.fontSize * 1.8f;
             var rect = new Rect(12f, Screen.height - h - 8f, Screen.width - 24f, h);
