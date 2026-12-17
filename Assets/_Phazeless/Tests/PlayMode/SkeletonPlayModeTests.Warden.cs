@@ -75,13 +75,32 @@ namespace Phazeless.Tests
             Assert.IsFalse(string.IsNullOrEmpty(boss.Title));
         }
 
-        // In real time this is many minutes of fighting.
-        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(3600000)]
+        /// <summary>
+        /// The gate, in every run of the suite: a player who fights well beats the boss now and then
+        /// with the sword it begins with (35 % measured over 20 seeds: no win in 10 has a chance of
+        /// about 1 in 75), and mostly with a mace (70 %: fewer than 3 of 8, about 1 in 90).
+        /// </summary>
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(1800000)]
+        public IEnumerator Warden_IsBeatable_ByALonePlayerWhoFightsWell()
+        {
+            var lines = new List<string>();
+            BossFights sword = default, mace = default;
+            yield return FightTheWarden(Loadout.Sword, true, 10, 120f, x => sword = x, lines);
+            yield return FightTheWarden(Loadout.Mace, true, 8, 120f, x => mace = x, lines);
+            string what = $"sword: {sword}; mace: {mace}";
+            Debug.Log("[TEST] the warden, the gate: " + what + "\n    " + string.Join("\n    ", lines));
+            Assert.That(sword.Won, Is.GreaterThanOrEqualTo(1), "with the sword one begins with the boss cannot be beaten: " + what);
+            Assert.That(mace.Won, Is.GreaterThanOrEqualTo(3), "with a mace the boss is hardly beaten: " + what);
+            AssertNoErrors("the warden's gate");
+        }
+
+        /// <summary>The numbers in STATUS.md: run by name (minutes in fast mode, hours in real time).</summary>
+        [UnityTest, Explicit("a long measurement, for STATUS.md"), InCombatMode(CombatMode.Committed), Timeout(7200000)]
         public IEnumerator Measure_TheWarden_AgainstALonePlayer_WhoFightsWell_IsBeatable()
         {
             var lines = new List<string>();
             var results = new Dictionary<string, BossFights>();
-            const int Seeds = 8;
+            const int Seeds = 20;
             foreach (var (with, duels) in new[]
             {
                 (Loadout.Sword, true), (Loadout.Mace, true), (Loadout.Axe, true), (Loadout.MaceShield, true), (Loadout.Greatsword, true),

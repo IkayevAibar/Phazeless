@@ -602,6 +602,7 @@ namespace Phazeless.Net
         readonly RunRecord _told = new RunRecord();
         readonly List<RaiseShown> _toldRaises = new List<RaiseShown>();
         int _mySlot;
+        RunPhase _lastPhaseTold;
 
         /// <summary>Client: the host's word on the run.</summary>
         void OnRunMessage(ulong sender, FastBufferReader reader)
@@ -650,6 +651,9 @@ namespace Phazeless.Net
             RunMessages++;
             var local = session.LocalPlayer;
             if (local != null) _mySlot = local.Info.Slot;
+            if (RunMessages == 1 || _told.Phase != _lastPhaseTold)
+                Log($"run told phase={_told.Phase.ToString().ToLowerInvariant()} seed={_told.Seed} floor={_told.FloorReached} of={_told.Floors} seconds={_told.Seconds:F1}");
+            _lastPhaseTold = _told.Phase;
             Rules?.ApplyShown(_told, _toldRaises);
         }
 

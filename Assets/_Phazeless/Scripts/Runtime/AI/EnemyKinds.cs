@@ -80,13 +80,13 @@ namespace Phazeless.AI
     public static class WardenTuning
     {
         /// <summary>Hit points (a skeleton has 60, a player 100).</summary>
-        public const float Health = 180f;
+        public const float Health = 140f;
         /// <summary>Times what a blow takes from its poise (a skeleton: 1).</summary>
-        public const float PoiseLoss = 0.55f;
+        public const float PoiseLoss = 0.6f;
         /// <summary>How fast it swings (a player 1, a skeleton 0.75).</summary>
-        public const float SwingSpeed = 0.72f;
+        public const float SwingSpeed = 0.65f;
         /// <summary>Its skill (SkeletonTuning.Skill): at least this, whatever the skeletons have.</summary>
-        public const float Skill = 0.35f;
+        public const float Skill = 0.2f;
     }
 
     /// <summary>The kinds of enemies, and how a body becomes one of them: the same offline and on a co-op host.</summary>
