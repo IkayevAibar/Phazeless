@@ -182,7 +182,7 @@ namespace Phazeless.Combat
             float scale = Mathf.Min(1f, MoveTuning.KickThingMass / Mathf.Max(1f, rb.mass));
             var v = (forward * MoveTuning.KickThing + Vector3.up * MoveTuning.KickThingUp) * scale * (Perks.KickShove > 0f ? Perks.KickShove : 1f);
             rb.AddForce(Vector3.ClampMagnitude(v, MoveTuning.MaxThrowSpeed), ForceMode.VelocityChange);
-            rb.AddTorque(Random.insideUnitSphere * 4f, ForceMode.VelocityChange);
+            rb.AddTorque(Vector3.Cross(Vector3.up, forward) * (7f * scale), ForceMode.VelocityChange); // over, away from the kicker (a brazier spills)
             Thrown.Mark(rb.gameObject, _health, MoveTuning.ThrownSeconds);
             MoveCues.Tell(new MoveCue { Kind = MoveCueKind.CrateHit, Point = rb.worldCenterOfMass, Way = forward, Strength = 0.6f, By = _health });
         }

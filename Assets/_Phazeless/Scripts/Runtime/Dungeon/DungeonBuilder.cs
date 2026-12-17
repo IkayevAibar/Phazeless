@@ -14,7 +14,14 @@ namespace Phazeless.Dungeon
         public IDungeonModules Modules { get; internal set; }
         /// <summary>Door i joins room i and room i + 1, as in the layout.</summary>
         public readonly List<DungeonDoor> Doors = new List<DungeonDoor>();
+        /// <summary>The loose bodies: every room's crates, then the braziers (Hazards), in the same order on every peer.</summary>
         public readonly List<Rigidbody> Crates = new List<Rigidbody>();
+        /// <summary>The floor's hazards (DungeonHazards), built from the layout.</summary>
+        public readonly List<Hazard> Hazards = new List<Hazard>();
+        /// <summary>This peer deals the hazards' damage (offline, the host); a co-op client only shows them.</summary>
+        public bool Simulates = true;
+        /// <summary>Seconds since the floor began, on the clock of the peer that decides (a client: the host's, as it shows the world). Null: the local clock.</summary>
+        public System.Func<double> Clock;
         /// <summary>The fixed colliders made from the layout, by kind: floors, then walls, inner walls and pillars in the layout's order.</summary>
         public readonly List<BoxCollider> FloorColliders = new List<BoxCollider>();
         public readonly List<BoxCollider> SolidColliders = new List<BoxCollider>();
@@ -107,6 +114,9 @@ namespace Phazeless.Dungeon
                     Prepare(modules.Crate(go.transform, crate.Size));
                     world.Crates.Add(rb);
                 }
+
+            // Hazards, from their own random numbers (the layout above is what it always was for the seed).
+            if (DungeonHazards.Enabled) Hazard.BuildAll(world, DungeonHazards.Make(layout));
 
             foreach (var room in layout.Rooms) Prepare(modules.RoomLight(looks, room));
             world.Exit = modules.Exit(looks, layout.Exit, DungeonLayout.ExitRadius);

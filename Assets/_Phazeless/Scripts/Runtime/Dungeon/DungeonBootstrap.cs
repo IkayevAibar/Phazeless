@@ -141,6 +141,7 @@ namespace Phazeless.Dungeon
             if (CommandLine.Floors.HasValue) Floors = CommandLine.Floors.Value;
             if (CommandLine.StartFloor.HasValue) StartFloor = CommandLine.StartFloor.Value;
             if (CommandLine.NoRewards) RewardsOn = false;
+            if (CommandLine.NoHazards) DungeonHazards.Enabled = false;
             StartHeld = Loadouts.Choice;
 
             Time.fixedDeltaTime = 1f / 60f;

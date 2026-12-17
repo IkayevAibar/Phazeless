@@ -156,6 +156,26 @@ namespace Phazeless.Dungeon
         /// <summary>True if a body may stand at this point: on the floor, clear of walls, pillars and closed doors.</summary>
         public bool IsWalkableAt(Vector2 p) => TryCell(p, out int c) && Walkable(c);
 
+        bool[] _hazard; // a hazard's cell: costly to path through, and no straight line crosses it (but near its ends)
+
+        /// <summary>
+        /// The floor's hazards: their cells (each area grown by <paramref name="margin"/>) cost
+        /// <see cref="HazardDefaults.NavCost"/> to walk through, and <see cref="LineClear"/> does not
+        /// cross them away from its ends, so an enemy walks round them unless there is no other way.
+        /// </summary>
+        public void SetHazards(IEnumerable<Box2> areas, float margin = 0.35f)
+        {
+            _hazard = null;
+            if (areas == null) return;
+            foreach (var a in areas)
+            {
+                if (_hazard == null) _hazard = new bool[_w * _h];
+                ForCellsNear(a, margin, (c, d) => _hazard[c] = true);
+            }
+        }
+
+        public bool IsHazardAt(Vector2 p) => _hazard != null && TryCell(p, out int c) && _hazard[c];
+
         /// <summary>The walkable cells: for tests and debugging.</summary>
         public int CountWalkable()
         {
@@ -221,6 +241,7 @@ namespace Phazeless.Dungeon
                 if (!TryCell(p, out int c)) return false;
                 bool nearAnEnd = t * length < lenient || (1f - t) * length < lenient;
                 if (!(nearAnEnd ? PointFree(p) : Walkable(c))) return false;
+                if (!nearAnEnd && _hazard != null && _hazard[c]) return false;
             }
             return true;
         }
@@ -322,7 +343,7 @@ namespace Phazeless.Dungeon
                     if (dx != 0 && dz != 0 && (!Walkable(z * _w + nx) || !Walkable(nz * _w + x))) continue;
                     Touch(nc);
                     if (_done[nc]) continue;
-                    int g = _g[c] + (dx != 0 && dz != 0 ? 14 : 10);
+                    int g = _g[c] + (dx != 0 && dz != 0 ? 14 : 10) + (_hazard != null && _hazard[nc] ? HazardDefaults.NavCost : 0);
                     if (g >= _g[nc]) continue;
                     _g[nc] = g;
                     _came[nc] = c;

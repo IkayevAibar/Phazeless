@@ -40,6 +40,7 @@ namespace Phazeless.Dungeon
     ///   -phazelessAutoRestart [seconds]  a run that is over begins anew by itself after so many
     ///                                    seconds (default 6), as if the end screen's button were
     ///                                    pressed (alone or as the host; for unattended runs)
+    ///   -phazelessNoHazards              no hazards in the rooms (every peer of a co-op game must say it)
     ///   -phazelessNoRewards              no rewards between rooms (to compare with the game
     ///                                    without them; the host's counts in co-op)
     ///   -phazelessCareful                with the autopilot: it fights as the careful script of the
@@ -82,6 +83,7 @@ namespace Phazeless.Dungeon
         public const string StartFloorOption = "-phazelessStartFloor";
         public const string AutoRestartOption = "-phazelessAutoRestart";
         public const string NoRewardsOption = "-phazelessNoRewards";
+        public const string NoHazardsOption = "-phazelessNoHazards";
         public const string CarefulOption = "-phazelessCareful";
         // Options only the sandbox has: they mean the sandbox.
         static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents", ArmourSettings.PlayerOption, ArmourSettings.SkeletonOption };
@@ -107,6 +109,8 @@ namespace Phazeless.Dungeon
         public bool AutoTake;
         /// <summary>No rewards between rooms.</summary>
         public bool NoRewards;
+        /// <summary>No hazards in the rooms (in co-op every peer must say so: each builds them from the layout).</summary>
+        public bool NoHazards;
         /// <summary>The autopilot fights carefully (DungeonAutopilot.Careful).</summary>
         public bool Careful;
         /// <summary>Only this kind of enemy; null: mixed.</summary>
@@ -123,7 +127,7 @@ namespace Phazeless.Dungeon
 
         /// <summary>True if any option for the dungeon itself was given.</summary>
         public bool Any => Seed.HasValue || Rooms.HasValue || PlayerHealth.HasValue || Floors.HasValue || StartFloor.HasValue || AutoRestart >= 0f ||
-                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || Problems.Count > 0;
+                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || NoHazards || Problems.Count > 0;
 
         static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-' && char.IsLetter(arg[1]);
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
@@ -243,6 +247,9 @@ namespace Phazeless.Dungeon
                         break;
                     case AutopilotOption:
                         o.Autopilot = true;
+                        break;
+                    case NoHazardsOption:
+                        o.NoHazards = true;
                         break;
                     case NoRewardsOption:
                         o.NoRewards = true;

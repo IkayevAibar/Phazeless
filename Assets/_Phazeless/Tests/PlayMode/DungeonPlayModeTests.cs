@@ -664,7 +664,10 @@ namespace Phazeless.Tests
                     Assert.That(rb.GetComponent<BoxCollider>().size.x, Is.EqualTo(c.Size).Within(1e-4f));
                     Assert.IsFalse(rb.isKinematic);
                 }
-            Assert.AreEqual(crates, world.Crates.Count);
+            // After the crates, the braziers (hazards are loose bodies too, in the same order on every peer).
+            int braziers = 0;
+            foreach (var hz in world.Hazards) if (hz is Brazier) Assert.AreSame(hz.GetComponent<Rigidbody>(), world.Crates[crates + braziers++]);
+            Assert.AreEqual(crates + braziers, world.Crates.Count);
 
             // Everything collides on the Default layer, as the sandbox's arena; looks do not collide at all.
             foreach (var col in world.GetComponentsInChildren<Collider>(true))

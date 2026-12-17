@@ -183,6 +183,13 @@ namespace Phazeless.Dungeon
             if (Modules == null) Modules = new PrimitiveDungeonModules();
             World = DungeonBuilder.Build(Layout, Modules, transform);
             Nav = new DungeonNavGrid(Layout, doorsClosed: true);
+            // The enemies walk round hazards (they can still be shoved onto them).
+            var hazardAreas = new List<Box2>();
+            foreach (var h in World.Hazards) if (h != null) hazardAreas.Add(h.Layout.Area);
+            Nav.SetHazards(hazardAreas);
+            World.Simulates = !FollowsHost;
+            double began = Time.timeAsDouble;
+            if (World.Clock == null) World.Clock = () => Time.timeAsDouble - began;
             MakeItems();
             int rooms = Layout.Rooms.Count;
             _awake = new bool[rooms];
