@@ -102,7 +102,9 @@ namespace Phazeless.Tests
                 {
                     var stats = Weapons.Of(loadout.Weapon()).Stats(settings);
                     var swing = new CommittedSwing(settings.Swings, stats);
-                    float speed = kind.SwingSpeed * (kind.SwingGrows ? DifficultyTable.FastestSwing : 1f) * EliteSpeedAtMost;
+                    // The fastest it can ever be: the table's fastest row, and an elite's quickness or rage (ordinary enemies), or the boss's second phase.
+                    float own = kind.IsBoss ? SkeletonBrain.MoveTuning.PhaseTwoSpeed : kind.Kind == EnemyKind.Skeleton || kind.Kind == EnemyKind.Ghoul ? Mathf.Max(Elites.QuickSwing, Elites.RageSwing) : 1f; // (an elite has one trait)
+                    float speed = kind.SwingSpeed * (kind.SwingGrows ? DifficultyTable.FastestSwing : 1f) * own;
                     foreach (var s in new[] { SwingKind.Forehand, SwingKind.Thrust, SwingKind.Heavy })
                     {
                         float t = SkeletonBrain.WindUpOf(swing, s, speed);
@@ -116,8 +118,6 @@ namespace Phazeless.Tests
             Debug.Log($"[TEST] wind-ups at the fastest row (x{DifficultyTable.FastestSwing:F2}): shortest {fastest:F2} s, shortest heavy {slowestHeavy:F2} s\n    " + string.Join("\n    ", lines));
         }
 
-        /// <summary>An elite's quickness at most (it swings this much faster than its kind).</summary>
-        const float EliteSpeedAtMost = 1.2f;
 
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(600000)]
         public IEnumerator Press_NoMoreThanItsTurnsAttackAtOnce_AndTheOthersGoRound()
