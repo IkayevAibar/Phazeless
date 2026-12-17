@@ -37,6 +37,8 @@ namespace Phazeless.Dungeon
         public System.Func<Health> Me;
         /// <summary>True on a co-op client: the host begins the next run, this one waits (and may leave).</summary>
         public System.Func<bool> WaitsForHost = () => false;
+        /// <summary>The run's log file, shown in small type at the bottom of the end screen (null: none).</summary>
+        public System.Func<string> LogPath;
         /// <summary>The end screen's buttons are shown (they are while a person plays; tests press them through the methods).</summary>
         public bool ShowButtons = true;
 
@@ -338,6 +340,8 @@ namespace Phazeless.Dungeon
                 y += th + 4f;
             }
             y = Mathf.Max(y + 30f, 470f);
+            string log = LogPath?.Invoke();
+            if (!string.IsNullOrEmpty(log)) GUI.Label(new Rect(16f, CanvasHeight - 26f, width - 32f, 22f), "Журнал забега: " + log, _small);
 
             bool waits = WaitsForHost();
             if (waits)

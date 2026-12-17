@@ -90,13 +90,14 @@ namespace Phazeless.Combat
 
         // ------------------------------------------------------------------ dropping
 
-        /// <summary>A new item, falling from here. Null on a client.</summary>
-        public DroppedItem Drop(ItemKind kind, ItemPose pose)
+        /// <summary>A new item, falling from here (<paramref name="remains"/>: one nobody can take, see <see cref="DroppedItem.Remains"/>). Null on a client.</summary>
+        public DroppedItem Drop(ItemKind kind, ItemPose pose, bool remains = false)
         {
             if (Follows) return null;
             if (_items.Count >= MaxItems) RemoveOldest();
             pose.Velocity = Vector3.ClampMagnitude(pose.Velocity, MaxDropSpeed);
             var item = DroppedItem.Build(transform, NextId, kind, in pose);
+            item.Remains = remains;
             NextId = NextId == ushort.MaxValue ? (ushort)1 : (ushort)(NextId + 1);
             _items.Add(item);
             item.Fall(in pose);
@@ -125,12 +126,54 @@ namespace Phazeless.Combat
 
         static readonly ArmourSlot[] Slots = { ArmourSlot.Body, ArmourSlot.Head };
 
+        /// <summary>
+        /// This dead character lets go of one thing (<paramref name="kind"/>), to be taken; the rest
+        /// stays on it as it was. A piece of armour comes off alone. A weapon or a shield: the hands
+        /// open, so the other hand's piece falls beside it as <see cref="DroppedItem.Remains"/> (seen,
+        /// not taken). Returns the item, or null if it had no such thing (or on a client).
+        /// </summary>
+        public DroppedItem DropOne(SwordArmController arm, ItemKind kind)
+        {
+            if (Follows || arm == null || arm.Mode != CombatMode.Committed || arm.EmptyHanded || !arm.EnsureInitialized()) return null;
+            if (Armours.Of(kind) is ArmourSpec spec)
+            {
+                if (!arm.TryGetComponent<Armour>(out var armour) || armour.Worn.In(spec.Slot) != kind) return null;
+                var pose = armour.PoseOf(kind);
+                var other = armour.Worn.In(spec.Slot == ArmourSlot.Head ? ArmourSlot.Body : ArmourSlot.Head);
+                armour.Wear(other.HasValue ? Outfit.Of(other.Value) : default);
+                return Drop(kind, pose);
+            }
+            var weapon = arm.WeaponPose;
+            var board = arm.ShieldPose;
+            bool hasShield = arm.Shield != null;
+            var held = arm.Loadout.Weapon();
+            bool heldDrops = kind == held && !Weapons.Of(held).Nothing, shieldDrops = kind == ItemKind.Shield && hasShield;
+            if (!heldDrops && !shieldDrops) return null;
+            arm.LetGo();
+            DroppedItem chosen = null;
+            if (!Weapons.Of(held).Nothing)
+            {
+                var d = Drop(held, weapon, remains: !heldDrops);
+                if (heldDrops) chosen = d;
+            }
+            if (hasShield)
+            {
+                var d = Drop(ItemKind.Shield, board, remains: !shieldDrops);
+                if (shieldDrops) chosen = d;
+            }
+            return chosen;
+        }
+
         void RemoveOldest()
         {
             // The list is in the order they fell; one still in the air only goes if nothing lies.
-            int at = 0;
-            for (int i = 0; i < _items.Count; i++)
-                if (_items[i].AtRest) { at = i; break; }
+            // The remains of the dead go first: nobody can take them anyway.
+            int at = -1;
+            for (int i = 0; i < _items.Count && at < 0; i++)
+                if (_items[i].AtRest && _items[i].Remains) at = i;
+            for (int i = 0; i < _items.Count && at < 0; i++)
+                if (_items[i].AtRest) at = i;
+            if (at < 0) at = 0;
             Remove(_items[at]);
         }
 
@@ -204,7 +247,7 @@ namespace Phazeless.Combat
         ItemRefusal Take(SwordArmController arm, ushort id, float slack)
         {
             var item = Find(id);
-            if (item == null) return ItemRefusal.Gone;
+            if (item == null || item.Remains) return ItemRefusal.Gone;
             var why = MayUseHands(arm);
             if (why == ItemRefusal.Down) return why;
             if (!IsUseful(arm, arm.Loadout, item.Kind)) return ItemRefusal.Useless;
@@ -323,7 +366,7 @@ namespace Phazeless.Combat
             for (int i = 0; i < _items.Count; i++)
             {
                 var item = _items[i];
-                if (item == null || !item.Shown || !IsUseful(body, held, item.Kind) || !InReach(pelvis, item)) continue;
+                if (item == null || !item.Shown || item.Remains || !IsUseful(body, held, item.Kind) || !InReach(pelvis, item)) continue;
                 var to = item.Center - pelvis;
                 to.y = 0f;
                 float d = to.magnitude;
@@ -374,9 +417,10 @@ namespace Phazeless.Combat
         // ------------------------------------------------------------------ a co-op client
 
         /// <summary>Client: an item the host has told of, not shown yet.</summary>
-        public DroppedItem AddDisplay(ushort id, ItemKind kind, Vector3 position, Quaternion rotation)
+        public DroppedItem AddDisplay(ushort id, ItemKind kind, Vector3 position, Quaternion rotation, bool remains = false)
         {
             var item = DroppedItem.Build(transform, id, kind, new ItemPose { Position = position, Rotation = rotation });
+            item.Remains = remains;
             item.BecomeDisplay();
             item.Shown = false;
             _items.Add(item);

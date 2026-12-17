@@ -134,11 +134,12 @@ namespace Phazeless.Net
     /// 12 - the run: phz.run, the floors of a run in phz.dstate (one byte more, 42), the boss
     /// (EnemyKind.Warden in NetCharacterInfo.Enemy), the raise flag in the intent (IntentRaise), and
     /// players that never get up by themselves. 13 - rewards between rooms: phz.reward, phz.choose.
+    /// 14 - rare loot: a flags byte for every item in phz.items and phz.imove (the remains of the dead, not to be taken).
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 13;
+        public const ushort Version = 14;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;

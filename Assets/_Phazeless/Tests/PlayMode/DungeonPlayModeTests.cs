@@ -60,6 +60,8 @@ namespace Phazeless.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            LootRules.DropAllForTests = false;
+            RunLogSettings.DirectoryForTests = null;
             Application.logMessageReceived -= OnLog;
             if (_loadedScene.IsValid() && _loadedScene.isLoaded)
             {

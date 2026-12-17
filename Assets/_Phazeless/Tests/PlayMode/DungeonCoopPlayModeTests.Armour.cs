@@ -4,6 +4,7 @@ using NUnit.Framework;
 using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
+using Phazeless.Dungeon;
 using Phazeless.Feedback;
 using Phazeless.Net;
 using UnityEngine;
@@ -34,6 +35,9 @@ namespace Phazeless.Tests
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(600000)]
         public IEnumerator DungeonCoop_Armour_IsTheSameOnEveryScreen_FallsIsPutOn_AndALateJoinerSeesItToo()
         {
+            // How what the dead drop falls, lies and is taken, under the old rule (-phazelessDropAll):
+            // since rare loot most of the dead drop nothing, and which do is LootRules' (DungeonPlayModeTests.Loot).
+            LootRules.DropAllForTests = true;
             var host = MakePeer("Host", ownPhysics: false, seed: 21, rooms: 3);
             var client = MakePeer("Client", ownPhysics: true, seed: 3);
             var late = MakePeer("Late", ownPhysics: true, seed: 4);

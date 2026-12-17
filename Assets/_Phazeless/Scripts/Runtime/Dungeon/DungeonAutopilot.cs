@@ -185,7 +185,7 @@ namespace Phazeless.Dungeon
             float best = float.MaxValue;
             foreach (var item in field.Items)
             {
-                if (item == null || !item.Shown || !item.AtRest || !ItemField.IsUseful(this, arm.Loadout, item.Kind) || (armed && !Armours.IsArmour(item.Kind)) || !Run.SamePart(self, item.Center)) continue;
+                if (item == null || !item.Shown || !item.AtRest || item.Remains || !ItemField.IsUseful(this, arm.Loadout, item.Kind) || (armed && !Armours.IsArmour(item.Kind)) || !Run.SamePart(self, item.Center)) continue;
                 float d = (item.Center - self).sqrMagnitude;
                 if (d < best) { best = d; nearest = item; }
             }

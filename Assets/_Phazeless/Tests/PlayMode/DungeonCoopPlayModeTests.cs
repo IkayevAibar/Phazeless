@@ -96,6 +96,8 @@ namespace Phazeless.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            LootRules.DropAllForTests = false;
+            RunLogSettings.DirectoryForTests = null;
             LogAssert.ignoreFailingMessages = false;
             Application.logMessageReceived -= OnLog;
             foreach (var peer in _peers)

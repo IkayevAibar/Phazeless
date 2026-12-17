@@ -28,6 +28,9 @@ namespace Phazeless.Tests
         [UnityTest, InCombatMode(CombatMode.Committed)]
         public IEnumerator DungeonArmour_ASkeletonThatDies_DropsWhatItWore_FromWhereItWas_AndItLiesFlat()
         {
+            // How what the dead drop falls, lies and is taken, under the old rule (-phazelessDropAll):
+            // since rare loot most of the dead drop nothing, and which do is LootRules' (DungeonPlayModeTests.Loot).
+            LootRules.DropAllForTests = true;
             var run = MakeRun();
             var p = DungeonParameters.Default;
             p.RoomCount = 5;

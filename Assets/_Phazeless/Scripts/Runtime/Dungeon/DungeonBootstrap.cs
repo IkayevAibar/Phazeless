@@ -100,6 +100,18 @@ namespace Phazeless.Dungeon
         public GameObject Player { get; private set; }
         public FollowCamera FollowCamera { get; private set; }
         public DungeonCommandLine CommandLine { get; private set; }
+        /// <summary>Writes every run to a file (null: no log, see <see cref="RunLogSettings"/>).</summary>
+        public RunLog RunLog { get; private set; }
+
+        System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, string>> RunFacts()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("player_health", PlayerHealth.ToString(inv));
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("starts_with", StartHeld.Name().Replace(' ', '-'));
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("drop_all", LootRules.DropAll ? "yes" : "no");
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("autopilot", CommandLine != null && CommandLine.Autopilot ? "yes" : "no");
+        }
+
         /// <summary>Called with every new offline player (one per floor).</summary>
         public event System.Action<GameObject> PlayerCreated;
 
@@ -219,6 +231,21 @@ namespace Phazeless.Dungeon
             RewardScreen.Rewards = Rewards;
             PlayerCreated += body => { if (!Online) Rewards.ApplyTo(body, 0); };
             if (CommandLine.Any) gameObject.AddComponent<DungeonCli>().Init(this);
+            if (RunLogSettings.Folder != null)
+            {
+                // Hooked before the first run begins: its first line is written as it does.
+                RunLog = gameObject.AddComponent<RunLog>();
+                RunLog.Run = Run;
+                RunLog.Rules = Rules;
+                RunLog.Rewards = Rewards;
+                RunLog.RewardScreen = RewardScreen;
+                RunLog.Me = screen.Me;
+                RunLog.Switches = RunLog.SwitchesOf(ReadCommandLine ? System.Environment.GetCommandLineArgs() : null);
+                RunLog.Facts = RunFacts;
+                RunLog.Hook();
+                var log = RunLog;
+                screen.LogPath = () => log.FilePath;
+            }
 
             BeginRun(); // builds the floor; OnFloorStarted puts the player at its start
         }

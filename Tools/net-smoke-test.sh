@@ -594,10 +594,12 @@ for f in "$DH" "$E" "$F"; do
 done
 
 # --- sixth round: what the dead drop, picked up by the host's player and by a client's
+# (with -phazelessDropAll: the dead drop everything, as when this round was written; the rare
+# loot of the game is tested by the PlayMode tests)
 echo
 echo "== sixth round: weapons and shields picked up in the dungeon, on UDP port $((PORT + 4))"
 IH="$OUT/ihost.log"; G="$OUT/iclientG.log"; L="$OUT/iclientL.log"
-launch_dungeon ihost -phazelessHost "$((PORT + 4))" -phazelessDungeonSeed 12 -phazelessRooms 4 -phazelessAutopilot -phazelessAutoTake -phazelessNoRewards -phazelessQuitAfter 110
+launch_dungeon ihost -phazelessHost "$((PORT + 4))" -phazelessDungeonSeed 12 -phazelessRooms 4 -phazelessAutopilot -phazelessAutoTake -phazelessNoRewards -phazelessDropAll -phazelessQuitAfter 110
 IH_PID=$LAST_PID; G_PID=""; L_PID=""
 if wait_for "$IH" "\[PhazelessNet\] floor epoch=1 " 90 "the sixth round's host to build its floor"; then
   # The client says it starts with a halberd: the two players then want different things, and a shield costs it the halberd.

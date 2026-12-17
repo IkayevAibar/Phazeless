@@ -19,8 +19,10 @@ namespace Phazeless.Net
     /// </summary>
     public sealed class NetItems
     {
-        const int HeaderBytes = 9, ItemBytes = 19, TakeBytes = 7;
+        const int HeaderBytes = 9, ItemBytes = 20, TakeBytes = 7;
         const byte AtRestBit = 0x80;
+        /// <summary>In an item's flags byte: the remains of the dead, not to be taken (DroppedItem.Remains).</summary>
+        const byte RemainsFlag = 0x01;
 
         readonly DungeonNetwork _net;
         ItemField _field;
@@ -136,6 +138,7 @@ namespace Phazeless.Net
                     if (onlyMoving && item.AtRest) continue;
                     writer.WriteValueSafe(item.Id);
                     writer.WriteValueSafe((byte)((byte)item.Kind | (item.AtRest ? AtRestBit : 0)));
+                    writer.WriteValueSafe((byte)(item.Remains ? RemainsFlag : 0));
                     writer.WriteValueSafe(item.Body.position);
                     writer.WriteValueSafe(NetProtocol.PackRotation(item.Body.rotation));
                 }
@@ -224,6 +227,7 @@ namespace Phazeless.Net
             {
                 reader.ReadValueSafe(out ushort id);
                 reader.ReadValueSafe(out byte kind);
+                reader.ReadValueSafe(out byte flags);
                 reader.ReadValueSafe(out Vector3 position);
                 reader.ReadValueSafe(out uint rotation);
                 bool rests = (kind & AtRestBit) != 0;
@@ -235,7 +239,7 @@ namespace Phazeless.Net
                     if (!whole) continue; // the list will tell of it (or has told that it is gone)
                     shown = new Shown
                     {
-                        Item = _field.AddDisplay(id, (ItemKind)kind, position, NetProtocol.UnpackRotation(rotation)),
+                        Item = _field.AddDisplay(id, (ItemKind)kind, position, NetProtocol.UnpackRotation(rotation), (flags & RemainsFlag) != 0),
                         Timeline = new PoseTimeline(1),
                         Since = at,
                     };
