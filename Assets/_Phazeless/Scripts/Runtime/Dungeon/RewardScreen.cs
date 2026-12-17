@@ -240,7 +240,7 @@ namespace Phazeless.Dungeon
             Shadowed(new Rect(0f, 126f, width, 26f), "Выберите одну. Остальные пропадут.", _hint);
 
             int n = offer.Cards.Count;
-            float cw = 270f, ch = 230f, gap = 24f;
+            float cw = 270f, ch = 262f, gap = 24f; // (room for a line of four rows and the rival it does not go with)
             float total = n * cw + (n - 1) * gap, x0 = Mathf.Round((width - total) / 2f), y = 175f;
             var e = Event.current;
             for (int i = 0; i < n; i++)

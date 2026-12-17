@@ -142,6 +142,7 @@ namespace Phazeless.Dungeon
             if (CommandLine.StartFloor.HasValue) StartFloor = CommandLine.StartFloor.Value;
             if (CommandLine.NoRewards) RewardsOn = false;
             if (CommandLine.NoHazards) DungeonHazards.Enabled = false;
+            if (CommandLine.Autopilot) DungeonAutopilot.MovesByDefault = true;
             StartHeld = Loadouts.Choice;
 
             Time.fixedDeltaTime = 1f / 60f;
@@ -205,6 +206,13 @@ namespace Phazeless.Dungeon
             Phazeless.Feedback.FeedbackHub.Make(gameObject.scene, FollowCamera, Run);
             var hud = gameObject.AddComponent<DungeonHud>();
             hud.Run = Run;
+            gameObject.AddComponent<MoveHints>().Run = Run;
+            if (CommandLine.MovesTourDir != null)
+            {
+                var tour = gameObject.AddComponent<MovesTour>();
+                tour.Dir = CommandLine.MovesTourDir;
+                tour.Boot = this;
+            }
             hud.Holder = () => follow.Target != null ? follow.Target.GetComponentInParent<SwordArmController>() : null;
             var screen = gameObject.AddComponent<RunScreen>();
             screen.Rules = Rules;

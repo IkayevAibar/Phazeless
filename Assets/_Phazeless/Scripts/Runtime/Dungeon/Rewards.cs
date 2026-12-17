@@ -258,10 +258,10 @@ namespace Phazeless.Dungeon
                 } },
             // ---------------------------------------------------------------- cards that change the fight
             new UpgradeSpec { Id = UpgradeId.Riposte, Name = "Ответный удар", LogName = "riposte", Path = UpgradePath.Blade, Excludes = UpgradeId.Sweep, Per = 0.6f, Max = 1, CommittedOnly = true,
-                Line = "после того как ваша защита остановила удар, ваш следующий удар в течение 1 с наносит +{0} урона",
+                Line = "защита остановила удар — ваш следующий удар в течение 1 с: +{0} урона",
                 Apply = (u, v) => u.Moves.Perks.Riposte = v },
             new UpgradeSpec { Id = UpgradeId.Sweep, Name = "Размах", LogName = "sweep", Path = UpgradePath.Blade, Excludes = UpgradeId.Riposte, Per = 0.5f, Max = 1, CommittedOnly = true,
-                Line = "тяжёлый удар (двойной щелчок) задевает всех врагов в 2 м от цели: каждому {0} его урона",
+                Line = "тяжёлый удар задевает всех врагов в 2 м от цели: каждому {0} его урона",
                 Apply = (u, v) => u.Moves.Perks.Sweep = v },
             new UpgradeSpec { Id = UpgradeId.Ram, Name = "Таран", LogName = "ram", Path = UpgradePath.Dash, Per = 4f, Percent = false, Max = 1, CommittedOnly = true,
                 Line = "рывок сквозь врага сбивает его с ног и наносит {0} урона",

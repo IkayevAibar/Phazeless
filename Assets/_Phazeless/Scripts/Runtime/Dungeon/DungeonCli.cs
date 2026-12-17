@@ -40,6 +40,8 @@ namespace Phazeless.Dungeon
     ///   -phazelessAutoRestart [seconds]  a run that is over begins anew by itself after so many
     ///                                    seconds (default 6), as if the end screen's button were
     ///                                    pressed (alone or as the host; for unattended runs)
+    ///   -phazelessMovesTour dir          photograph the dash, the kick, a slam, the spikes and a brazier
+    ///                                    in the first room (MovesTour), then quit
     ///   -phazelessNoHazards              no hazards in the rooms (every peer of a co-op game must say it)
     ///   -phazelessNoRewards              no rewards between rooms (to compare with the game
     ///                                    without them; the host's counts in co-op)
@@ -84,6 +86,7 @@ namespace Phazeless.Dungeon
         public const string AutoRestartOption = "-phazelessAutoRestart";
         public const string NoRewardsOption = "-phazelessNoRewards";
         public const string NoHazardsOption = "-phazelessNoHazards";
+        public const string MovesTourOption = "-phazelessMovesTour";
         public const string CarefulOption = "-phazelessCareful";
         // Options only the sandbox has: they mean the sandbox.
         static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents", ArmourSettings.PlayerOption, ArmourSettings.SkeletonOption };
@@ -103,6 +106,8 @@ namespace Phazeless.Dungeon
         public float? PlayerHealth;
         public readonly List<(string Path, float Seconds)> Screenshots = new List<(string, float)>();
         public string ScreenshotDir;
+        /// <summary>-phazelessMovesTour dir: photograph the dash, the kick and the hazards (MovesTour) and quit.</summary>
+        public string MovesTourDir;
         public float ScreenshotEvery;
         public float QuitAfter = -1f;
         public bool Autopilot;
@@ -127,7 +132,7 @@ namespace Phazeless.Dungeon
 
         /// <summary>True if any option for the dungeon itself was given.</summary>
         public bool Any => Seed.HasValue || Rooms.HasValue || PlayerHealth.HasValue || Floors.HasValue || StartFloor.HasValue || AutoRestart >= 0f ||
-                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || NoHazards || Problems.Count > 0;
+                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || NoHazards || MovesTourDir != null || Problems.Count > 0;
 
         static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-' && char.IsLetter(arg[1]);
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
@@ -204,6 +209,10 @@ namespace Phazeless.Dungeon
                         i++;
                         if (after != null && TryFloat(after, out float s)) { at = s; i++; }
                         o.Screenshots.Add((next, at));
+                        break;
+                    case MovesTourOption:
+                        if (next != null) { o.MovesTourDir = next; i++; }
+                        else o.Problems.Add($"{MovesTourOption} wants a folder");
                         break;
                     case ScreenshotEveryOption:
                         if (next != null && after != null && TryFloat(after, out float every) && every > 0f)

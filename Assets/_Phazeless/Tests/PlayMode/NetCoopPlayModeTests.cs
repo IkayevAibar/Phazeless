@@ -976,7 +976,7 @@ namespace Phazeless.Tests
             LogErrorsSeen("coop loss");
         }
 
-        static void Feed(NetCharacter onHost, ushort seq, byte flags, short moveX, short moveZ, Vector3 aim, int swingX, int swingY, byte limp = 0, byte shove = 0, byte loadout = 0)
+        static void Feed(NetCharacter onHost, ushort seq, byte flags, short moveX, short moveZ, Vector3 aim, int swingX, int swingY, byte limp = 0, byte shove = 0, byte loadout = 0, byte dash = 0, byte kick = 0)
         {
             using (var writer = new FastBufferWriter(64, Allocator.Temp))
             {
@@ -990,7 +990,9 @@ namespace Phazeless.Tests
                 writer.WriteValueSafe(limp);
                 writer.WriteValueSafe(shove);
                 writer.WriteValueSafe(loadout);
-                Assert.AreEqual(30, writer.Length, "the intent packet is not the documented size");
+                writer.WriteValueSafe(dash);
+                writer.WriteValueSafe(kick);
+                Assert.AreEqual(32, writer.Length, "the intent packet is not the documented size");
                 using (var reader = new FastBufferReader(writer, Allocator.Temp))
                     onHost.ReceiveIntent(reader);
             }

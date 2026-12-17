@@ -91,7 +91,12 @@ namespace Phazeless.Dungeon
         /// It kicks and dashes now and then (the Committed mode): a kick at an enemy winding up or with
         /// a wall or a hazard behind it, a dash back from a live blow when it is hurt. Off: as before 18 December.
         /// </summary>
-        public bool UseMoves = true;
+        public bool UseMoves = MovesByDefault;
+        /// <summary>
+        /// The game's -phazelessAutopilot (alone or in co-op) kicks and dashes; tests and the AI duels do not unless they
+        /// say so, so the duels and the blade-only checks measure what they always did.
+        /// </summary>
+        public static bool MovesByDefault;
         /// <summary>Kicks and dashes it asked for.</summary>
         public int KicksAsked { get; private set; }
         public int DashesAsked { get; private set; }
