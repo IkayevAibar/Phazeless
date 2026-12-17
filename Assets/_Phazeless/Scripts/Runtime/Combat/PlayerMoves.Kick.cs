@@ -224,6 +224,15 @@ namespace Phazeless.Combat
 
         // A card: a dash through an enemy throws it down.
         readonly HashSet<Health> _felledThisDash = new HashSet<Health>();
+        readonly List<System.Action> _later = new List<System.Action>();
+
+        void RunLater()
+        {
+            if (_later.Count == 0) return;
+            var now = _later.ToArray();
+            _later.Clear();
+            foreach (var a in now) a();
+        }
         float _felledDash = float.NegativeInfinity;
 
         void Start()
@@ -242,12 +251,17 @@ namespace Phazeless.Combat
             if (!MayHurt(_health, h)) return;
             if (_felledDash != _lastDash) { _felledThisDash.Clear(); _felledDash = _lastDash; }
             if (!_felledThisDash.Add(h)) return;
-            var side = h.Ragdoll.Pelvis.position - _ragdoll.Pelvis.position;
-            side.y = 0f;
-            h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject });
-            Throw(h, side.normalized * 3.5f, 0.5f, _health);
-            h.TakePoise(1f);
-            MoveCues.Tell(new MoveCue { Kind = MoveCueKind.BodyHit, Point = h.Ragdoll.Pelvis.position, Way = side.normalized, Strength = 0.8f, By = _health, On = h });
+            _later.Add(() =>
+            {
+                // (After the physics step: a death within a contact callback may destroy things, which Unity forbids there.)
+                if (h == null || h.IsDead) return;
+                var side = h.Ragdoll.Pelvis.position - _ragdoll.Pelvis.position;
+                side.y = 0f;
+                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject });
+                Throw(h, side.normalized * 3.5f, 0.5f, _health);
+                h.TakePoise(1f);
+                MoveCues.Tell(new MoveCue { Kind = MoveCueKind.BodyHit, Point = h.Ragdoll.Pelvis.position, Way = side.normalized, Strength = 0.8f, By = _health, On = h });
+            });
         }
 
         /// <summary>
@@ -279,5 +293,13 @@ namespace Phazeless.Combat
         public float CrateBurst;
         /// <summary>Factor on what hazards do to enemies this player threw (0 = 1).</summary>
         public float HazardFactor;
+        /// <summary>A blow within a second after the guard stopped one: this much more damage (0.6 = +60 %); 0 none.</summary>
+        public float Riposte;
+        /// <summary>A heavy blow's share of damage for every other enemy within 2 m of the one struck; 0 none.</summary>
+        public float Sweep;
+        /// <summary>m/s a killing blow throws the body with; 0 none.</summary>
+        public float KillThrow;
+        /// <summary>Below 35 % health: this much faster and harder; 0 none.</summary>
+        public float Fury;
     }
 }

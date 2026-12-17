@@ -20,6 +20,8 @@ namespace Phazeless.Character
         public float AimDeadZone = 0.4f;
         [Tooltip("FreeAim combat mode: degrees per second the body may still turn towards the cursor while attacking. 0 = facing frozen.")]
         public float AttackTurnRate = 90f;
+        /// <summary>A factor on walking and running for this moment only (a run's card: fury; PlayerMoves sets it). 1 without it.</summary>
+        [System.NonSerialized] public float SpeedFactor = 1f;
 
         /// <summary>The intent most recently passed to <see cref="Apply"/> (for debugging).</summary>
         public CharacterIntent LastIntent { get; private set; }
@@ -57,6 +59,7 @@ namespace Phazeless.Character
             var move = new Vector3(intent.Move.x, 0f, intent.Move.y);
             float speed = intent.Run ? RunSpeed : WalkSpeed;
             if (_armour != null || TryGetComponent(out _armour)) speed *= _armour.Speed; // may be put on later
+            speed *= SpeedFactor;
             ragdoll.DesiredVelocity = move * speed;
 
             if (_swordArm == null) _swordArm = GetComponent<SwordArmController>(); // may be added later

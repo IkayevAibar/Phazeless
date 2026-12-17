@@ -150,7 +150,7 @@ namespace Phazeless.Dungeon
         // ------------------------------------------------------------------ drawing
 
         const float CanvasHeight = 720f;
-        GUIStyle _title, _prompt, _number, _name, _kind, _line, _hint, _list;
+        GUIStyle _title, _prompt, _number, _name, _kind, _tag, _line, _hint, _list;
         Texture2D _white;
 
         void Styles()
@@ -163,6 +163,7 @@ namespace Phazeless.Dungeon
             _number = new GUIStyle(label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.12f, 0.1f, 0.08f) } };
             _name = new GUIStyle(label) { fontSize = 25, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true, normal = { textColor = new Color(0.95f, 0.92f, 0.85f) } };
             _kind = new GUIStyle(label) { fontSize = 15, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.98f, 0.78f, 0.4f) } };
+            _tag = new GUIStyle(label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.08f, 0.07f, 0.07f) } };
             _line = new GUIStyle(label) { fontSize = 19, alignment = TextAnchor.UpperCenter, wordWrap = true, normal = { textColor = new Color(0.88f, 0.86f, 0.82f) } };
             _hint = new GUIStyle(label) { fontSize = 16, alignment = TextAnchor.MiddleCenter, wordWrap = true, normal = { textColor = new Color(0.7f, 0.68f, 0.64f) } };
             _list = new GUIStyle(label) { fontSize = 16, alignment = TextAnchor.UpperCenter, wordWrap = true, normal = { textColor = new Color(0.78f, 0.76f, 0.72f) } };
@@ -252,6 +253,13 @@ namespace Phazeless.Dungeon
                 Fill(new Rect(r.x + 12f, r.y + 16f, 34f, 34f), new Color(0.98f, 0.78f, 0.4f));
                 GUI.Label(new Rect(r.x + 12f, r.y + 16f, 34f, 34f), (i + 1).ToString(), _number);
                 GUI.Label(new Rect(r.x + 50f, r.y + 18f, r.width - 62f, 30f), KindWord(card.Kind), _kind);
+                if (card.Kind == RewardKind.Upgrade && Upgrades.Of(card.Upgrade) is UpgradeSpec spec)
+                {
+                    // The path's tag: a small coloured label, so cards of one way of fighting are seen together.
+                    var tag = new Rect(r.x + 50f, r.y + 44f, 112f, 17f);
+                    Fill(tag, UpgradePaths.Colour(spec.Path));
+                    GUI.Label(tag, UpgradePaths.Word(spec.Path), _tag);
+                }
                 GUI.Label(new Rect(r.x + 10f, r.y + 60f, r.width - 20f, 64f), RewardText.Title(card), _name);
                 GUI.Label(new Rect(r.x + 16f, r.y + 128f, r.width - 32f, ch - 136f), RewardText.Line(card, holds, wears, have), _line);
                 if (e.type == EventType.MouseDown && e.button == 0 && over)

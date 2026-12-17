@@ -35,6 +35,17 @@ namespace Phazeless.Combat
         bool _slammed, _burst;
         readonly HashSet<Health> _struck = new HashSet<Health>();
         static readonly Collider[] s_near = new Collider[64];
+        // What a contact does is done after the physics step, not within its callback (a death there may
+        // destroy things, which Unity forbids inside a contact callback): as the sword collects its blows.
+        readonly List<System.Action> _later = new List<System.Action>();
+
+        void FixedUpdate()
+        {
+            if (_later.Count == 0) return;
+            var now = _later.ToArray();
+            _later.Clear();
+            foreach (var a in now) a();
+        }
 
         /// <summary>Every slam anywhere: whom, by whom, how fast, how much (for the run's log and its numbers).</summary>
         public static event System.Action<Health, Health, float, float> Slammed;
@@ -87,16 +98,17 @@ namespace Phazeless.Combat
 
         void OnBoneCollided(BodyPart part, Collision c)
         {
-            if (!Active || _self == null || _self.IsDead) return;
+            if (!Active || _self == null) return;
             if (c.contactCount == 0) return;
             var contact = c.GetContact(0);
             var other = c.collider;
             if (Health.TryFind(other, out var h, out var theirPart))
             {
                 if (h == _self) return;
-                IntoBody(part, h, theirPart, contact.point);
+                IntoBody(part, h, theirPart, contact.point); // a dead body thrown (a card) knocks the living over too (decided now, done later)
                 return;
             }
+            if (_self.IsDead) return; // a dead body is no slam
             if (other.attachedRigidbody != null && !other.attachedRigidbody.isKinematic) return; // a loose thing gives way: no slam
             if (other.GetComponentInParent<ActiveRagdoll>() != null) return; // something it holds
             var n = contact.normal;
@@ -108,7 +120,8 @@ namespace Phazeless.Combat
             float speed = Mathf.Abs(Vector3.Dot(v, n));
             if (speed < MoveTuning.SlamMinSpeed || _slammed) return;
             _slammed = true;
-            Slam(speed, contact.point, n);
+            var point = contact.point;
+            _later.Add(() => { if (_self != null && !_self.IsDead) Slam(speed, point, n); });
         }
 
         void Slam(float speed, Vector3 point, Vector3 normal)
@@ -144,14 +157,19 @@ namespace Phazeless.Combat
             rel.y = 0f;
             float speed = rel.magnitude;
             if (speed < MoveTuning.BodyMinSpeed) { _struck.Remove(other); return; }
-            if (MayHurt(other))
-                other.ApplyHit(new HitInfo { Part = theirs.Id, Point = point, Damage = MoveTuning.BodyDamage, Blunt = MoveTuning.BodyDamage, Attacker = By != null ? By.gameObject : null });
-            other.TakePoise(MoveTuning.BodyPoise);
-            var arm = other.GetComponent<SwordArmController>();
-            if (arm != null && arm.Swing != null && arm.Swing.WindingUp) arm.Swing.Break();
-            PlayerMoves.Throw(other, rel * MoveTuning.BodyShoveShare, 0.4f, By);
-            MoveCues.Tell(new MoveCue { Kind = MoveCueKind.BodyHit, Point = point, Way = rel.normalized, Strength = Mathf.InverseLerp(MoveTuning.BodyMinSpeed, 7f, speed), By = By, On = other });
-            PlayerMoves.DungeonLog?.Invoke($"body into body thrown={_self.name.Replace(' ', '_')} struck={other.name.Replace(' ', '_')} speed={speed:F2}");
+            var part = theirs.Id;
+            _later.Add(() =>
+            {
+                if (other == null || other.IsDead) return;
+                if (MayHurt(other))
+                    other.ApplyHit(new HitInfo { Part = part, Point = point, Damage = MoveTuning.BodyDamage, Blunt = MoveTuning.BodyDamage, Attacker = By != null ? By.gameObject : null });
+                other.TakePoise(MoveTuning.BodyPoise);
+                var arm = other.GetComponent<SwordArmController>();
+                if (arm != null && arm.Swing != null && arm.Swing.WindingUp) arm.Swing.Break();
+                PlayerMoves.Throw(other, rel * MoveTuning.BodyShoveShare, 0.4f, By);
+                MoveCues.Tell(new MoveCue { Kind = MoveCueKind.BodyHit, Point = point, Way = rel.normalized, Strength = Mathf.InverseLerp(MoveTuning.BodyMinSpeed, 7f, speed), By = By, On = other });
+                PlayerMoves.DungeonLog?.Invoke($"body into body thrown={(_self != null ? _self.name.Replace(' ', '_') : "?")} struck={other.name.Replace(' ', '_')} speed={speed:F2}");
+            });
         }
 
         // ------------------------------------------------------------------ a thrown thing (a crate)
@@ -166,18 +184,27 @@ namespace Phazeless.Combat
                 if (h == By || h.IsDead || !_struck.Add(h)) return;
                 if (speed < MoveTuning.CrateMinSpeed) { _struck.Remove(h); return; }
                 float damage = Mathf.Min(MoveTuning.CrateMaxDamage, MoveTuning.CrateBaseDamage + MoveTuning.CrateDamagePerSpeed * (speed - MoveTuning.CrateMinSpeed));
-                if (MayHurt(h))
-                    h.ApplyHit(new HitInfo { Part = part.Id, Point = contact.point, Damage = damage, Blunt = damage, Attacker = By != null ? By.gameObject : null });
-                h.TakePoise(MoveTuning.BodyPoise);
-                PlayerMoves.Throw(h, _thing.linearVelocity * 0.5f, 0.4f, By);
-                MoveCues.Tell(new MoveCue { Kind = MoveCueKind.CrateHit, Point = contact.point, Way = _thing.linearVelocity.normalized, Strength = Mathf.InverseLerp(MoveTuning.CrateMinSpeed, 8f, speed), By = By, On = h });
-                PlayerMoves.DungeonLog?.Invoke($"crate hit on={h.name.Replace(' ', '_')} speed={speed:F2} damage={damage:F1}");
+                var at = contact.point;
+                var v = _thing.linearVelocity;
+                var id = part.Id;
+                _later.Add(() =>
+                {
+                    if (h == null || h.IsDead) return;
+                    if (MayHurt(h))
+                        h.ApplyHit(new HitInfo { Part = id, Point = at, Damage = damage, Blunt = damage, Attacker = By != null ? By.gameObject : null });
+                    h.TakePoise(MoveTuning.BodyPoise);
+                    PlayerMoves.Throw(h, v * 0.5f, 0.4f, By);
+                    MoveCues.Tell(new MoveCue { Kind = MoveCueKind.CrateHit, Point = at, Way = v.normalized, Strength = Mathf.InverseLerp(MoveTuning.CrateMinSpeed, 8f, speed), By = By, On = h });
+                    PlayerMoves.DungeonLog?.Invoke($"crate hit on={h.name.Replace(' ', '_')} speed={speed:F2} damage={damage:F1}");
+                });
             }
             var perks = PerksOfThrower();
             if (perks.CrateBurst > 0f && !_burst && speed > MoveTuning.CrateMinSpeed)
             {
                 _burst = true;
-                Burst(contact.point, perks.CrateBurst, null);
+                var at = contact.point;
+                float d = perks.CrateBurst;
+                _later.Add(() => Burst(at, d, null));
             }
         }
 

@@ -94,6 +94,17 @@ namespace Phazeless.Dungeon
         }
 
         protected abstract void Build();
+
+        // What a trigger finds is done after the physics step, not within its callback (as the sword's blows).
+        protected readonly List<System.Action> Later = new List<System.Action>();
+
+        void FixedUpdate()
+        {
+            if (Later.Count == 0) return;
+            var now = Later.ToArray();
+            Later.Clear();
+            foreach (var a in now) a();
+        }
     }
 
     /// <summary>A low bed of spikes: a body that lands on it fast (thrown, kicked, falling) is hurt a lot; walking on it, a little every moment.</summary>
@@ -128,13 +139,18 @@ namespace Phazeless.Dungeon
             bool fast = speed >= HazardDefaults.BedFastSpeed && (Thrown.ByOf(h) != null || h.Ragdoll.IsLimp || h.Ragdoll.Pelvis.linearVelocity.y < -1.5f);
             float damage = fast ? Mathf.Min(HazardDefaults.BedMaxDamage, HazardDefaults.BedFastDamage + HazardDefaults.BedDamagePerSpeed * (speed - HazardDefaults.BedFastSpeed)) : HazardDefaults.BedSlowDamage;
             var point = c.ClosestPoint(transform.position + Vector3.up * 0.2f);
-            // On the body, whatever bone touched first (a foot would take half: Health's part factors).
-            float dealt = Hurt(h, BodyPartId.Pelvis, point, damage, piercing: true, poise: fast ? HazardDefaults.BedPoise : 0f);
             _next[h] = now + (fast ? 1f : HazardDefaults.BedTick);
-            Blows++;
-            Hits++;
-            MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Spikes, Point = point, Strength = fast ? 1f : 0.4f, On = h, By = Thrown.ByOf(h) });
-            DungeonRun.Log(FormattableInvariant($"spikes on={h.name.Replace(' ', '_')} fast={(fast ? 1 : 0)} speed={speed:F1} damage={dealt:F1} hp={h.Current:F1}"));
+            Later.Add(() =>
+            {
+                if (h == null || h.IsDead) return;
+                var by = Thrown.ByOf(h);
+                // On the body, whatever bone touched first (a foot would take half: Health's part factors).
+                float dealt = Hurt(h, BodyPartId.Pelvis, point, damage, piercing: true, poise: fast ? HazardDefaults.BedPoise : 0f);
+                Blows++;
+                Hits++;
+                MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Spikes, Point = point, Strength = fast ? 1f : 0.4f, On = h, By = by });
+                DungeonRun.Log(FormattableInvariant($"spikes on={h.name.Replace(' ', '_')} fast={(fast ? 1 : 0)} speed={speed:F1} damage={dealt:F1} hp={h.Current:F1}"));
+            });
         }
 
         static string FormattableInvariant(System.FormattableString s) => System.FormattableString.Invariant(s);
@@ -211,11 +227,16 @@ namespace Phazeless.Dungeon
             if (t < HazardDefaults.PlateDown + HazardDefaults.PlateWarning) return;
             if (!Health.TryFind(c, out var h, out var part) || h.IsDead || h.IsReplica || !_struckThisCycle.Add(h)) return;
             var point = c.ClosestPoint(transform.position);
-            float dealt = Hurt(h, BodyPartId.Pelvis, point, HazardDefaults.PlateDamage, piercing: true, poise: HazardDefaults.PlatePoise);
-            Blows++;
-            Hits++;
-            MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Spikes, Point = point, Strength = 0.8f, On = h, By = Thrown.ByOf(h) });
-            DungeonRun.Log(System.FormattableString.Invariant($"floor spikes on={h.name.Replace(' ', '_')} damage={dealt:F1} hp={h.Current:F1}"));
+            Later.Add(() =>
+            {
+                if (h == null || h.IsDead) return;
+                var by = Thrown.ByOf(h);
+                float dealt = Hurt(h, BodyPartId.Pelvis, point, HazardDefaults.PlateDamage, piercing: true, poise: HazardDefaults.PlatePoise);
+                Blows++;
+                Hits++;
+                MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Spikes, Point = point, Strength = 0.8f, On = h, By = by });
+                DungeonRun.Log(System.FormattableString.Invariant($"floor spikes on={h.name.Replace(' ', '_')} damage={dealt:F1} hp={h.Current:F1}"));
+            });
         }
     }
 

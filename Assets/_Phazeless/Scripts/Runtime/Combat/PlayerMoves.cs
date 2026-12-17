@@ -98,6 +98,7 @@ namespace Phazeless.Combat
         {
             float max = MaxCharges;
             if (_charge < max) _charge = Mathf.Min(max, _charge + Time.fixedDeltaTime / MoveTuning.DashRechargeSeconds);
+            RunLater();
             StepKick();
             TryPending();
         }

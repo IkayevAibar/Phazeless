@@ -41,6 +41,9 @@ namespace Phazeless.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            // These tests are of the altar, the cards and a choice, written when every room with enemies
+            // had a reward: they keep that rule. Where rewards are now (two a floor): SkeletonPlayModeTests.Cards.
+            RewardDefaults.EveryEnemyRoom = true;
             _savedFixedDt = Time.fixedDeltaTime;
             _savedCaptureDt = Time.captureDeltaTime;
             _savedSolverIterations = Physics.defaultSolverIterations;
@@ -60,6 +63,7 @@ namespace Phazeless.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            RewardDefaults.EveryEnemyRoom = false;
             Application.logMessageReceived -= OnLog;
             if (_loadedScene.IsValid() && _loadedScene.isLoaded)
             {

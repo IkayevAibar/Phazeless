@@ -25,8 +25,43 @@ namespace Phazeless.Dungeon
         public const float AltarReach = 1.8f;
         /// <summary>Metres more the host allows a co-op client (its body is where the host saw it a moment ago).</summary>
         public const float RemoteSlack = 0.6f;
-        /// <summary>Weights of the draw for the cards after a forced healing card: each upgrade not at its limit, each piece of gear, the healing card.</summary>
-        public const int UpgradeWeight = 4, GearWeight = 2, HealWeight = 10;
+        /// <summary>
+        /// Weights of the draw for the cards after a forced healing card: each card that changes the
+        /// fight (a path's), each plain number upgrade not at its limit, each piece of gear, the healing
+        /// card. (Before 18 December: no behaviour cards, upgrades 4, gear 2.)
+        /// </summary>
+        public const int BehaviourWeight = 6, UpgradeWeight = 2, GearWeight = 1, HealWeight = 10;
+        /// <summary>At least this many cards of an offer change the fight, as long as there are such cards left to offer.</summary>
+        public const int MinBehaviourCards = 2;
+        /// <summary>
+        /// Which rooms give a reward: the second room with enemies and the last one before the way down
+        /// (on the boss's floor: before the boss's hall), so about two a floor, ten a run. The other
+        /// rooms with enemies give back <see cref="SmallHealFraction"/> of health to everybody alive.
+        /// Tests of the rule before 18 December (a reward after every room with enemies) set
+        /// <see cref="EveryEnemyRoom"/>.
+        /// </summary>
+        public const int RewardAfterFight = 2;
+        public static bool EveryEnemyRoom = false;
+        /// <summary>Share of full health given back when a room without a reward is cleared.</summary>
+        public const float SmallHealFraction = 0.15f;
+
+        /// <summary>Does this room of this floor give a reward when it is cleared? (See <see cref="RewardAfterFight"/>.)</summary>
+        public static bool IsRewardRoom(DungeonLayout layout, int room)
+        {
+            if (layout == null || room < 0 || room >= layout.Rooms.Count) return false;
+            if (room == layout.BossRoom && !RewardAfterBoss) return false;
+            if (layout.Rooms[room].EnemySpawns.Count == 0) return false;
+            if (EveryEnemyRoom) return true;
+            int nth = 0, last = -1, second = -1;
+            for (int r = 0; r < layout.Rooms.Count; r++)
+            {
+                if (layout.Rooms[r].EnemySpawns.Count == 0 || r == layout.BossRoom) continue;
+                nth++;
+                if (nth == RewardAfterFight) second = r;
+                last = r;
+            }
+            return room == second || room == last;
+        }
         /// <summary>At most this many gear cards in one offer.</summary>
         public const int MaxGearCards = 1;
         /// <summary>Alone the open cards stop the game (as the pause menu does); in co-op the world goes on.</summary>
@@ -94,6 +129,42 @@ namespace Phazeless.Dungeon
         HelpingHand = 10,
         ToughSkin = 11,
         NoRespite = 12,
+        // Cards that change the fight (18 December): one of each, a path each.
+        Riposte = 13,
+        Sweep = 14,
+        Ram = 15,
+        ThirdDash = 16,
+        ShockWave = 17,
+        HeavyBoot = 18,
+        RattleCrates = 19,
+        Shards = 20,
+        LastPush = 21,
+        SpikeMaster = 22,
+        Fury = 23,
+        BloodOnStone = 24,
+    }
+
+    /// <summary>The way a card changes the fight, shown as a small coloured tag on it. None: a plain number.</summary>
+    public enum UpgradePath : byte
+    {
+        None = 0,
+        Blade = 1,
+        Dash = 2,
+        Kick = 3,
+        Wall = 4,
+        Blood = 5,
+    }
+
+    public static class UpgradePaths
+    {
+        public static string Word(UpgradePath p) =>
+            p == UpgradePath.Blade ? "клинок" : p == UpgradePath.Dash ? "рывок" : p == UpgradePath.Kick ? "пинок"
+            : p == UpgradePath.Wall ? "стены и шипы" : p == UpgradePath.Blood ? "кровь" : "свойство";
+
+        public static Color Colour(UpgradePath p) =>
+            p == UpgradePath.Blade ? new Color(0.72f, 0.78f, 0.88f) : p == UpgradePath.Dash ? new Color(0.35f, 0.85f, 0.95f)
+            : p == UpgradePath.Kick ? new Color(1f, 0.6f, 0.2f) : p == UpgradePath.Wall ? new Color(0.8f, 0.62f, 0.42f)
+            : p == UpgradePath.Blood ? new Color(0.95f, 0.3f, 0.3f) : new Color(0.6f, 0.6f, 0.6f);
     }
 
     /// <summary>
@@ -120,6 +191,12 @@ namespace Phazeless.Dungeon
         public bool CommittedOnly;
         /// <summary>Only in co-op (raising friends).</summary>
         public bool CoopOnly;
+        /// <summary>The way it changes the fight (None: a plain number, a minority of the cards).</summary>
+        public UpgradePath Path;
+        /// <summary>A card it does not go with: whoever has one is not offered the other (choose a path). 0: none.</summary>
+        public UpgradeId Excludes;
+        /// <summary>A card of a path: what it changes is how one fights, not a number.</summary>
+        public bool Behaviour => Path != UpgradePath.None;
         /// <summary>What it does: (the body's upgrades, Per times the cards taken).</summary>
         public System.Action<PlayerUpgrades, float> Apply;
 
@@ -179,6 +256,43 @@ namespace Phazeless.Dungeon
                     u.Health.Takes.Cutting = u.Base.Takes.Cutting * (1f - v);
                     u.Health.Takes.Piercing = u.Base.Takes.Piercing * (1f - v);
                 } },
+            // ---------------------------------------------------------------- cards that change the fight
+            new UpgradeSpec { Id = UpgradeId.Riposte, Name = "Ответный удар", LogName = "riposte", Path = UpgradePath.Blade, Excludes = UpgradeId.Sweep, Per = 0.6f, Max = 1, CommittedOnly = true,
+                Line = "после того как ваша защита остановила удар, ваш следующий удар в течение 1 с наносит +{0} урона",
+                Apply = (u, v) => u.Moves.Perks.Riposte = v },
+            new UpgradeSpec { Id = UpgradeId.Sweep, Name = "Размах", LogName = "sweep", Path = UpgradePath.Blade, Excludes = UpgradeId.Riposte, Per = 0.5f, Max = 1, CommittedOnly = true,
+                Line = "тяжёлый удар (двойной щелчок) задевает всех врагов в 2 м от цели: каждому {0} его урона",
+                Apply = (u, v) => u.Moves.Perks.Sweep = v },
+            new UpgradeSpec { Id = UpgradeId.Ram, Name = "Таран", LogName = "ram", Path = UpgradePath.Dash, Per = 4f, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "рывок сквозь врага сбивает его с ног и наносит {0} урона",
+                Apply = (u, v) => u.Moves.Perks.DashFells = true },
+            new UpgradeSpec { Id = UpgradeId.ThirdDash, Name = "Третий рывок", LogName = "third-dash", Path = UpgradePath.Dash, Per = 1f, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "+{0} заряд рывка: три рывка подряд",
+                Apply = (u, v) => u.Moves.ExtraCharges = Mathf.RoundToInt(v) },
+            new UpgradeSpec { Id = UpgradeId.ShockWave, Name = "Ударная волна", LogName = "shock-wave", Path = UpgradePath.Kick, Excludes = UpgradeId.HeavyBoot, Per = 2f, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "пинок отбрасывает и всех врагов в {0} м вокруг ноги",
+                Apply = (u, v) => u.Moves.Perks.KickWave = v },
+            new UpgradeSpec { Id = UpgradeId.HeavyBoot, Name = "Тяжёлый сапог", LogName = "heavy-boot", Path = UpgradePath.Kick, Excludes = UpgradeId.ShockWave, Per = 0.35f, Max = 1, CommittedOnly = true,
+                Line = "пинок толкает на {0} сильнее и достаёт дальше",
+                Apply = (u, v) => { u.Moves.Perks.KickShove = 1f + v; u.Moves.Perks.KickReach = 1.15f; } },
+            new UpgradeSpec { Id = UpgradeId.RattleCrates, Name = "Гремучие ящики", LogName = "rattle-crates", Path = UpgradePath.Kick, Per = 15f, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "пнутый ящик взрывается, ударившись: {0} урона всем в 2 м",
+                Apply = (u, v) => u.Moves.Perks.CrateBurst = v },
+            new UpgradeSpec { Id = UpgradeId.Shards, Name = "Осколки", LogName = "shards", Path = UpgradePath.Wall, Per = 12f, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "враг, ударившийся о стену, разлетается: {0} урона всем врагам в 2 м",
+                Apply = (u, v) => u.Moves.Perks.SlamBurst = v },
+            new UpgradeSpec { Id = UpgradeId.LastPush, Name = "Последний толчок", LogName = "last-push", Path = UpgradePath.Wall, Per = 7f, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "добивающий удар швыряет тело ({0} м/с) во врагов за ним",
+                Apply = (u, v) => u.Moves.Perks.KillThrow = v },
+            new UpgradeSpec { Id = UpgradeId.SpikeMaster, Name = "Хозяин шипов", LogName = "spike-master", Path = UpgradePath.Wall, Per = 1f, Max = 1, CommittedOnly = true,
+                Line = "шипы и огонь наносят врагам, которых вы туда толкнули, +{0} урона (вдвое)",
+                Apply = (u, v) => u.Moves.Perks.HazardFactor = 1f + v },
+            new UpgradeSpec { Id = UpgradeId.Fury, Name = "Ярость", LogName = "fury", Path = UpgradePath.Blood, Excludes = UpgradeId.Vigour, Per = 0.25f, Max = 1, CommittedOnly = true,
+                Line = "ниже 35\u00A0% здоровья вы бьёте сильнее и бегаете быстрее на {0}",
+                Apply = (u, v) => u.Moves.Perks.Fury = v },
+            new UpgradeSpec { Id = UpgradeId.BloodOnStone, Name = "Кровь о камень", LogName = "blood-on-stone", Path = UpgradePath.Blood, Per = 6f, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "+{0} здоровья за каждый удар врага о стену",
+                Apply = (u, v) => u.Moves.Perks.HealPerSlam = v },
             new UpgradeSpec { Id = UpgradeId.NoRespite, Name = "Без передышки", LogName = "no-respite", Line = "пауза после удара короче на {0}", Per = 0.3f, Max = 2, CommittedOnly = true,
                 Apply = (u, v) =>
                 {
@@ -199,6 +313,23 @@ namespace Phazeless.Dungeon
 
         /// <summary>May this upgrade be offered in this game at all?</summary>
         public static bool Fits(UpgradeSpec u, bool committed, bool coop) => (!u.CommittedOnly || committed) && (!u.CoopOnly || coop);
+
+        /// <summary>The card <paramref name="u"/> does not go with, either way round (null: none).</summary>
+        public static UpgradeSpec RivalOf(UpgradeSpec u)
+        {
+            if (u.Excludes != 0) return Of(u.Excludes);
+            foreach (var o in All) if (o.Excludes == u.Id) return o;
+            return null;
+        }
+
+        /// <summary>Is <paramref name="u"/> shut out by a card the player has (or does it shut out one the player has)?</summary>
+        public static bool ShutOut(UpgradeSpec u, UpgradeSet have)
+        {
+            if (have == null) return false;
+            if (u.Excludes != 0 && have.Count(u.Excludes) > 0) return true;
+            foreach (var o in All) if (o.Excludes == u.Id && have.Count(o.Id) > 0) return true;
+            return false;
+        }
     }
 
     /// <summary>How many cards of each upgrade one player has taken in this run.</summary>
@@ -272,6 +403,8 @@ namespace Phazeless.Dungeon
         public Loadout Holds;
         public Outfit Wears;
         public bool Coop, Committed, Armour;
+        /// <summary>Cards this player was already offered in this run (RewardCard.GetHashCode); may be null.</summary>
+        public HashSet<int> Seen;
     }
 
     /// <summary>The cards one player is offered after one room: made once, when the room is cleared, from the run's seed.</summary>
@@ -295,12 +428,18 @@ namespace Phazeless.Dungeon
             bool healOffered = c.Health < RewardDefaults.HealCardBelow;
             if (healOffered) cards.Add(RewardCard.Heal);
 
+            // What may be offered, and how likely: a card already seen in this run hardly, while others are left.
+            var behaviour = new List<(RewardCard Card, int Weight)>();
             var bag = new List<(RewardCard Card, int Weight)>();
+            var seenAll = c.Seen;
             foreach (var u in Upgrades.All)
             {
                 if (!Upgrades.Fits(u, c.Committed, c.Coop)) continue;
                 if (c.Have != null && c.Have.Count(u.Id) >= u.Max) continue;
-                bag.Add((RewardCard.Of(u.Id), RewardDefaults.UpgradeWeight));
+                if (Upgrades.ShutOut(u, c.Have)) continue;
+                var card = RewardCard.Of(u.Id);
+                if (u.Behaviour) behaviour.Add((card, RewardDefaults.BehaviourWeight));
+                else bag.Add((card, RewardDefaults.UpgradeWeight));
             }
             if (c.Committed)
             {
@@ -313,27 +452,66 @@ namespace Phazeless.Dungeon
             }
             if (!healOffered && c.Health < RewardDefaults.NoHealCardFrom) bag.Add((RewardCard.Heal, RewardDefaults.HealWeight));
 
+            // A card already seen in this run comes back only once every other of its kind has been seen.
+            DropSeen(behaviour, seenAll);
+            DropSeen(bag, seenAll);
+
+            // First the cards that change the fight, then one from everything (them included).
             int gear = 0;
+            int wantBehaviour = Mathf.Min(RewardDefaults.MinBehaviourCards, RewardDefaults.CardsPerOffer - cards.Count);
+            int got = 0;
+            while (got < wantBehaviour && behaviour.Count > 0)
+            {
+                var card = Draw(behaviour, ref rng);
+                if (OffersItsRival(cards, card.Upgrade)) continue; // two cards that shut each other out are not offered together
+                cards.Add(card);
+                got++;
+            }
+            bag.AddRange(behaviour);
             while (cards.Count < RewardDefaults.CardsPerOffer && bag.Count > 0)
             {
-                int total = 0;
-                foreach (var b in bag) total += b.Weight;
-                int pick = rng.Range(0, total - 1), at = 0;
-                for (; at < bag.Count - 1; at++)
-                {
-                    pick -= bag[at].Weight;
-                    if (pick < 0) break;
-                }
-                var card = bag[at].Card;
-                bag.RemoveAt(at);
+                var card = Draw(bag, ref rng);
                 if (card.Kind == RewardKind.Gear)
                 {
                     if (gear >= RewardDefaults.MaxGearCards) continue;
                     gear++;
                 }
+                if (card.Kind == RewardKind.Upgrade && OffersItsRival(cards, card.Upgrade)) continue;
                 cards.Add(card);
             }
             return cards;
+        }
+
+        /// <summary>Upgrades this player was offered before go out of the draw, as long as some it has not seen are left in it.</summary>
+        static void DropSeen(List<(RewardCard Card, int Weight)> bag, HashSet<int> seen)
+        {
+            if (seen == null) return;
+            bool unseen = false;
+            foreach (var b in bag) if (b.Card.Kind == RewardKind.Upgrade && !seen.Contains(b.Card.GetHashCode())) { unseen = true; break; }
+            if (!unseen) return;
+            bag.RemoveAll(b => b.Card.Kind == RewardKind.Upgrade && seen.Contains(b.Card.GetHashCode()));
+        }
+
+        static bool OffersItsRival(List<RewardCard> cards, UpgradeId id)
+        {
+            var mine = Upgrades.Of(id);
+            if (mine == null || Upgrades.RivalOf(mine) is not UpgradeSpec rival) return false;
+            return cards.Contains(RewardCard.Of(rival.Id));
+        }
+
+        static RewardCard Draw(List<(RewardCard Card, int Weight)> bag, ref DungeonRandom rng)
+        {
+            int total = 0;
+            foreach (var b in bag) total += b.Weight;
+            int pick = rng.Range(0, total - 1), at = 0;
+            for (; at < bag.Count - 1; at++)
+            {
+                pick -= bag[at].Weight;
+                if (pick < 0) break;
+            }
+            var card = bag[at].Card;
+            bag.RemoveAt(at);
+            return card;
         }
     }
 
@@ -367,6 +545,7 @@ namespace Phazeless.Dungeon
                     if (u == null) return "";
                     int n = have != null ? have.Count(u.Id) : 0;
                     string line = Capital(u.CardLine);
+                    if (Upgrades.RivalOf(u) is UpgradeSpec rival) line += $" (не вместе с «{rival.Name}»)";
                     if (n >= u.Max) return $"{line} (уже {n} из {u.Max}: больше нельзя, выберите другую)";
                     return n > 0 ? $"{line} (уже {n} из {u.Max})" : line;
                 }

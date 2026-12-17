@@ -130,6 +130,8 @@ namespace Phazeless.Combat
         public float GuardBreakBonus = 1f;
         [Tooltip("Times what a blow on this wielder's own weapon or shield takes from its guard (1: as the weapon says). A run's upgrade.")]
         public float GuardWearFactor = 1f;
+        /// <summary>A factor on the blow's damage for this moment only (a run's cards: a riposte, fury; PlayerMoves sets it). 1 without them.</summary>
+        [System.NonSerialized] public float MomentBonus = 1f;
         [Tooltip("Parry opponents' swings while Attack is not held.")]
         public bool AutoParry = true;
         [Tooltip("The share of opponents' swings it reacts to.")]
@@ -738,7 +740,7 @@ namespace Phazeless.Combat
             if (Committed)
             {
                 Sword.CanDamage = active && !rebounding && Swing.IsLive;
-                Sword.StrikeMultiplier = Swing.DamageMultiplier * Sword.Stats.StrengthOf(Swing.Kind) * StrikeBonus;
+                Sword.StrikeMultiplier = Swing.DamageMultiplier * Sword.Stats.StrengthOf(Swing.Kind) * StrikeBonus * MomentBonus;
                 Sword.StrikeKind = Swing.Kind;
             }
 
