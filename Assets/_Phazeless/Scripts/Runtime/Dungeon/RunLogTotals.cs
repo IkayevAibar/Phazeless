@@ -38,6 +38,8 @@ namespace Phazeless.Dungeon
         public readonly SortedDictionary<string, float> TakenByKind = new SortedDictionary<string, float>(System.StringComparer.Ordinal);
         public readonly SortedDictionary<string, float> TakenByWeapon = new SortedDictionary<string, float>(System.StringComparer.Ordinal);
         public readonly SortedDictionary<string, float> DealtByWeapon = new SortedDictionary<string, float>(System.StringComparer.Ordinal);
+        /// <summary>How many of each event of others' (<see cref="RunLog.Record"/>): dash, kick, ...</summary>
+        public readonly SortedDictionary<string, float> Custom = new SortedDictionary<string, float>(System.StringComparer.Ordinal);
         /// <summary>Seconds from an enemy's first wound to its death, one per kill.</summary>
         public readonly List<float> KillTimes = new List<float>();
 
@@ -148,6 +150,18 @@ namespace Phazeless.Dungeon
                   .Append(" с, быстрее всего ").Append(N(sorted[0], 1)).Append(" с, дольше всего ").Append(N(sorted[sorted.Count - 1], 1)).Append(" с\n");
             }
             else sb.Append("Убийство (от первой раны до смерти): —\n");
+            if (Custom.Count > 0)
+            {
+                sb.Append("Прочие события: ");
+                bool first = true;
+                foreach (var pair in Custom)
+                {
+                    if (!first) sb.Append(", ");
+                    first = false;
+                    sb.Append(pair.Key).Append(" ×").Append(((int)pair.Value).ToString(Inv));
+                }
+                sb.Append('\n');
+            }
             if (BossBegin >= 0f)
                 sb.Append("Бой с боссом: ").Append(Clock((BossEnd >= 0f ? BossEnd : Seconds) - BossBegin)).Append(BossEnd >= 0f ? " (до его смерти)" : " (не убит)").Append('\n');
             return sb.ToString();

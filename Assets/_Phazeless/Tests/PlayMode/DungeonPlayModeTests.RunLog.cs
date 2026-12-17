@@ -314,6 +314,50 @@ namespace Phazeless.Tests
             AssertNoErrors("solo run log");
         }
 
+        /// <summary>Events of the combat code's own (a dash, a kick, a boss's phase...): one call, one line, counted in the summary.</summary>
+        [UnityTest]
+        public IEnumerator RunLog_Record_WritesAnEventOfAnybodysOwn_InOneLine()
+        {
+            RunLog.Record("dash"); // no run open anywhere: nothing, and no error
+            var dir = NewLogFolder();
+            try
+            {
+                RunLogSettings.DirectoryForTests = dir;
+                var boot = MakeBootstrap(7, noEnemies: true);
+                yield return Run(0.3f);
+                var player = boot.Player.GetComponent<PlayerController>();
+                RunLog.Record("dash", player);
+                RunLog.Record("dash", player, "left", 2.5f);
+                RunLog.Record("difficulty", null, "hard \"x\"");
+                RunLog.Record("hit", player); // one of the log's own names
+                RunLog.Record("", player);
+                RunLog.Record(null, player);
+                Object.Destroy(boot.gameObject);
+                yield return null;
+                var lines = LinesOf(boot.RunLog.FilePath);
+                AssertWellFormed(lines);
+                var dashes = Events(lines, "dash").ToList();
+                Assert.AreEqual(2, dashes.Count);
+                Assert.AreEqual("P1", Text(dashes[0], "who"));
+                Assert.AreEqual("player", Text(dashes[0], "kind"));
+                Assert.IsFalse(dashes[0].Contains("\"detail\""), "a detail that was not given");
+                Assert.AreEqual("left", Text(dashes[1], "detail"));
+                Assert.AreEqual(2.5f, Field(dashes[1], "value"));
+                Assert.AreEqual(1, Events(lines, "difficulty").Count());
+                StringAssert.Contains("\"who\":null", Events(lines, "difficulty").Single());
+                Assert.AreEqual(1, Events(lines, "custom_hit").Count(), "an own name was not set apart");
+                Assert.IsFalse(Events(lines, "hit").Any(), "a custom event passed for a blow");
+                var summary = System.IO.File.ReadAllText(boot.RunLog.SummaryPath);
+                StringAssert.Contains("Прочие события: custom_hit ×1, dash ×2, difficulty ×1", summary);
+            }
+            finally
+            {
+                RunLogSettings.DirectoryForTests = null;
+                DeleteFolder(dir);
+            }
+            AssertNoErrors("run log record");
+        }
+
         /// <summary>A new run after the end: a new file, the old one closed once.</summary>
         [UnityTest]
         public IEnumerator RunLog_ANewRun_IsANewFile()

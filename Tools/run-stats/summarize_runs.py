@@ -59,8 +59,14 @@ def summarize(events):
          "swings": 0, "hits": 0, "cancelled": 0, "parries": 0, "combat": 0.0, "walk": 0.0, "menu": 0.0, "slowest_kill": 0.0,
          "seed": "?", "role": "?", "drops": 0, "boss": None}
     players = set()
+    r["custom"] = {}
+    own = {"run_begin", "run_end", "floor_begin", "floor_end", "body", "room_woke", "room_cleared", "boss_begin", "boss_end", "hit", "swing",
+           "clash", "parry", "block", "guard_break", "knockdown", "death", "raised", "heal", "loot", "drop", "pickup", "reward_offer",
+           "reward_choice", "sample"}
     for e in events:
         ev = e.get("ev")
+        if ev not in own:
+            r["custom"][ev] = r["custom"].get(ev, 0) + 1  # events of the combat code's own (RunLog.Record)
         if ev == "run_begin":
             r["seed"] = e.get("seed")
             r["role"] = e.get("role")
@@ -199,6 +205,9 @@ def main(argv):
         print("mean: kills %.1f, taken %.0f, dealt %.0f, time %s" % (
             sum(s["kills"] for s in rows) / n, sum(s["taken"] for s in rows) / n, sum(s["dealt"] for s in rows) / n,
             clock(sum(s["seconds"] for s in rows) / n)))
+    for s in rows:
+        if s["custom"]:
+            print("%s: other events: %s" % (s["name"], ", ".join("%s x%d" % kv for kv in sorted(s["custom"].items()))))
     status = 0
     for s in rows:
         if s["bad"]:
