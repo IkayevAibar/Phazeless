@@ -167,6 +167,10 @@ namespace Phazeless.Duel
                 var enemy = kind == DuelFighter.Ghoul ? EnemyKind.Ghoul : kind == DuelFighter.Warden ? EnemyKind.Warden : kind == DuelFighter.Brute ? EnemyKind.Brute : EnemyKind.Skeleton;
                 side.Brain = SkeletonBuilder.Build(go, seed, look: second && kind == DuelFighter.Skeleton ? new Color(0.55f, 0.30f, 0.26f) : (Color?)null, loadout: loadout,
                     kind: enemy, wears: ArmourSettings.InUse ? Enemies.Of(enemy).Wears : default);
+                // A difficulty given on the command line (-phazelessDifficulty) makes its enemies what the
+                // last floor's row of it says (the boss's moves, the brute's): to watch them. Without one, as before.
+                if (DifficultyTable.FromCommandLine(System.Environment.GetCommandLineArgs(), out _) is Difficulty d)
+                    DifficultyTable.Apply(side.Brain, DifficultyTable.Row(d, 4));
                 side.Health = go.GetComponent<Health>();
                 side.Arm = go.GetComponent<SwordArmController>();
             }

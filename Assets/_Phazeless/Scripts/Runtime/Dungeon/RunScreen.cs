@@ -221,9 +221,33 @@ namespace Phazeless.Dungeon
             if (boss == null) return;
             var spec = Enemies.Of(boss.Ragdoll.Enemy.Value);
             float w = Mathf.Min(560f, width - 80f), x = (width - w) / 2f, y = 24f;
-            Shadowed(new Rect(x, y, w, 30f), spec.Title + (boss.IsDead ? " повержен" : ""), _bossName);
-            Bar(new Rect(x, y + 32f, w, 18f), boss.MaxHealth > 0f ? (boss.HasTwoPools ? boss.Wounds : boss.Current) / boss.MaxHealth : 0f, new Color(0.72f, 0.12f, 0.1f));
-            if (boss.HasTwoPools) Bar(new Rect(x, y + 50f, w, 8f), boss.MaxHealth > 0f ? boss.Daze / boss.MaxHealth : 0f, new Color(0.35f, 0.6f, 0.9f));
+            Shadowed(new Rect(x, y, w, 30f), spec.Title + (boss.IsDead ? " повержен" : BossPhaseText(boss)), _bossName);
+            if (!boss.HasTwoPools)
+            {
+                Bar(new Rect(x, y + 32f, w, 18f), boss.MaxHealth > 0f ? boss.Current / boss.MaxHealth : 0f, new Color(0.72f, 0.12f, 0.1f));
+                return;
+            }
+            // Two pools, and it dies when either is empty (a thin blue line under the red one was read as
+            // a part of the red: it died "with a third of its health left"). Two equal bars, each with its
+            // name and number; the one nearer its end is marked.
+            float wounds = boss.MaxHealth > 0f ? boss.Wounds / boss.MaxHealth : 0f, daze = boss.MaxHealth > 0f ? boss.Daze / boss.MaxHealth : 0f;
+            BossBar(new Rect(x, y + 32f, w, 20f), "Раны (режущее, колющее)", wounds, boss.Wounds, new Color(0.72f, 0.12f, 0.1f), wounds <= daze);
+            BossBar(new Rect(x, y + 55f, w, 20f), "Оглушение (дробящее)", daze, boss.Daze, new Color(0.3f, 0.55f, 0.95f), daze < wounds);
+            Shadowed(new Rect(x, y + 76f, w, 22f), "погибнет, когда кончится любая из двух полос", _small);
+        }
+
+        void BossBar(Rect r, string name, float fraction, float left, Color fill, bool nearer)
+        {
+            Bar(r, fraction, fill);
+            var text = name + ": " + Mathf.CeilToInt(Mathf.Max(0f, left)).ToString(CultureInfo.InvariantCulture) + (nearer && fraction < 0.999f ? "  ◄ ближе к концу" : "");
+            Shadowed(new Rect(r.x + 6f, r.y - 2f, r.width - 12f, r.height + 4f), text, _small);
+        }
+
+        /// <summary>What the boss is doing, after its name: its second phase.</summary>
+        static string BossPhaseText(Health boss)
+        {
+            var brain = boss.GetComponent<SkeletonBrain>();
+            return brain != null && brain.PhaseTwo ? " — в ярости" : "";
         }
 
         float RaiseShownFor(int downSlot, out int raiser)

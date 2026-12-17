@@ -39,7 +39,7 @@ namespace Phazeless.Dungeon
     /// (living characters of the players' side in this scene), and whoever made them moves them
     /// when a floor starts (<see cref="FloorStarted"/>).
     /// </summary>
-    public sealed class DungeonRun : MonoBehaviour, ISkeletonWorld, ISkeletonDoorways
+    public sealed class DungeonRun : MonoBehaviour, ISkeletonWorld, ISkeletonDoorways, ISkeletonSummoner
     {
         [Tooltip("Seed of the first floor; floor n uses Seed + n.")]
         public int Seed = 1;
@@ -243,6 +243,7 @@ namespace Phazeless.Dungeon
                 }
             _skeletons.Clear();
             _homeRoom.Clear();
+            _summoned = 0;
             _ways.Clear();
             if (World != null)
             {
@@ -439,6 +440,7 @@ namespace Phazeless.Dungeon
             if (FollowsHost || Halted || room < 0 || room >= _awake.Length || _awake[room]) return;
             _awake[room] = true;
             Log($"woke room={room}");
+            ScaleTheBoss(room);
             RoomWoke?.Invoke(room);
             NotifyStateChanged();
         }
@@ -621,6 +623,67 @@ namespace Phazeless.Dungeon
 
         /// <summary>The difficulty's row for the present floor: what its enemies are made (host and offline). FreeAim: always «Спокойно».</summary>
         public DifficultyRow DifficultyNow => CombatSettings.CurrentMode == CombatMode.Committed ? DifficultyTable.Row(Level, Layout != null ? Layout.Parameters.Floor : 0) : DifficultyTable.Calm;
+
+        /// <summary>
+        /// The boss calls for help (its second phase, ISkeletonSummoner): weak skeletons beside it,
+        /// in its room, which is awake. They count for the room as the others do. Host and offline only.
+        /// </summary>
+        public int Summon(SkeletonBrain caller, int count)
+        {
+            if (FollowsHost || Layout == null || caller == null || !_homeRoom.TryGetValue(caller, out int r) || r < 0 || r >= Layout.Rooms.Count) return 0;
+            var room = Layout.Rooms[r];
+            var at = caller.GetComponent<Phazeless.Character.ActiveRagdoll>().Pelvis.position;
+            var forward = caller.transform.forward;
+            int made = 0;
+            for (int k = 0; k < count; k++)
+            {
+                var feet = NearestFloor(at + Quaternion.Euler(0f, k % 2 == 0 ? 100f : -100f, 0f) * forward * SummonApart);
+                var face = caller.Target != null ? caller.Target.Ragdoll.Pelvis.position - feet : forward;
+                face.y = 0f;
+                int index = room.EnemySpawns.Count + _summoned++;
+                var brain = MakeEnemy(room, index, feet, face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(face) : Quaternion.identity,
+                    DungeonRandom.Derive(Layout.Seed, r + 300, index), EnemyKind.Skeleton);
+                if (brain == null) continue;
+                var health = brain.GetComponent<Health>();
+                health.MaxHealth *= SummonedHealth;
+                _skeletons[r].Add(brain);
+                made++;
+                Log($"summoned skeleton={NameOf(brain)} room={r}");
+            }
+            if (made > 0) Physics.SyncTransforms();
+            return made;
+        }
+
+        /// <summary>Metres from the boss at which its help comes, and its share of a skeleton's health.</summary>
+        const float SummonApart = 2.6f, SummonedHealth = 0.5f;
+        int _summoned;
+
+        /// <summary>
+        /// The boss of a room that wakes is made for the players there are (host and offline): its
+        /// health times 1 + this for every player beyond the first. «Спокойно»: as before (not at all).
+        /// </summary>
+        public const float BossHealthPerPlayer = 0.6f;
+
+        void ScaleTheBoss(int room)
+        {
+            if (Layout == null || room != Layout.BossRoom || !DifficultyNow.Presses || room >= _skeletons.Count) return;
+            int players = 0;
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h != null && h.isActiveAndEnabled && !h.IsReplica && h.Faction == Faction.Players && h.gameObject.scene == gameObject.scene) players++;
+            }
+            if (players <= 1) return;
+            foreach (var s in _skeletons[room])
+            {
+                if (s == null || !Enemies.Of(s.Kind).IsBoss) continue;
+                var health = s.GetComponent<Health>();
+                if (health.Current < health.MaxHealth) continue; // (already hurt: as it is)
+                health.MaxHealth *= 1f + BossHealthPerPlayer * (players - 1);
+                Log($"boss health={health.MaxHealth:F0} for players={players}");
+            }
+        }
 
         /// <summary>The elite trait of the enemy at this place of this floor (EnemyMix.EliteAt), by the difficulty's row; host and offline.</summary>
         public EliteTrait EliteFor(int room, int index, EnemyKind kind) =>
