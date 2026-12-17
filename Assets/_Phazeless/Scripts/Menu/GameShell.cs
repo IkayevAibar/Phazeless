@@ -349,7 +349,7 @@ namespace Phazeless.Menu
                     return new List<MenuRow>
                     {
                         Choice("Громкость", () => MenuText.Percent(Settings.Volume), s => { Settings.Volume = Mathf.Round(Settings.Volume * 10f + s) / 10f; SettingsChanged(); }),
-                        Choice("Эффекты (искры, пыль, тряска)", () => MenuText.OnOff(Settings.Effects), s => { Settings.Effects = !Settings.Effects; SettingsChanged(); }),
+                        Choice("Эффекты", () => MenuText.OnOff(Settings.Effects), s => { Settings.Effects = !Settings.Effects; SettingsChanged(); }),
                         Choice("Тряска камеры", () => MenuText.Percent(Settings.CameraKick), s => { Settings.CameraKick = Mathf.Round(Settings.CameraKick * 4f + s) / 4f; SettingsChanged(); }),
                         Choice("Экран", () => Settings.Fullscreen ? "во весь экран" : "в окне", s => { Settings.Fullscreen = !Settings.Fullscreen; SettingsChanged(screen: true); }),
                         BackRow(),
@@ -388,7 +388,8 @@ namespace Phazeless.Menu
                     if (System.Array.IndexOf(args, Phazeless.Feedback.FeedbackSettings.MuteOption) >= 0) notes.Add("звук выключен командной строкой (-phazelessMute)");
                     if (System.Array.IndexOf(args, Phazeless.Feedback.FeedbackSettings.NoEffectsOption) >= 0) notes.Add("эффекты выключены командной строкой (-phazelessNoEffects)");
                     if (GameSettings.ScreenIsCommandLines(args) && !Application.isEditor && !Application.isBatchMode) notes.Add("экран задан командной строкой");
-                    return notes.Count > 0 ? string.Join("; ", notes) + "." : "Настройки только этого компьютера, по сети не передаются.";
+                    const string about = "Эффекты — искры, щепки, пыль и толчок камеры. Настройки только этого компьютера, по сети не передаются.";
+                    return notes.Count > 0 ? about + "\n" + string.Join("; ", notes) + "." : about;
                 }
                 case MenuPage.Arena:
                     return "Арена с манекеном, ящиками и одним скелетом. Esc — пауза и выход в меню.";
@@ -701,10 +702,10 @@ namespace Phazeless.Menu
             _title = new GUIStyle(label) { fontSize = 46, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.93f, 0.89f, 0.8f) } };
             _pageTitle = new GUIStyle(_title) { fontSize = 34 };
             _subtitle = new GUIStyle(label) { fontSize = 18, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.65f, 0.63f, 0.6f) } };
-            _row = new GUIStyle(label) { fontSize = 24, alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(0.9f, 0.88f, 0.84f) } };
+            _row = new GUIStyle(label) { fontSize = 24, wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(0.9f, 0.88f, 0.84f) } };
             _rowValue = new GUIStyle(_row) { alignment = TextAnchor.MiddleCenter };
-            _info = new GUIStyle(label) { fontSize = 18, alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(0.95f, 0.85f, 0.55f) } };
-            _infoValue = new GUIStyle(label) { fontSize = 18, alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(0.88f, 0.86f, 0.82f) } };
+            _info = new GUIStyle(label) { fontSize = 18, wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(0.95f, 0.85f, 0.55f) } };
+            _infoValue = new GUIStyle(label) { fontSize = 18, wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(0.88f, 0.86f, 0.82f) } };
             _note = new GUIStyle(label) { fontSize = 17, wordWrap = true, alignment = TextAnchor.UpperCenter, normal = { textColor = new Color(0.75f, 0.73f, 0.68f) } };
             _hint = new GUIStyle(label) { fontSize = 15, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.55f, 0.54f, 0.52f) } };
             _field = new GUIStyle(GUI.skin.textField) { fontSize = 22, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(8, 8, 4, 4) };

@@ -289,7 +289,7 @@ namespace Phazeless.Tests
             Shell.ChangeSelected(-1);
             Shell.ChangeSelected(-1);
             Assert.AreEqual(0.3f, AudioListener.volume, 1e-4f, "the volume did not change at once");
-            Shell.SelectRow("Эффекты (искры, пыль, тряска)");
+            Assert.IsNotNull(Shell.SelectRow("Эффекты"));
             Shell.ActivateSelected();
             Assert.IsFalse(FeedbackSettings.Active.Effects);
             Shell.SelectRow("Тряска камеры");
