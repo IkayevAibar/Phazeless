@@ -11,8 +11,8 @@ namespace Phazeless.Combat
         public const float KickSeconds = 0.4f;
         /// <summary>Seconds from the press to the moment the foot lands on whoever is in front.</summary>
         public const float KickLandsAt = 0.14f;
-        /// <summary>Seconds from one kick to the next.</summary>
-        public const float KickCooldown = 3f;
+        /// <summary>Seconds from one kick to the next. (At 1.1 one who only kicked was struck 0-2 times in 20 s; at 2.2, 4-9 times: Measure_KickingNonStop.)</summary>
+        public const float KickCooldown = 2.2f;
         /// <summary>Metres from pelvis to pelvis within which the foot reaches, and degrees either side of where the body points.</summary>
         public const float KickReach = 1.45f, KickArc = 55f;
         /// <summary>Damage of the foot itself (blunt): little.</summary>
@@ -31,7 +31,7 @@ namespace Phazeless.Combat
         public const float MaxThrowSpeed = 8f;
         /// <summary>
         /// Seconds after a kick broke a body's guard, cut its wind-up and took its poise in which further
-        /// kicks (anybody's) only push it and hurt it: no stun-lock by kicking every 1.1 s.
+        /// kicks (anybody's) only push it and hurt it: no stun-lock by kicking alone.
         /// </summary>
         public const float KickShakeEvery = 4f;
         /// <summary>A kick within that time on the same body pushes it only this much (it stays in reach and can strike back).</summary>

@@ -58,10 +58,9 @@ namespace Phazeless.Tests
 
         /// <summary>
         /// No stun-lock: a player who only kicks, every time it may, against a skeleton that fights back, still takes blows.
-        /// OPEN (18 December): it fails, 0 blows in 20 s, whether the kick takes 45 % or 25 % of the poise and whether a
-        /// repeat kick pushes fully or a third; the skeleton's mind does not swing at a kicker standing this close. Run by name.
+        /// (With a kick every 1.1 s the skeleton struck 0-2 times in 20 s; with one every 2.2 s, 4-9 times.)
         /// </summary>
-        [UnityTest, Explicit("open: fails, see the summary and STATUS"), InCombatMode(CombatMode.Committed), Timeout(120000)]
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(120000)]
         public IEnumerator Measure_KickingNonStop_DoesNotKeepASkeletonFromStriking([Values(Difficulty.Calm, Difficulty.Normal, Difficulty.Brutal)] Difficulty difficulty, [Values(4, 5)] int seed)
         {
             var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0f, 1.6f), 180f, seed: seed);
@@ -93,7 +92,7 @@ namespace Phazeless.Tests
             kicks = moves != null ? moves.KicksLanded : 0;
             Debug.Log($"[Moves] kicking non-stop for 20 s at {difficulty}, seed {seed}: {kicks} kicks landed, the skeleton struck {struck} times, player lost {N(1000f - p.Health.Current)}, skeleton lost {N(1000f - skeleton.Health.Current)}");
             Assert.That(kicks, Is.GreaterThan(5), "the kicker hardly kicked");
-            Assert.That(struck, Is.GreaterThan(0), "kicks every 1.1 s keep the skeleton from ever striking");
+            Assert.That(struck, Is.GreaterThan(1), "kicks alone keep the skeleton from striking");
         }
     }
 }
