@@ -80,7 +80,7 @@ namespace Phazeless.AI
     public static class WardenTuning
     {
         /// <summary>Hit points (a skeleton has 60, a player 100).</summary>
-        public const float Health = 140f;
+        public const float Health = 120f;
         /// <summary>Times what a blow takes from its poise (a skeleton: 1).</summary>
         public const float PoiseLoss = 0.6f;
         /// <summary>How fast it swings (a player 1, a skeleton 0.75).</summary>
@@ -140,8 +140,8 @@ namespace Phazeless.AI
             },
             // The boss: a skeleton gone dark with age, broad in the shoulders and the bones, crowned
             // with iron, in mail and a helmet, with a greatsword. It is hard to put off balance and
-            // has three skeletons' health; it swings no faster than a skeleton and parries a little
-            // better. Its numbers are WardenTuning's (measured against a lone player: STATUS.md).
+            // has two skeletons' health; it swings a little slower than a skeleton and thinks like
+            // one. Its numbers are WardenTuning's (measured against a lone player: STATUS.md).
             new EnemySpec
             {
                 Kind = EnemyKind.Warden, Name = "warden", Title = "Страж склепа", Bony = true, IsBoss = true,
