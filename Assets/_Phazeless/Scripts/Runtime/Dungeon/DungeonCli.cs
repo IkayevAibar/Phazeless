@@ -30,7 +30,7 @@ namespace Phazeless.Dungeon
     ///                                    it can reach, walks on into the next room once a door
     ///                                    opens, and down the exit (for screenshots and checks)
     ///   -phazelessAutoTake               with the autopilot: once on every floor it goes and picks
-    ///                                    up a weapon or shield it does not hold
+    ///                                    up a weapon or shield it does not hold, then something to wear
     ///   -phazelessWeaponKeys             keys 1 to 4 change weapons in the dungeon too (read by
     ///                                    CombatSettings; the host's counts in co-op)
     ///   -phazelessPlayerHealth N         the player's health (default 100)

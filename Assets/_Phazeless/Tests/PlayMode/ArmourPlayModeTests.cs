@@ -451,7 +451,7 @@ namespace Phazeless.Tests
             {
                 (Outfit.Of(ItemKind.Mail), BodyPartId.Chest, Loadout.Sword, true),
                 (Outfit.Of(ItemKind.Breastplate), BodyPartId.Pelvis, Loadout.Sword, true),
-                (Outfit.Of(ItemKind.Breastplate), BodyPartId.UpperArmL, Loadout.Sword, false),
+                (Outfit.Of(ItemKind.Breastplate), BodyPartId.LowerArmL, Loadout.Sword, false),
                 (Outfit.Of(ItemKind.Helmet), BodyPartId.Head, Loadout.Sword, true),
                 (Outfit.Of(ItemKind.Helmet), BodyPartId.Chest, Loadout.Sword, false),
                 (Outfit.Of(ItemKind.PaddedCoat), BodyPartId.Chest, Loadout.Sword, false),

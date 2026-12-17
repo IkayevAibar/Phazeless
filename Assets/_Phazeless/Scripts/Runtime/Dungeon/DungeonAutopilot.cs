@@ -28,7 +28,7 @@ namespace Phazeless.Dungeon
         [Tooltip("Metres from a skeleton at which it stops and cuts.")]
         public float Reach = 1.5f;
 
-        [Tooltip("With nobody left to fight it picks up one weapon or shield that it does not hold (through ItemHands, as a person would), then goes on.")]
+        [Tooltip("With nobody left to fight it picks up one weapon or shield that it does not hold, then something to wear (through ItemHands, as a person would), then goes on.")]
         public bool TakesItems;
         [Tooltip("Seconds it stands before the item first.")]
         public float LooksFor = 1.5f;
@@ -140,7 +140,8 @@ namespace Phazeless.Dungeon
             }
             if (nearest == null) return false;
             _searched += dt;
-            if (_hands.Focus == null)
+            // (With its weapon in hand it wants armour only: another weapon may lie nearer.)
+            if (_hands.Focus == null || (armed && !Armours.IsArmour(_hands.Focus.Kind)))
             {
                 _looked = 0f;
                 WalkTowards(ref intent, self, nearest.Center);

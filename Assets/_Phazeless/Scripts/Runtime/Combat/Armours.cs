@@ -85,16 +85,16 @@ namespace Phazeless.Combat
             },
             new ArmourSpec
             {
-                // A shell for the trunk. Edges and points glance off it; a hammer is felt through it. The arms are bare.
+                // A shell for the trunk and the shoulders. Edges and points glance off it; a hammer is felt through it. The legs and forearms are bare.
                 Kind = ItemKind.Breastplate, Name = "breastplate", Slot = ArmourSlot.Body, Stats = s => s.Breastplate, Metal = true, Mass = 12f,
-                Covers = new[] { BodyPartId.Chest, BodyPartId.Pelvis },
+                Covers = new[] { BodyPartId.Chest, BodyPartId.Pelvis, BodyPartId.UpperArmL, BodyPartId.UpperArmR },
                 Lies = new Bounds(new Vector3(0f, 0.27f, 0f), new Vector3(0.42f, 0.44f, 0.24f)),
                 Worn = new[]
                 {
                     new ArmourPart(BodyPartId.Chest,
-                        Cube("Back", new Vector3(0f, 0.27f, -0.02f), new Vector3(0.405f, 0.43f, 0.22f), Plate),
-                        Ball("Breast", new Vector3(0f, 0.28f, 0.055f), new Vector3(0.39f, 0.42f, 0.24f), Plate),
-                        Cube("Ridge", new Vector3(0f, 0.28f, 0.172f), new Vector3(0.012f, 0.3f, 0.016f), Edge),
+                        Cube("Shell", new Vector3(0f, 0.27f, 0f), new Vector3(0.405f, 0.44f, 0.244f), Plate),
+                        Ball("Breast", new Vector3(0f, 0.28f, 0.07f), new Vector3(0.38f, 0.42f, 0.22f), Plate),
+                        Cube("Ridge", new Vector3(0f, 0.28f, 0.172f), new Vector3(0.012f, 0.26f, 0.016f), Edge),
                         Cube("Waist", new Vector3(0f, 0.07f, 0f), new Vector3(0.41f, 0.03f, 0.26f), Edge),
                         Cube("Neck", new Vector3(0f, 0.485f, 0.03f), new Vector3(0.25f, 0.025f, 0.2f), Edge),
                         Cube("Strap", new Vector3(-0.15f, 0.495f, 0f), new Vector3(0.05f, 0.02f, 0.25f), Strap),
@@ -104,6 +104,8 @@ namespace Phazeless.Combat
                         Cube("Lame", new Vector3(0f, -0.01f, 0f), new Vector3(0.385f, 0.065f, 0.27f), Plate),
                         Cube("Lame", new Vector3(0f, -0.08f, 0f), new Vector3(0.4f, 0.07f, 0.285f), Plate),
                         Cube("Rim", new Vector3(0f, -0.12f, 0f), new Vector3(0.405f, 0.015f, 0.29f), Edge)),
+                    Shoulder(BodyPartId.UpperArmL),
+                    Shoulder(BodyPartId.UpperArmR),
                 },
             },
             new ArmourSpec
@@ -116,7 +118,7 @@ namespace Phazeless.Combat
                     new ArmourPart(BodyPartId.Head,
                         Ball("Bowl", new Vector3(0f, 0.18f, -0.005f), new Vector3(0.275f, 0.22f, 0.285f), Plate),
                         new WeaponPiece("Brim", PrimitiveType.Cylinder, new Vector3(0f, 0.165f, -0.005f), new Vector3(0.29f, 0.012f, 0.3f), Edge),
-                        Cube("Comb", new Vector3(0f, 0.2f, -0.005f), new Vector3(0.018f, 0.2f, 0.26f), Edge),
+                        Ball("Comb", new Vector3(0f, 0.185f, -0.005f), new Vector3(0.022f, 0.235f, 0.3f), Edge),
                         Cube("Nose", new Vector3(0f, 0.125f, 0.128f), new Vector3(0.024f, 0.09f, 0.018f), Edge)),
                 },
             },
@@ -124,6 +126,12 @@ namespace Phazeless.Combat
 
         static ArmourPart Sleeve(BodyPartId on, Color color, float wide, float half) =>
             new ArmourPart(on, new WeaponPiece("Sleeve", PrimitiveType.Capsule, new Vector3(0f, -0.02f - half * 0.75f, 0f), new Vector3(wide, half, wide), color));
+
+        static ArmourPart Shoulder(BodyPartId on) => new ArmourPart(on,
+            Ball("Shoulder", new Vector3(0f, -0.03f, 0f), new Vector3(0.175f, 0.16f, 0.185f), Plate),
+            new WeaponPiece("Lame", PrimitiveType.Cylinder, new Vector3(0f, -0.1f, 0f), new Vector3(0.15f, 0.03f, 0.155f), Plate),
+            new WeaponPiece("Lame", PrimitiveType.Cylinder, new Vector3(0f, -0.16f, 0f), new Vector3(0.14f, 0.03f, 0.145f), Plate),
+            new WeaponPiece("Rim", PrimitiveType.Cylinder, new Vector3(0f, -0.195f, 0f), new Vector3(0.145f, 0.008f, 0.15f), Edge));
 
         static WeaponPiece[] Stripes(params WeaponPiece[] rest)
         {
@@ -162,6 +170,7 @@ namespace Phazeless.Combat
     /// What a character wears: at most one piece on the body and one on the head. A byte, which
     /// is what goes over the wire: the low half is the piece on the body, the high half the one on the head.
     /// </summary>
+    [System.Serializable]
     public struct Outfit : System.IEquatable<Outfit>
     {
         // Kinds of items: 50 and the number for the body, 65 and the number for the head.
