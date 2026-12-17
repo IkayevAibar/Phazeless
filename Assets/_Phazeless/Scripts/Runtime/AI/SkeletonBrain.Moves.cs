@@ -69,6 +69,8 @@ namespace Phazeless.AI
             public const float LungeFrom = 2.4f, LungeTo = 6f, LungeCrouch = 0.55f, LungeRun = 1.1f, LungeBreath = 1f;
             /// <summary>The leap as the lunge's thrust begins: seconds, and metres at most.</summary>
             public const float LeapSeconds = 0.22f, LeapMost = 1.8f;
+            /// <summary>Metres from the target the leap means to end at, and the most it may go at (m/s; the player's dash: 11).</summary>
+            public const float LeapTo = 1.1f, LeapSpeedMost = 8f;
             /// <summary>Seconds a target may keep out of reach (poking from a spear's length, circling) before the lunge answers it.</summary>
             public const float KeptAwayFor = 1.2f;
             /// <summary>The breath after a sweep.</summary>
@@ -327,8 +329,10 @@ namespace Phazeless.AI
                         {
                             // The leap, as the point comes out: the legs throw it at where the target is now. Aside (a dash), not back, is the way out.
                             _leapt = true;
-                            float gap = Mathf.Clamp(distance - best + 0.45f, 0.3f, MoveTuning.LeapMost);
-                            _ragdoll.Burst(dir * (gap / MoveTuning.LeapSeconds), MoveTuning.LeapSeconds, 0.15f);
+                            // (On top of the speed it runs at: a target that backs away at a walk is still caught.)
+                            float gap = Mathf.Clamp(distance - MoveTuning.LeapTo, 0.3f, MoveTuning.LeapMost);
+                            float runs = Mathf.Max(0f, Vector3.Dot(_ragdoll.HorizontalVelocity, dir));
+                            _ragdoll.Burst(dir * Mathf.Min(runs + gap / MoveTuning.LeapSeconds, MoveTuning.LeapSpeedMost), MoveTuning.LeapSeconds, 0.15f);
                         }
                         if (swinging && progress >= _arm.Swing.ActiveFrom(SwingKind.Thrust)) Phase = SkeletonPhase.Cut;
                         if (begun && progress < _arm.SwingRules.FeintUntil) HoldSwing(ref intent);
