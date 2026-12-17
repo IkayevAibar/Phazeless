@@ -28,7 +28,7 @@ namespace Phazeless.Dungeon
         [Tooltip("Metres from a skeleton at which it stops and cuts.")]
         public float Reach = 1.5f;
 
-        [Tooltip("With nobody left to fight it picks up one weapon or shield that it does not hold (through ItemHands, as a person would), then goes on.")]
+        [Tooltip("With nobody left to fight it picks up one weapon or shield that it does not hold, then something to wear (through ItemHands, as a person would), then goes on.")]
         public bool TakesItems;
         [Tooltip("Seconds it stands before the item first.")]
         public float LooksFor = 1.5f;
@@ -128,18 +128,20 @@ namespace Phazeless.Dungeon
             if (field == null || arm == null || _hands == null || _searched > 30f) return false;
             // (On a client the weapon it begins with comes from the host a moment after the body: no find of its own.)
             if (!_began.HasValue || !_asked) _began = arm.Loadout;
-            if (arm.Loadout != _began.Value) return false; // it has had its one
+            bool armed = arm.Loadout != _began.Value; // it has had its one for the hands
+            if (armed && !Armour.WornBy(this).Nothing) return false; // and one to wear
             DroppedItem nearest = null;
             float best = float.MaxValue;
             foreach (var item in field.Items)
             {
-                if (item == null || !item.Shown || !item.AtRest || !ItemField.IsUseful(arm.Loadout, item.Kind) || !Run.SamePart(self, item.Center)) continue;
+                if (item == null || !item.Shown || !item.AtRest || !ItemField.IsUseful(this, arm.Loadout, item.Kind) || (armed && !Armours.IsArmour(item.Kind)) || !Run.SamePart(self, item.Center)) continue;
                 float d = (item.Center - self).sqrMagnitude;
                 if (d < best) { best = d; nearest = item; }
             }
             if (nearest == null) return false;
             _searched += dt;
-            if (_hands.Focus == null)
+            // (With its weapon in hand it wants armour only: another weapon may lie nearer.)
+            if (_hands.Focus == null || (armed && !Armours.IsArmour(_hands.Focus.Kind)))
             {
                 _looked = 0f;
                 WalkTowards(ref intent, self, nearest.Center);

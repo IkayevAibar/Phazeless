@@ -98,6 +98,10 @@ namespace Phazeless.Combat
         /// <summary>The body this is the health of (on the same object).</summary>
         public ActiveRagdoll Ragdoll => _ragdoll != null ? _ragdoll : (_ragdoll = GetComponent<ActiveRagdoll>());
 
+        /// <summary>The armour on the same object, if it has any.</summary>
+        Armour Wears => _armour != null ? _armour : TryGetComponent(out _armour) ? _armour : null;
+        Armour _armour;
+
         ActiveRagdoll _ragdoll;
         float _reviveTimer = -1f;
         float _current;
@@ -153,7 +157,7 @@ namespace Phazeless.Combat
             if (Mode != CombatMode.Committed || IsReplica) return;
             if (_collapsed && !_ragdoll.IsLimp) _collapsed = false;
             if (Poise >= 1f) return;
-            if (!IsDead) Poise = Mathf.MoveTowards(Poise, 1f, PoiseRules.RegenPerSecond * Time.fixedDeltaTime);
+            if (!IsDead) Poise = Mathf.MoveTowards(Poise, 1f, PoiseRules.RegenPerSecond * (Wears != null ? Wears.Recovery : 1f) * Time.fixedDeltaTime);
             if (_ragdoll != null) _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
         }
 
@@ -188,9 +192,11 @@ namespace Phazeless.Combat
         {
             float factor = PartMultiplier(hit.Part) * BodyPartMultiplier(hit.Part);
             bool split = hit.Type != DamageType.None;
-            float force = split ? Mathf.Max(0f, hit.Blunt * factor) : 0f;
+            float crush = hit.Blunt, cut = Mathf.Max(0f, hit.Cutting), point = Mathf.Max(0f, hit.Piercing);
+            if (split && Wears != null) Wears.Soften(hit.Part, ref crush, ref cut, ref point);
+            float force = split ? Mathf.Max(0f, crush * factor) : 0f;
             float blunt = force * Takes.Blunt;
-            float penetrating = (split ? Mathf.Max(0f, hit.Cutting) * Takes.Cutting + Mathf.Max(0f, hit.Piercing) * Takes.Piercing : hit.Damage) * factor;
+            float penetrating = (split ? cut * Takes.Cutting + point * Takes.Piercing : hit.Damage) * factor;
             float wound = penetrating * PoiseRules.PenetratingDrain, daze = blunt * PoiseRules.BluntDrain;
             float final = wound + daze;
             if (!(final > 0f)) return 0f; // also rejects NaN
@@ -216,7 +222,7 @@ namespace Phazeless.Combat
             {
                 _collapsed = true;
                 // Down until it is steady enough to get up; a blow on one that lies there puts that off.
-                _ragdoll.SetLimp(true, Mathf.Max(0.1f, (PoiseRules.GetUpPoise - Poise) / Mathf.Max(PoiseRules.RegenPerSecond, 1e-3f)));
+                _ragdoll.SetLimp(true, Mathf.Max(0.1f, (PoiseRules.GetUpPoise - Poise) / Mathf.Max(PoiseRules.RegenPerSecond * (Wears != null ? Wears.Recovery : 1f), 1e-3f)));
             }
             return final;
         }

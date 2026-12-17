@@ -102,7 +102,8 @@ namespace Phazeless.Combat
         /// What goes lies on the floor afterwards (<see cref="LeftOver"/>).
         /// </summary>
         public static Loadout With(this Loadout loadout, ItemKind item) =>
-            item == ItemKind.Shield ? Of(loadout.IsTwoHanded() ? ItemKind.Fists : loadout.Weapon(), true)
+            Armours.IsArmour(item) ? loadout // not for the hands
+            : item == ItemKind.Shield ? Of(loadout.IsTwoHanded() ? ItemKind.Fists : loadout.Weapon(), true)
             : Of(item, loadout.HasShield() && Weapons.Of(item).TwoHanded == null);
 
         /// <summary>Going over from one to the other: does this one's weapon, its shield, have to be put somewhere?</summary>
@@ -112,8 +113,10 @@ namespace Phazeless.Combat
             shield = from.HasShield() && !to.HasShield();
         }
         public static Loadout WithoutShield(this Loadout loadout) => Of(loadout.Weapon(), false);
-        public static bool IsKnownItem(byte value) => (ItemKind)value == ItemKind.Shield || (Weapons.IsWeapon((ItemKind)value) && !Weapons.Of((ItemKind)value).Nothing);
-        public static string Name(this ItemKind item) => item == ItemKind.Shield ? "shield" : Weapons.Of(item).Name;
+        public static bool IsKnownItem(byte value) => (ItemKind)value == ItemKind.Shield || Armours.IsArmour((ItemKind)value) || (Weapons.IsWeapon((ItemKind)value) && !Weapons.Of((ItemKind)value).Nothing);
+        public static string Name(this ItemKind item) => item == ItemKind.Shield ? "shield" : Armours.Of(item)?.Name ?? Weapons.Of(item).Name;
+        /// <summary>In one word, for the log.</summary>
+        public static string LogName(this ItemKind item) => item.Name().Replace(' ', '-');
         public static bool IsKnown(byte value) => System.Array.IndexOf(All, (Loadout)value) >= 0;
 
         /// <summary>What a character that asks for this gets in this combat mode.</summary>

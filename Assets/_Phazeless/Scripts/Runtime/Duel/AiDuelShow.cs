@@ -30,6 +30,7 @@ namespace Phazeless.Duel
         [Tooltip("The FreeAim combat mode has the sword only.")]
         public Loadout LeftLoadout = Loadout.Sword;
         public Loadout RightLoadout = Loadout.Sword;
+        public Outfit LeftOutfit, RightOutfit;
         public int Seed = 1;
         [Tooltip("0: one duel after another without end. Otherwise the built game quits after this many.")]
         public int Rounds = 0;
@@ -110,7 +111,7 @@ namespace Phazeless.Duel
                 Destroy(Duel.gameObject);
             }
             _overFor = 0f;
-            Duel = AiDuel.Create(Vector3.zero, LeftFighter, RightFighter, Seed + _round, TimeLimit, LeftLoadout, RightLoadout);
+            Duel = AiDuel.Create(Vector3.zero, LeftFighter, RightFighter, Seed + _round, TimeLimit, LeftLoadout, RightLoadout, LeftOutfit, RightOutfit);
             _round++;
             Log($"begins: {LeftFighter} ({Duel.Left.Loadout.Name()}) vs {RightFighter} ({Duel.Right.Loadout.Name()}) seed={Duel.Seed} combat={CombatSettings.CurrentMode} skeletons={AI.SkeletonTuning.CurrentMind} skill={AI.SkeletonTuning.CurrentSkill.ToString("F2", CultureInfo.InvariantCulture)}");
         }

@@ -338,7 +338,7 @@ fi
 echo
 echo "== third round: the host has a skeleton, on UDP port $((PORT + 2))"
 HOST3="$OUT/host3.log"; D="$OUT/clientD.log"
-launch host3 -phazelessHost "$((PORT + 2))" -phazelessSkeletons 1 -phazelessTrace -phazelessQuitAfter 130
+launch host3 -phazelessHost "$((PORT + 2))" -phazelessSkeletons 1 -phazelessSkeletonWears mail+helmet -phazelessTrace -phazelessQuitAfter 130
 HOST3_PID=$LAST_PID
 if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third host to listen"; then
   check "host: was told to have one skeleton" has "$HOST3" "\[PhazelessNet\] skeletons count=1"
@@ -361,6 +361,9 @@ if wait_for "$HOST3" "\[PhazelessNet\] hosting port=$((PORT + 2))" 90 "the third
     D_NET=$(facts "$D" "sees Player .* mine=1" | head -1 | value x net)
     echo "      the skeleton is net=$SKEL_NET, client D's character is net=$D_NET"
     check "client D: sees the host's skeleton (net=$SKEL_NET)" has "$D" "sees Skeleton net=$SKEL_NET "
+    check "host: the skeleton wears what the host was told (-phazelessSkeletonWears)" has "$HOST3" "\[PhazelessNet\] wears net=$SKEL_NET worn=mail\+helmet"
+    check "client D: sees the same on it" has "$D" "\[PhazelessNet\] wears net=$SKEL_NET worn=mail\+helmet"
+    check "client D: nobody else wears anything" test "$(count "$D" "\[PhazelessNet\] wears ")" -eq 1
     wait_for "$D" "sees .* chars=4" 10 "client D to see four characters (two players, the dummy, the skeleton)" \
       && pass "client D: sees four characters (two players, the dummy, the skeleton)"
     if wait_for "$HOST3" "\[PhazelessNet\] sword net=$SKEL_NET hit=$D_NET " 40 "the skeleton's sword to hit client D's player on the host"; then

@@ -22,7 +22,7 @@ namespace Phazeless.Combat
     }
 
     /// <summary>
-    /// The weapons and shields lying about on one floor, and the one place where they change
+    /// The weapons, shields and armour lying about on one floor, and the one place where they change
     /// hands. Offline and on a co-op host it simulates them and answers requests
     /// (<see cref="AskToTake"/>, <see cref="AskToPutDown"/>); on a co-op client it only shows the
     /// host's (<see cref="Follows"/>).
@@ -113,7 +113,14 @@ namespace Phazeless.Combat
             arm.LetGo();
             if (!Weapons.Of(kind).Nothing) Drop(kind, weapon);
             if (hasShield) Drop(ItemKind.Shield, shield);
+            if (!arm.TryGetComponent<Armour>(out var armour) || armour.Worn.Nothing) return;
+            var worn = armour.Worn;
+            foreach (var slot in Slots)
+                if (worn.In(slot) is ItemKind piece) Drop(piece, armour.PoseOf(piece));
+            armour.Wear(default);
         }
+
+        static readonly ArmourSlot[] Slots = { ArmourSlot.Body, ArmourSlot.Head };
 
         void RemoveOldest()
         {
@@ -189,13 +196,28 @@ namespace Phazeless.Combat
             if (item == null) return ItemRefusal.Gone;
             var why = MayUseHands(arm);
             if (why == ItemRefusal.Down) return why;
-            if (!IsUseful(arm.Loadout, item.Kind)) return ItemRefusal.Useless;
+            if (!IsUseful(arm, arm.Loadout, item.Kind)) return ItemRefusal.Useless;
             var from = arm.GetComponent<ActiveRagdoll>().Pelvis.position;
             if (!InReach(from, item, slack)) return ItemRefusal.TooFar;
             if (!InTheOpen(from, item)) return ItemRefusal.Blocked;
             if (why != ItemRefusal.None) return why;
 
             var kind = item.Kind;
+            if (Armours.Of(kind) is ArmourSpec spec)
+            {
+                if (!ArmourSettings.InUse) return ItemRefusal.Useless;
+                // What was there comes off and falls at its feet.
+                var armour = Armour.On(arm.gameObject);
+                var old = armour.Worn.In(spec.Slot);
+                var falls = old.HasValue ? armour.PoseOf(old.Value) : default;
+                falls.Velocity *= 0.5f;
+                Remove(item);
+                armour.Wear(armour.Worn.With(kind));
+                if (old.HasValue) Drop(old.Value, falls);
+                Taken?.Invoke(arm, kind, id);
+                Changed?.Invoke();
+                return ItemRefusal.None;
+            }
             var before = arm.Loadout;
             var after = before.With(kind);
             Loadouts.LeftOver(before, after, out bool weapon, out bool shield);
@@ -227,6 +249,14 @@ namespace Phazeless.Combat
 
         /// <summary>Would taking this change anything? (A second sword or shield would not.)</summary>
         public static bool IsUseful(Loadout held, ItemKind item) => held.With(item) != held;
+
+        /// <summary>The same for anything: armour is of use to a body that does not wear the like.</summary>
+        public static bool IsUseful(Component body, Loadout held, ItemKind item)
+        {
+            if (!Armours.IsArmour(item)) return IsUseful(held, item);
+            var worn = Armour.WornBy(body);
+            return worn.With(item) != worn;
+        }
 
         public static bool InReach(Vector3 pelvis, DroppedItem item, float slack = 0f)
         {
@@ -269,7 +299,7 @@ namespace Phazeless.Combat
             for (int i = 0; i < _items.Count; i++)
             {
                 var item = _items[i];
-                if (item == null || !item.Shown || !IsUseful(held, item.Kind) || !InReach(pelvis, item)) continue;
+                if (item == null || !item.Shown || !IsUseful(body, held, item.Kind) || !InReach(pelvis, item)) continue;
                 var to = item.Center - pelvis;
                 to.y = 0f;
                 float d = to.magnitude;

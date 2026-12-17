@@ -37,6 +37,28 @@ namespace Phazeless.Dungeon
             return loadout.IsTwoHanded() && layout.Parameters.Floor == 0 && room <= FirstWithEnemies(layout) ? Loadout.Sword : loadout;
         }
 
+        /// <summary>
+        /// What the enemy with this seed wears: skeletons only, each slot by itself, seldom on the
+        /// first floor and more often further down (<see cref="ArmourSettings.PercentOn"/>), and
+        /// never in the first room with enemies of a run. Numbers of its own: what it holds and
+        /// who it is stay what they were.
+        /// </summary>
+        public static Outfit WearsAt(DungeonLayout layout, int room, EnemyKind kind, int seed)
+        {
+            var outfit = new Outfit();
+            if (kind != EnemyKind.Skeleton || !ArmourSettings.InUse) return outfit;
+            int floor = layout.Parameters.Floor;
+            if (floor == 0 && room <= FirstWithEnemies(layout)) return outfit;
+            var dice = new DungeonRandom(DungeonRandom.Derive(seed, 907, 1));
+            int percent = ArmourSettings.Active.PercentOn(floor);
+            bool body = dice.Chance(percent), head = dice.Chance(percent);
+            int which = dice.Range(0, 100);
+            // The first floor has no plate; below it all three are about as common.
+            if (body) outfit = outfit.With(which < 45 ? ItemKind.PaddedCoat : which < 75 || floor == 0 ? ItemKind.Mail : ItemKind.Breastplate);
+            if (head) outfit = outfit.With(ItemKind.Helmet);
+            return outfit;
+        }
+
         static int FirstWithEnemies(DungeonLayout layout)
         {
             for (int r = 0; r < layout.Rooms.Count; r++)

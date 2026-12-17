@@ -172,6 +172,9 @@ namespace Phazeless.Net
                     void Holds() => Log($"holds net={id} kind={kind}{(c.Info.Kind == NetCharacterKind.Skeleton ? " enemy=" + AI.Enemies.Of(c.Info.Enemy).Name : "")} mine={(c.IsLocalCharacter ? 1 : 0)} loadout={arm.Loadout.Name()}");
                     Holds();
                     arm.Rearmed += Holds;
+                    void Wears() => Log($"wears net={id} kind={kind} mine={(c.IsLocalCharacter ? 1 : 0)} worn={c.Armour.Worn.Name.Replace(' ', '-')}");
+                    if (!c.Armour.Worn.Nothing) Wears();
+                    c.Armour.Changed += Wears;
                 }
                 if (arm != null && session.IsHost)
                 {
@@ -237,7 +240,7 @@ namespace Phazeless.Net
                 Log($"items epoch={_network.Epoch} count={run.Items.Items.Count} lists={items.ListsSent} motions={items.MotionsSent} bytes={items.LastListBytes}" +
                     $" asked={items.RequestsSent} requests={items.RequestsReceived} refused={items.RequestsRefused} malformed={items.Malformed}");
                 foreach (var item in run.Items.Items)
-                    if (item.AtRest && item.Shown) Log($"lies epoch={_network.Epoch} item={item.Id} kind={item.Kind.Name()} pos={NetSession.Format(item.Center)}");
+                    if (item.AtRest && item.Shown) Log($"lies epoch={_network.Epoch} item={item.Id} kind={item.Kind.LogName()} pos={NetSession.Format(item.Center)}");
             }
             foreach (var c in session.Characters)
             {

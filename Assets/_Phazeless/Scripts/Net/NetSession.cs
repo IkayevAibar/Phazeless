@@ -507,6 +507,7 @@ namespace Phazeless.Net
             _remoteClients.Remove(clientId);
             _slotByClient.Remove(clientId);
             _loadoutByClient.Remove(clientId);
+            _outfitByClient.Remove(clientId);
             if (_playerByClient.TryGetValue(clientId, out var character))
             {
                 _playerByClient.Remove(clientId);
@@ -545,7 +546,7 @@ namespace Phazeless.Net
                 if (_playerByClient.TryGetValue(clientId, out var old) && old != null && old.IsSpawned)
                 {
                     counters[clientId] = old.SaveIntentCounters(); // the stream goes on into the new one
-                    _loadoutByClient[clientId] = old.SwordArm != null ? old.SwordArm.Wanted : old.Info.Loadout;
+                    _loadoutByClient[clientId] = old.SwordArm != null ? old.SwordArm.Wanted : old.Info.Loadout; _outfitByClient[clientId] = old.Info.Worn;
                     old.NetworkObject.Despawn(true);
                 }
                 _playerByClient.Remove(clientId);
@@ -571,7 +572,7 @@ namespace Phazeless.Net
             if (_playerByClient.TryGetValue(clientId, out var old) && old != null && old.IsSpawned)
             {
                 counters = old.SaveIntentCounters();
-                _loadoutByClient[clientId] = old.SwordArm != null ? old.SwordArm.Wanted : old.Info.Loadout;
+                _loadoutByClient[clientId] = old.SwordArm != null ? old.SwordArm.Wanted : old.Info.Loadout; _outfitByClient[clientId] = old.Info.Worn;
                 old.NetworkObject.Despawn(true);
             }
             _playerByClient.Remove(clientId);
@@ -616,12 +617,17 @@ namespace Phazeless.Net
         }
 
         readonly Dictionary<ulong, Loadout> _loadoutByClient = new Dictionary<ulong, Loadout>();
+        readonly Dictionary<ulong, Outfit> _outfitByClient = new Dictionary<ulong, Outfit>(); // what the last body wore
 
         /// <summary>
         /// What a player's new body holds: what its last one held (or was about to). The first:
         /// the host's own player what is chosen here (<see cref="NetWorld.HostHolds"/>), a
         /// client's the sword (its first intent says what it starts with).
         /// </summary>
+        Outfit OutfitOf(ulong clientId) =>
+            _outfitByClient.TryGetValue(clientId, out var worn) ? worn
+            : World.PlayersWear != null ? World.PlayersWear(clientId == Manager.LocalClientId) : default;
+
         Loadout LoadoutOf(ulong clientId) =>
             _loadoutByClient.TryGetValue(clientId, out var held) ? held
             : clientId != Manager.LocalClientId ? Loadout.Sword
@@ -646,7 +652,7 @@ namespace Phazeless.Net
             var preferred = spawns != null && spawns.Length > 0 ? spawns[slot % spawns.Length] : Vector3.zero;
             var position = World.FindFreeSpot(preferred);
 
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Player, Slot = (byte)slot, Armed = true, Loadout = LoadoutOf(clientId), Epoch = SpawnEpoch };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Player, Slot = (byte)slot, Armed = true, Loadout = LoadoutOf(clientId), Worn = OutfitOf(clientId), Epoch = SpawnEpoch };
             var character = NetCharacter.Spawn(Manager, CharacterPrefab, info, clientId, isPlayerObject: true, position, World.PlayerRotation);
             if (character == null)
             {

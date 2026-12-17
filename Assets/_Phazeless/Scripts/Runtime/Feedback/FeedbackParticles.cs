@@ -128,7 +128,8 @@ namespace Phazeless.Feedback
         }
 
         /// <summary>Some fly from here, mostly this way (zero: every way). Returns how many there was room for.</summary>
-        public int Emit(ParticleKind kind, Vector3 at, Vector3 way, float strength, ref Dice dice)
+        /// <param name="ground">Height of the ground there: none of them is seen below it.</param>
+        public int Emit(ParticleKind kind, Vector3 at, Vector3 way, float strength, ref Dice dice, float ground = float.NegativeInfinity)
         {
             var ps = _systems[(int)kind];
             if (ps == null) return 0;
@@ -168,9 +169,17 @@ namespace Phazeless.Feedback
                         p.rotation = 360f * dice.Unit();
                         break;
                 }
-                ps.Emit(p, 1);
+                p.startLifetime = Mathf.Min(p.startLifetime, 0.95f * SecondsToFall(p.position.y - ground - 0.02f, p.velocity.y, -Physics.gravity.y * ps.main.gravityModifierMultiplier * ps.main.gravityModifier.constant) - 0.02f);
+                if (p.startLifetime > 0.01f) ps.Emit(p, 1);
             }
             return Mathf.Max(0, count);
+        }
+
+        /// <summary>Until something that high, going up that fast, is on the ground.</summary>
+        static float SecondsToFall(float height, float up, float gravity)
+        {
+            if (float.IsInfinity(height) || gravity <= 0f) return float.PositiveInfinity;
+            return height <= 0f ? 0f : (up + Mathf.Sqrt(up * up + 2f * gravity * height)) / gravity;
         }
 
         public void Dispose()

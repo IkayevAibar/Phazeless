@@ -11,6 +11,8 @@ namespace Phazeless.Feedback
         BladeOnBlade, OnShield, GuardBroken,
         Fall, SkeletonDeath, GhoulDeath,
         Footstep, PickUp, ItemDrop, Door,
+        /// <summary>A shaft struck, or struck with.</summary>
+        Wood,
     }
 
     /// <summary>
@@ -54,6 +56,7 @@ namespace Phazeless.Feedback
                 case SoundKind.Footstep: s = Step(ref d, 0.1f * length, tone); break;
                 case SoundKind.PickUp: s = PickUp(ref d, 0.26f * length, tone); break;
                 case SoundKind.ItemDrop: s = Clatter(ref d, 0.6f * length, tone); break;
+                case SoundKind.Wood: s = Shaft(ref d, 0.22f * length, tone); break;
                 default: s = Grind(ref d, 1f, tone); break;
             }
             Finish(s);
@@ -138,6 +141,16 @@ namespace Phazeless.Feedback
             Partial(s, 0f, 2350f * tone, 0.07f, 0.16f);
             Partial(s, 0f, 3480f * tone, 0.045f, 0.1f);
             Burst(s, ref d, 0f, 0.015f, 1400f * tone, 0.8f, 0.7f);
+            return s;
+        }
+
+        // A long dry stick: a knock with a short ring to it, nothing of steel.
+        static float[] Shaft(ref Dice d, float seconds, float tone)
+        {
+            var s = New(seconds);
+            foreach (float f in new[] { 340f, 620f, 1050f, 1600f }) Partial(s, 0f, f * tone * d.Around(1f, 0.05f), 0.03f * Mathf.Sqrt(340f / f), Mathf.Sqrt(340f / f));
+            Burst(s, ref d, 0f, 0.008f, 1500f * tone, 0.9f, 0.8f);
+            Sweep(s, 0f, 170f * tone, 120f * tone, 0.03f, 0.35f);
             return s;
         }
 
