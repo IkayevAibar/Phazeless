@@ -130,7 +130,7 @@ namespace Phazeless.Tests
                 {
                     nearest = Mathf.Min(nearest, Flat(w.Position, t.Position));
                     if (w.Brain.CurrentMove != EnemyMove.Lunge) { last = ""; return; }
-                    string now = $"{w.Brain.Phase} swinging={w.Arm.IsSwinging} live={(w.Arm.IsSwinging && w.Arm.Swing.IsLive)} kind={w.Arm.Swing.Kind}";
+                    string now = $"{w.Brain.Phase} swinging={w.Arm.IsSwinging} live={(w.Arm.IsSwinging && w.Arm.Swing.IsLive)} kind={w.Arm.Swing.Kind} lost={t.Health.MaxHealth - t.Health.Current:F0}";
                     if (now != last) { last = now; trace.Append($"\n      t={Time.time:F2} d={Flat(w.Position, t.Position):F2} v={w.Ragdoll.HorizontalVelocity.magnitude:F1} tv={t.Ragdoll.HorizontalVelocity.magnitude:F1} prog={(w.Arm.IsSwinging ? w.Arm.Swing.Progress : -1f):F2} {now}"); }
                 });
                 Debug.Log("[TEST] lunge trace:" + trace);

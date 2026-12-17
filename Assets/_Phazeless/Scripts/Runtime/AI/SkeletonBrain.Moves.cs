@@ -68,7 +68,7 @@ namespace Phazeless.AI
             /// <summary>The lunge: from how far (metres), the crouch before it (s), how long it runs at most, the breath after it.</summary>
             public const float LungeFrom = 2.4f, LungeTo = 6f, LungeCrouch = 0.55f, LungeRun = 1.1f, LungeBreath = 1f;
             /// <summary>The leap as the lunge's thrust begins: seconds, and metres at most.</summary>
-            public const float LeapSeconds = 0.3f, LeapMost = 2.2f;
+            public const float LeapSeconds = 0.22f, LeapMost = 1.8f;
             /// <summary>Seconds a target may keep out of reach (poking from a spear's length, circling) before the lunge answers it.</summary>
             public const float KeptAwayFor = 1.2f;
             /// <summary>The breath after a sweep.</summary>
@@ -213,6 +213,7 @@ namespace Phazeless.AI
                     Lunges++;
                     _lungeIn = MoveTuning.LungeEvery;
                     _keptAway = 0f;
+                    _swingCount = _arm.Swing.Count; // (the last lunge's thrust is not this one's)
                     Phase = SkeletonPhase.WindUp;
                     EnemyCues.Raise(_health, EnemyCue.Lunge, MoveTuning.LungeCrouch + WindUpSeconds(SwingKind.Thrust));
                     break;
@@ -322,11 +323,11 @@ namespace Phazeless.AI
                             _swing = SwingKind.Thrust;
                             HoldSwing(ref intent);
                         }
-                        if (swinging && !_leapt)
+                        if (swinging && !_leapt && progress >= _arm.Swing.ActiveFrom(SwingKind.Thrust) - 0.08f)
                         {
-                            // The leap: the legs throw it at where the target is now. Aside (a dash), not back, is the way out.
+                            // The leap, as the point comes out: the legs throw it at where the target is now. Aside (a dash), not back, is the way out.
                             _leapt = true;
-                            float gap = Mathf.Clamp(distance - best + 0.3f, 0.3f, MoveTuning.LeapMost);
+                            float gap = Mathf.Clamp(distance - best + 0.45f, 0.3f, MoveTuning.LeapMost);
                             _ragdoll.Burst(dir * (gap / MoveTuning.LeapSeconds), MoveTuning.LeapSeconds, 0.15f);
                         }
                         if (swinging && progress >= _arm.Swing.ActiveFrom(SwingKind.Thrust)) Phase = SkeletonPhase.Cut;
