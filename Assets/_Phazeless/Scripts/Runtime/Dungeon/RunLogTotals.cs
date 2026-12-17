@@ -111,14 +111,14 @@ namespace Phazeless.Dungeon
             sb.Append("Убито врагов: ").Append(Kills.ToString(Inv)).Append(". Смертей и падений без сознания: ").Append(Deaths.ToString(Inv));
             if (Raises > 0) sb.Append(", подъёмов: ").Append(Raises.ToString(Inv));
             sb.Append('\n');
-            sb.Append("Урон получен: ").Append(N(Taken)).Append(" (ударов ").Append(HitsTaken.ToString(Inv)).Append("); нанесён: ").Append(N(Dealt))
+            sb.Append("Урон получен (раны и оглушение вместе): ").Append(N(Taken)).Append(" (ударов ").Append(HitsTaken.ToString(Inv)).Append("); нанесён: ").Append(N(Dealt))
               .Append(" (ударов ").Append(HitsDealt.ToString(Inv)).Append("); вылечено: ").Append(N(Healed)).Append('\n');
             sb.Append("Меткость: ").Append(Percent(SwingHits, counted)).Append(" (попали ").Append(SwingHits.ToString(Inv)).Append(" из ").Append(counted.ToString(Inv))
               .Append(" ударов; встретили оружие или щит ").Append((SwingsClashed + SwingsParried).ToString(Inv)).Append(", из них парированы ").Append(SwingsParried.ToString(Inv))
               .Append("; мимо ").Append(SwingsMissed.ToString(Inv)).Append("; брошены до удара ").Append(SwingsCancelled.ToString(Inv)).Append(")\n");
             sb.Append("Парирований (ваших): ").Append(Parries.ToString(Inv)).Append("; защита сбита: ").Append(GuardBreaks.ToString(Inv))
               .Append("; сбиты с ног: ").Append(Knockdowns.ToString(Inv)).Append('\n');
-            sb.Append("Предметов упало: ").Append(Drops.ToString(Inv)).Append(", поднято: ").Append(Pickups.ToString(Inv)).Append("; наград взято: ").Append(Rewards.ToString(Inv)).Append('\n');
+            sb.Append("Выпало с убитых: ").Append(Drops.ToString(Inv)).Append(", поднято с пола: ").Append(Pickups.ToString(Inv)).Append("; наград взято: ").Append(Rewards.ToString(Inv)).Append('\n');
             float all = CombatSeconds + WalkSeconds + MenuSeconds;
             sb.Append("Время: в бою ").Append(Percent(CombatSeconds, all)).Append(", в пути ").Append(Percent(WalkSeconds, all)).Append(", в меню ").Append(Percent(MenuSeconds, all))
               .Append(" (всего ").Append(Clock(all)).Append(" по часам)\n\n");

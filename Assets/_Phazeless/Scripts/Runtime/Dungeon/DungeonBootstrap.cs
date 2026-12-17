@@ -231,7 +231,10 @@ namespace Phazeless.Dungeon
             RewardScreen.Rewards = Rewards;
             PlayerCreated += body => { if (!Online) Rewards.ApplyTo(body, 0); };
             if (CommandLine.Any) gameObject.AddComponent<DungeonCli>().Init(this);
-            if (RunLogSettings.Folder != null)
+            // A test's bootstrap (no command line, or a pinned test seed) writes only into a test's folder:
+            // the editor's test runner is not in batch mode and would fill the player's own.
+            bool forTests = !ReadCommandLine || SeedOverrideForTests.HasValue;
+            if (RunLogSettings.Folder != null && (!forTests || !string.IsNullOrEmpty(RunLogSettings.DirectoryForTests)))
             {
                 // Hooked before the first run begins: its first line is written as it does.
                 RunLog = gameObject.AddComponent<RunLog>();

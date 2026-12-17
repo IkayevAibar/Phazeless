@@ -99,7 +99,7 @@ namespace Phazeless.Dungeon
         float[] _wokeAt = new float[0];
 
         RunLogFile _file;
-        bool _open, _hooked, _wantOpen = true;
+        bool _open, _hooked, _wantOpen = true, _dead;
         float _t, _nextSample, _sinceFlush;
         int _floorEpoch;
         RunPhase _lastPhase = RunPhase.Playing;
@@ -151,9 +151,11 @@ namespace Phazeless.Dungeon
         /// <summary>Anything that goes wrong here is logged once and the log stops: the game goes on.</summary>
         void Safe(Action a)
         {
+            if (_dead) return;
             try { a(); }
             catch (Exception e)
             {
+                _dead = true; // once: from here on it does nothing
                 Debug.LogWarning("[PhazelessRunLog] stopped after an error: " + e);
                 _file?.Dispose();
                 _file = null;
@@ -801,18 +803,19 @@ namespace Phazeless.Dungeon
         void OnDropped(DroppedItem item) => Safe(() =>
         {
             if (!_open || item == null) return;
-            Line("drop").Int("id", item.Id).Str("item", item.Kind.LogName()).Vec("at", item.Center).Int("room", Run.AreaAt(item.Center));
+            // (Also what a hand let go of for another, and the remains of the dead: "remains". Loot is counted from its "loot" line.)
+            Line("drop").Int("id", item.Id).Str("item", item.Kind.LogName()).Bool("remains", item.Remains).Vec("at", item.Center).Int("room", Run.AreaAt(item.Center));
             Write();
-            Totals.Drops++;
         });
 
         void OnTaken(SwordArmController arm, ItemKind kind, ushort id) => Safe(() =>
         {
             if (!_open || arm == null) return;
             var who = Of(arm.gameObject);
-            Line("pickup").Int("id", id).Str("item", kind.LogName()).Str("who", who?.Id).Str("holds", who != null ? Holds(who) : null).Str("wears", Wears(arm));
+            // (id 0: nothing from the floor, a reward's gear.)
+            Line("pickup").Int("id", id).Str("from", id == 0 ? "reward" : "floor").Str("item", kind.LogName()).Str("who", who?.Id).Str("holds", who != null ? Holds(who) : null).Str("wears", Wears(arm));
             Write();
-            if (who != null && who.Player) Totals.Pickups++;
+            if (who != null && who.Player && id != 0) Totals.Pickups++;
         });
 
         void OnLoot(SkeletonBrain brain, ItemKind? item, LootReason why) => Safe(() =>
@@ -822,6 +825,7 @@ namespace Phazeless.Dungeon
             var who = h != null && _who.TryGetValue(h, out var w) ? w : null;
             Line("loot").Str("who", who?.Id).Str("kind", who?.Kind).Str("item", item.HasValue ? item.Value.LogName() : null).Str("reason", why.ToString());
             Write();
+            if (item.HasValue) Totals.Drops++;
         });
 
         static string CardName(RewardCard c) =>
@@ -846,8 +850,9 @@ namespace Phazeless.Dungeon
                 {
                     var card = offer.Cards[offer.Taken];
                     float seconds = _offeredAt.TryGetValue(key, out float at) ? Time.unscaledTime - at : float.NaN;
+                    // Real seconds from the offer (the room cleared) to the choice: the walk to the altar and any pause included.
                     var l = Line("reward_choice").Str("who", "P" + (slot + 1).ToString(Inv)).Int("room", offer.Room).Int("index", offer.Taken).Str("card", CardName(card))
-                        .Num("seconds", seconds, 1);
+                        .Num("seconds_since_offer", seconds, 1);
                     if (card.Kind == RewardKind.Upgrade) l.Int("stack", mine.Have.Count(card.Upgrade));
                     Write();
                     Totals.Rewards++;

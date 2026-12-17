@@ -74,9 +74,13 @@ namespace Phazeless.Tests
             // The floor's last ordinary enemy, nothing dropped yet: it drops, the useful thing if it has one.
             floor = new LootRules.FloorState();
             Assert.IsNull(LootRules.Decide(no[0], EnemyKind.Skeleton, gear, 1, false, floor, out _));
-            Assert.AreEqual(ItemKind.Mail, LootRules.Decide(no[1], EnemyKind.Ghoul, Things((ItemKind.Sword, false), (ItemKind.Mail, true)), 1, true, floor, out why));
+            Assert.AreEqual(ItemKind.Mail, LootRules.Decide(no[1], EnemyKind.Skeleton, Things((ItemKind.Sword, false), (ItemKind.Mail, true)), 1, true, floor, out why));
             Assert.AreEqual(LootReason.FloorGuarantee, why);
-            // ...but nothing for one that has nothing.
+            // A ghoul never by pity or the guarantee: its dagger only by its own roll.
+            var ghoulNo = no.First(x => LootRules.Roll(x, LootRules.RollSalt) >= LootRules.GhoulChance);
+            Assert.IsNull(LootRules.Decide(ghoulNo, EnemyKind.Ghoul, Things((ItemKind.Dagger, true)), 1, true, new LootRules.FloorState { KillsSinceDrop = 50 }, out why));
+            Assert.AreEqual(LootReason.Nothing, why);
+            // ...and nothing for one that has nothing.
             Assert.IsNull(LootRules.Decide(no[2], EnemyKind.Skeleton, Things(), 1, true, new LootRules.FloorState(), out why));
             Assert.AreEqual(LootReason.HadNothing, why);
         }
@@ -94,7 +98,14 @@ namespace Phazeless.Tests
                     p.Floors = 5;
                     var layout = DungeonGenerator.Generate(seed * 31 + f, p);
                     var state = new LootRules.FloorState();
-                    int total = layout.EnemyCount, dead = 0, here = 0;
+                    int dead = 0, here = 0, total = 0, ghouls = 0;
+                    foreach (var room in layout.Rooms)
+                        for (int i = 0; i < room.EnemySpawns.Count; i++)
+                        {
+                            var k = EnemyMix.At(layout, room.Index, i);
+                            if (Enemies.Of(k).IsBoss) continue;
+                            if (k == EnemyKind.Ghoul) ghouls++; else total++;
+                        }
                     var perRoom = new Dictionary<int, int>();
                     foreach (var room in layout.Rooms)
                         for (int i = 0; i < room.EnemySpawns.Count; i++)
@@ -110,19 +121,21 @@ namespace Phazeless.Tests
                             if (loadout.HasShield()) things.Add(new LootRules.Thing { Kind = ItemKind.Shield, Unheld = true });
                             if (worn.Body is ItemKind b) things.Add(new LootRules.Thing { Kind = b, Unheld = true });
                             if (worn.Head is ItemKind h) things.Add(new LootRules.Thing { Kind = h, Unheld = true });
-                            dead++;
-                            var pick = LootRules.Decide(s, kind, things, room.Index, dead == total, state, out var why);
+                            if (kind != EnemyKind.Ghoul) dead++;
+                            // (killed room by room: the last of the others may die before a ghoul)
+                            var pick = LootRules.Decide(s, kind, things, room.Index, kind != EnemyKind.Ghoul && dead == total, state, out var why);
                             deaths++;
                             if (!pick.HasValue) continue;
                             drops++;
                             here++;
                             if (why == LootReason.Pity) pity++;
                             if (why == LootReason.FloorGuarantee) guarantee++;
+                            if (kind == EnemyKind.Ghoul) Assert.AreEqual(LootReason.Rolled, why, "a ghoul's dagger other than by its roll");
                             perRoom.TryGetValue(room.Index, out int n);
                             perRoom[room.Index] = n + 1;
                             Assert.AreEqual(1, n + 1, $"seed {seed} floor {f}: two drops in room {room.Index}");
                         }
-                    if (total == 0) continue;
+                    if (total == 0) continue; // (ghouls alone: daggers only, nothing useful to promise)
                     floors++;
                     Assert.That(here, Is.GreaterThanOrEqualTo(1), $"seed {seed} floor {f}: nothing dropped on the whole floor");
                 }

@@ -93,7 +93,8 @@ namespace Phazeless.Dungeon
 
         /// <summary>
         /// The decision for one dead enemy: which of <paramref name="things"/> drops (null: none) and why.
-        /// <paramref name="lastOrdinary"/>: no other ordinary enemy of the floor is alive.
+        /// <paramref name="lastOrdinary"/>: no other ordinary enemy of the floor that is not a ghoul is alive
+        /// (ghouls only ever roll: <see cref="GhoulChance"/>).
         /// Changes <paramref name="floor"/> as the death counts.
         /// </summary>
         public static ItemKind? Decide(int seed, EnemyKind kind, IReadOnlyList<Thing> things, int room, bool lastOrdinary, FloorState floor, out LootReason why)
@@ -104,8 +105,10 @@ namespace Phazeless.Dungeon
             bool anyUnheld = false;
             foreach (var t in things) anyUnheld |= t.Unheld;
             // (A floor whose last enemy dies in a room that had a drop has had one: the guarantee never meets the room limit.)
-            bool guarantee = lastOrdinary && floor.Drops == 0;
-            bool pity = floor.KillsSinceDrop > PityAfterKills && anyUnheld;
+            // A ghoul only ever rolls: neither rule spends the floor's useful thing on its dagger.
+            bool rollsOnly = kind == EnemyKind.Ghoul;
+            bool guarantee = !rollsOnly && lastOrdinary && floor.Drops == 0;
+            bool pity = !rollsOnly && floor.KillsSinceDrop > PityAfterKills && anyUnheld;
             bool rolled = Roll(seed, RollSalt) < ChanceOf(kind);
             if (guarantee) why = LootReason.FloorGuarantee;
             else if (pity) why = LootReason.Pity;

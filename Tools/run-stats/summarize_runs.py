@@ -87,7 +87,7 @@ def summarize(events):
             elif str(e.get("killer") or "").startswith("P"):
                 r["kills"] += 1
                 r["slowest_kill"] = max(r["slowest_kill"], e.get("fight_s") or 0)
-        elif ev == "drop":
+        elif ev == "loot" and e.get("item"):
             r["drops"] += 1
         elif ev == "boss_end":
             r["boss"] = e.get("fight_s")
