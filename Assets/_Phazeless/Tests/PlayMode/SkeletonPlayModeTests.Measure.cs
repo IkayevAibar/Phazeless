@@ -54,5 +54,44 @@ namespace Phazeless.Tests
             Assert.That(sword, Is.LessThan(45f), "the sword did not kill in 45 s");
             Assert.That(bare, Is.GreaterThan(sword), "kicks alone on a bare floor beat the sword");
         }
+
+        /// <summary>
+        /// No stun-lock: a player who only kicks, every time it may, against a skeleton that fights back, still takes blows.
+        /// OPEN (18 December): it fails, 0 blows in 20 s, whether the kick takes 45 % or 25 % of the poise and whether a
+        /// repeat kick pushes fully or a third; the skeleton's mind does not swing at a kicker standing this close. Run by name.
+        /// </summary>
+        [UnityTest, Explicit("open: fails, see the summary and STATUS"), InCombatMode(CombatMode.Committed), Timeout(120000)]
+        public IEnumerator Measure_KickingNonStop_DoesNotKeepASkeletonFromStriking()
+        {
+            var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0f, 1.6f), 180f, seed: 4);
+            skeleton.Health.MaxHealth = 1000f;
+            var p = MakeCharacter("Kicker", Vector3.zero, 0f, Faction.Players);
+            p.Health.MaxHealth = 1000f;
+            int struck = 0, kicks = 0;
+            p.Health.Damaged += (hit, d) => { if (hit.Attacker == skeleton.Go) struck++; };
+            var walk = WalkInto(p, skeleton);
+            bool kickNow = false;
+            p.Feed.Source = dt =>
+            {
+                var i = walk(dt);
+                var to = skeleton.Position - p.Position; to.y = 0f;
+                if (to.magnitude < 1.2f) i.Move = Vector2.zero;
+                i.Kick = kickNow;
+                kickNow = false;
+                return i;
+            };
+            double end = EndOf(20f);
+            while (Time.timeAsDouble < end)
+            {
+                var to = skeleton.Position - p.Position; to.y = 0f;
+                if (to.magnitude < MoveTuning.KickReach - 0.1f) kickNow = true;
+                yield return null;
+            }
+            var moves = p.Go.GetComponent<PlayerMoves>();
+            kicks = moves != null ? moves.KicksLanded : 0;
+            Debug.Log($"[Moves] kicking non-stop for 20 s: {kicks} kicks landed, the skeleton struck {struck} times, player lost {N(1000f - p.Health.Current)}, skeleton lost {N(1000f - skeleton.Health.Current)}");
+            Assert.That(kicks, Is.GreaterThan(5), "the kicker hardly kicked");
+            Assert.That(struck, Is.GreaterThan(0), "kicks every 1.1 s keep the skeleton from ever striking");
+        }
     }
 }

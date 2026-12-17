@@ -216,19 +216,19 @@ namespace Phazeless.Feedback
                 case MoveCueKind.KickLanded:
                     // The blow's own sound comes with its damage; this is the weight behind it.
                     Tell(whose, new Told { Sound = SoundKind.FleshBlunt, Point = c.Point, Strength = Mathf.Max(0.5f, c.Strength), Way = c.Way, Particles = ParticleKind.Dust, KickStrength = 0.55f, KickIf = c.On, OrIf = c.By }, 0.02f);
-                    if (mine) HitStop.Request(HitStop.Kick);
+                    if (mine && Rules.Effects) HitStop.Request(HitStop.Kick);
                     break;
                 case MoveCueKind.Slam:
                 case MoveCueKind.BodyHit:
                     Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = c.Strength, Way = c.Way, Particles = ParticleKind.Dust, KickStrength = Mathf.Lerp(0.4f, 1f, c.Strength), KickIf = c.On, OrIf = c.By }, 0.03f);
-                    if (mine || (c.Kind == MoveCueKind.Slam && c.Strength > 0.5f)) HitStop.Request(HitStop.Slam);
+                    if (Rules.Effects && (mine || (c.Kind == MoveCueKind.Slam && c.Strength > 0.5f))) HitStop.Request(HitStop.Slam);
                     break;
                 case MoveCueKind.CrateHit:
                     Tell(whose, new Told { Sound = SoundKind.Wood, Point = c.Point, Strength = c.Strength, Way = c.Way, Particles = ParticleKind.Chips, KickStrength = 0.4f, KickIf = c.On, OrIf = c.By });
                     break;
                 case MoveCueKind.Spikes:
                     Tell(whose, new Told { Sound = SoundKind.Scrape, Point = c.Point, Strength = c.Strength, Particles = ParticleKind.Drops, Way = Vector3.up, KickStrength = 0.6f, KickIf = c.On });
-                    if (mine) HitStop.Request(HitStop.Kick);
+                    if (mine && Rules.Effects) HitStop.Request(HitStop.Kick);
                     break;
                 case MoveCueKind.Fire:
                     Tell(whose, new Told { Sound = SoundKind.ItemDrop, Point = c.Point, Strength = c.Strength, Particles = ParticleKind.Sparks, Way = Vector3.up });
@@ -353,7 +353,7 @@ namespace Phazeless.Feedback
             if (final >= FullDamage * 0.7f)
             {
                 var me = LocalPlayer;
-                if (me != null && (w.Health == me || attacker == me)) HitStop.Request(HitStop.HeavyBlow);
+                if (me != null && (w.Health == me || attacker == me) && Rules.Effects) HitStop.Request(HitStop.HeavyBlow);
             }
         }
 

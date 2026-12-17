@@ -20,7 +20,7 @@ namespace Phazeless.Combat
         /// <summary>m/s the kicked body is driven away with (all of it, whatever it holds), and seconds its feet find little hold.</summary>
         public const float KickShove = 5.2f, KickShoveSeconds = 0.55f;
         /// <summary>Share of its poise a kicked body loses (one kick on a steady body: 1 -> 0.55; a second one fells it).</summary>
-        public const float KickPoise = 0.45f;
+        public const float KickPoise = 0.25f;
         /// <summary>m/s a kicked crate or brazier is given (level), and upwards.</summary>
         public const float KickThing = 6.5f, KickThingUp = 1.5f;
         /// <summary>A kicked thing heavier than this (kg) moves as if it were this heavy (less).</summary>
@@ -29,6 +29,13 @@ namespace Phazeless.Combat
         public const float ThrownSeconds = 1.2f;
         /// <summary>No body is ever driven faster than this (m/s) by a kick, a slam or anything they set going: no ragdolls into space.</summary>
         public const float MaxThrowSpeed = 8f;
+        /// <summary>
+        /// Seconds after a kick broke a body's guard, cut its wind-up and took its poise in which further
+        /// kicks (anybody's) only push it and hurt it: no stun-lock by kicking every 1.1 s.
+        /// </summary>
+        public const float KickShakeEvery = 4f;
+        /// <summary>A kick within that time on the same body pushes it only this much (it stays in reach and can strike back).</summary>
+        public const float KickRepeatPush = 0.35f;
         /// <summary>With a shield in the left hand the kick is a shove of the shield: this much harder.</summary>
         public const float ShieldShoveFactor = 1.2f;
 
@@ -36,7 +43,7 @@ namespace Phazeless.Combat
         /// <summary>m/s into a wall, a pillar or a door below which a thrown body is not hurt by it.</summary>
         public const float SlamMinSpeed = 2.5f;
         /// <summary>Damage of a slam at <see cref="SlamMinSpeed"/>, more per m/s above it, and the most it can be (blunt).</summary>
-        public const float SlamBaseDamage = 8f, SlamDamagePerSpeed = 6f, SlamMaxDamage = 35f;
+        public const float SlamBaseDamage = 8f, SlamDamagePerSpeed = 4f, SlamMaxDamage = 25f;
         /// <summary>Share of poise a slam takes; from this speed it fells the body outright.</summary>
         public const float SlamPoise = 0.5f, SlamFellSpeed = 4f;
         /// <summary>m/s between a thrown body and another one below which the other is not knocked about.</summary>
@@ -132,7 +139,7 @@ namespace Phazeless.Combat
                     if (h == _health || h.IsDead || !_kickedNow.Add(h)) continue;
                     var to = h.Ragdoll.Pelvis.position - from;
                     to.y = 0f;
-                    if (to.magnitude > reach || Vector3.Angle(forward, to) > MoveTuning.KickArc || WallBetween(from, h.Ragdoll.Pelvis.position)) continue;
+                    if (to.magnitude > reach || Vector3.Angle(forward, to) > MoveTuning.KickArc || WallBetween(h)) continue;
                     KickCharacter(h, to.sqrMagnitude > 1e-4f ? (to.normalized + forward).normalized : forward, shield);
                     continue;
                 }
@@ -147,22 +154,27 @@ namespace Phazeless.Combat
             if (_kickedNow.Count > 0 && Perks.KickWave > 0f) Wave(from + forward * 0.8f, forward);
         }
 
-        static readonly RaycastHit[] s_between = new RaycastHit[16];
+        static readonly Dictionary<Health, float> s_shakenAt = new Dictionary<Health, float>();
 
-        /// <summary>Something fixed (a wall, a pillar, a closed door) between the kicker's hips and the other's: the foot does not go through it.</summary>
-        static bool WallBetween(Vector3 from, Vector3 to)
+        /// <summary>Did a kick shake this body (guard, wind-up, poise) less than <see cref="MoveTuning.KickShakeEvery"/> s ago?</summary>
+        public static bool RecentlyShaken(Health h) => h != null && s_shakenAt.TryGetValue(h, out float t) && Time.time - t < MoveTuning.KickShakeEvery;
+
+        /// <summary>Something solid (a wall, a door, a pillar) between the kicker and the body: the foot does not reach through it.</summary>
+        bool WallBetween(Health h)
         {
-            var way = to - from;
-            int n = Physics.RaycastNonAlloc(from, way.normalized, s_between, way.magnitude, ~0, QueryTriggerInteraction.Ignore);
+            var a = _ragdoll.Pelvis.position;
+            var b = h.Ragdoll.Pelvis.position;
+            int n = Physics.RaycastNonAlloc(a, (b - a).normalized, s_hits, Vector3.Distance(a, b), ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
-                var c = s_between[i].collider;
-                if (c == null || Health.TryFind(c, out _, out _)) continue;
-                if (c.attachedRigidbody != null && (!c.attachedRigidbody.isKinematic || c.GetComponentInParent<ActiveRagdoll>() != null)) continue;
-                return true;
+                var c = s_hits[i].collider;
+                if (c == null || c.GetComponentInParent<ActiveRagdoll>() != null) continue;
+                var rb = c.attachedRigidbody;
+                if (rb == null || rb.isKinematic) return true;
             }
             return false;
         }
+        static readonly RaycastHit[] s_hits = new RaycastHit[32];
 
         void KickCharacter(Health h, Vector3 dir, bool shield)
         {
@@ -170,7 +182,13 @@ namespace Phazeless.Combat
             bool hurts = MayHurt(_health, h);
             var arm = h.GetComponent<SwordArmController>();
             bool broke = false, interrupted = false;
-            if (arm != null && !h.Braced)
+            bool shakes = !RecentlyShaken(h);
+            if (shakes && !h.Braced) // (a braced body was not shaken: the next kick, once it is stuck, shakes it)
+            {
+                if (s_shakenAt.Count > 64) s_shakenAt.Clear();
+                s_shakenAt[h] = Time.time;
+            }
+            if (arm != null && shakes && !h.Braced)
             {
                 broke = arm.BreakGuard();
                 if (arm.Swing != null && arm.Swing.WindingUp)
@@ -186,11 +204,11 @@ namespace Phazeless.Combat
                     Part = BodyPartId.Chest, Point = point, Damage = MoveTuning.KickDamage, Blunt = MoveTuning.KickDamage,
                     Source = HitSource.Kick, Attacker = gameObject, // Velocity zero: no second push from the blow itself (Health.Push)
                 });
-            float push = MoveTuning.KickShove * (shield ? MoveTuning.ShieldShoveFactor : 1f) * (Perks.KickShove > 0f ? Perks.KickShove : 1f) * (h.Braced ? Health.BracedTakes : 1f);
+            float push = MoveTuning.KickShove * (shield ? MoveTuning.ShieldShoveFactor : 1f) * (Perks.KickShove > 0f ? Perks.KickShove : 1f) * (shakes ? 1f : MoveTuning.KickRepeatPush) * (h.Braced ? Health.BracedTakes : 1f);
             Throw(h, dir * push, MoveTuning.KickShoveSeconds, _health);
-            h.TakePoise(MoveTuning.KickPoise * (interrupted ? 1.3f : 1f));
+            if (shakes) h.TakePoise(MoveTuning.KickPoise * (interrupted ? 1.3f : 1f));
             MoveCues.Tell(new MoveCue { Kind = MoveCueKind.KickLanded, Point = point, Way = dir, Strength = broke || interrupted ? 1f : 0.7f, By = _health, On = h });
-            DungeonLog?.Invoke($"kick by={name.Replace(' ', '_')} on={h.name.Replace(' ', '_')} guard_broken={(broke ? 1 : 0)} windup_cut={(interrupted ? 1 : 0)} hp={h.Current:F1} poise={h.Poise:F2}");
+            DungeonLog?.Invoke($"kick by={name.Replace(' ', '_')} on={h.name.Replace(' ', '_')} guard_broken={(broke ? 1 : 0)} windup_cut={(interrupted ? 1 : 0)} shaken={(shakes ? 1 : 0)} hp={h.Current:F1} poise={h.Poise:F2}");
             KickedSomebody?.Invoke(this, h);
         }
 
