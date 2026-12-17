@@ -968,6 +968,24 @@ namespace Phazeless.Menu
             }
             foreach (var pilot in FindObjectsByType<Phazeless.Dungeon.DungeonAutopilot>()) pilot.AsksForRewards = true;
             var rules = boot.Rules;
+            if (who == "host")
+            {
+                // The clients take theirs too (and photograph them) before the run ends for everybody.
+                float since = Time.realtimeSinceStartup;
+                while (Time.realtimeSinceStartup - since < 90f)
+                {
+                    bool all = true;
+                    for (int s = 0; s < Phazeless.Dungeon.RunRecord.Slots; s++)
+                    {
+                        if (!rules.Record.Players[s].Present) continue;
+                        var r = boot.Rewards.Of(s);
+                        if (r.Have.Total + r.Heals + r.Gear.Count < 3) all = false;
+                    }
+                    if (all) break;
+                    yield return new WaitForSecondsRealtime(0.5f);
+                }
+                yield return new WaitForSecondsRealtime(6f);
+            }
             if (rules.Authority)
             {
                 // Everybody down: the run is over.
