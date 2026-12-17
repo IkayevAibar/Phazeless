@@ -316,10 +316,11 @@ namespace Phazeless.Tests
                 Assert.AreEqual(lines[i].Action, rows[i].Value());
             }
             Assert.IsTrue(rows.Any(r => r.Label == "Esc"), "Esc is not on the controls page");
-            // What a key does follows the combat mode: in Committed the right button does nothing (defence is automatic).
+            // What a key does follows the combat mode: in Committed the right button kicks (defence is automatic), Space dashes.
             var committed = GameShell.Controls(CombatMode.Committed);
             var free = GameShell.Controls(CombatMode.FreeAim);
-            StringAssert.StartsWith("ничего", committed.First(l => l.Keys == "Правая кнопка мыши").Action);
+            StringAssert.StartsWith("пинок", committed.First(l => l.Keys == "Правая кнопка мыши").Action);
+            Assert.IsTrue(committed.Any(l => l.Keys == "Пробел") && !free.Any(l => l.Keys == "Пробел"), "the dash is the Committed mode's only");
             Assert.AreEqual("блок", free.First(l => l.Keys == "Правая кнопка мыши").Action);
             Assert.IsTrue(committed.Any(l => l.Keys.StartsWith("Левый Alt")) && !free.Any(l => l.Keys.StartsWith("Левый Alt")), "the thrust is the Committed mode's only");
             foreach (var b in PlayerInputReader.Bindings)

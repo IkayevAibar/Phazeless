@@ -73,5 +73,14 @@ namespace Phazeless.Character
 
         /// <summary>One-shot debug command: shove yourself in a random direction (F).</summary>
         public bool Shove;
+
+        /// <summary>
+        /// One-shot, the Committed combat mode: a dash the way <see cref="Move"/> points, backwards
+        /// if it points nowhere (Space). See <see cref="Phazeless.Combat.PlayerMoves"/>.
+        /// </summary>
+        public bool Dash;
+
+        /// <summary>One-shot, the Committed combat mode: a kick forward (RMB pressed).</summary>
+        public bool Kick;
     }
 }

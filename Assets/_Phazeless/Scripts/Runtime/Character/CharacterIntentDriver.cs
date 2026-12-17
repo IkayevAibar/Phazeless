@@ -29,6 +29,7 @@ namespace Phazeless.Character
         ActiveRagdoll _ragdoll;
         SwordArmController _swordArm;
         Armour _armour;
+        PlayerMoves _moves;
 
         ActiveRagdoll Ragdoll => _ragdoll != null ? _ragdoll : (_ragdoll = GetComponent<ActiveRagdoll>());
 
@@ -108,6 +109,13 @@ namespace Phazeless.Character
                     }
                     ragdoll.FacingDirection = wanted;
                 }
+            }
+
+            // The dash and the kick: the Committed mode's, made the first time one is asked for.
+            if (_committed && (intent.Dash || intent.Kick || _moves != null))
+            {
+                if (_moves == null && !TryGetComponent(out _moves)) _moves = gameObject.AddComponent<PlayerMoves>();
+                _moves.Take(in intent);
             }
 
             if (intent.ToggleLimp) ragdoll.SetLimp(!ragdoll.IsLimp);

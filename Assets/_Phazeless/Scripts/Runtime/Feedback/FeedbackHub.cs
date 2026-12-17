@@ -164,6 +164,79 @@ namespace Phazeless.Feedback
 
         static void Log(string message) => Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[PhazelessFeedback] " + message);
 
+        void OnEnable()
+        {
+            MoveCues.Happened += OnMoveCue;
+            PlayerController.DashPressedHere += OnLocalDash;
+            PlayerController.KickPressedHere += OnLocalKick;
+        }
+
+        void OnDisable()
+        {
+            MoveCues.Happened -= OnMoveCue;
+            PlayerController.DashPressedHere -= OnLocalDash;
+            PlayerController.KickPressedHere -= OnLocalKick;
+            HitStop.End();
+        }
+
+        // ------------------------------------------------------------------ the dash, the kick, slams, hazards
+
+        /// <summary>
+        /// A co-op client's own dash or kick: heard the frame it is pressed, before the host has done
+        /// it (its body is the host's, a moment behind). Offline and on the host the move itself tells (OnMoveCue).
+        /// </summary>
+        void OnLocalDash(PlayerController who) => LocalPress(who, SoundKind.SwingLight, 0.45f);
+        void OnLocalKick(PlayerController who) => LocalPress(who, SoundKind.SwingLight, 0.3f);
+
+        void LocalPress(PlayerController who, SoundKind sound, float strength)
+        {
+            if (who == null || who.ApplyLocally || who.gameObject.scene != gameObject.scene) return;
+            var h = who.GetComponent<Health>();
+            if (h == null || h.Ragdoll == null || h.Ragdoll.Parts == null) return;
+            var at = h.Ragdoll.Pelvis.transform.position;
+            _told.Add(new Told { Sound = sound, Point = at, Strength = strength, Ground = h.Ragdoll, Due = Time.timeAsDouble });
+        }
+
+        void OnMoveCue(MoveCue c)
+        {
+            var whose = c.On != null ? c.On : c.By;
+            if (whose == null || whose.gameObject.scene != gameObject.scene || whose.Ragdoll == null) return;
+            var me = LocalPlayer;
+            bool mine = me != null && (c.By == me || c.On == me);
+            switch (c.Kind)
+            {
+                case MoveCueKind.Dash:
+                    Tell(whose, new Told { Sound = SoundKind.SwingLight, Point = c.Point, Strength = 0.45f, Particles = ParticleKind.Dust, Way = -c.Way });
+                    break;
+                case MoveCueKind.Kick:
+                    Tell(whose, new Told { Sound = SoundKind.SwingLight, Point = c.Point, Strength = 0.3f });
+                    break;
+                case MoveCueKind.KickLanded:
+                    // The blow's own sound comes with its damage; this is the weight behind it.
+                    Tell(whose, new Told { Sound = SoundKind.FleshBlunt, Point = c.Point, Strength = Mathf.Max(0.5f, c.Strength), Way = c.Way, Particles = ParticleKind.Dust, KickStrength = 0.55f, KickIf = c.On, OrIf = c.By }, 0.02f);
+                    if (mine) HitStop.Request(HitStop.Kick);
+                    break;
+                case MoveCueKind.Slam:
+                case MoveCueKind.BodyHit:
+                    Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = c.Strength, Way = c.Way, Particles = ParticleKind.Dust, KickStrength = Mathf.Lerp(0.4f, 1f, c.Strength), KickIf = c.On, OrIf = c.By }, 0.03f);
+                    if (mine || (c.Kind == MoveCueKind.Slam && c.Strength > 0.5f)) HitStop.Request(HitStop.Slam);
+                    break;
+                case MoveCueKind.CrateHit:
+                    Tell(whose, new Told { Sound = SoundKind.Wood, Point = c.Point, Strength = c.Strength, Way = c.Way, Particles = ParticleKind.Chips, KickStrength = 0.4f, KickIf = c.On, OrIf = c.By });
+                    break;
+                case MoveCueKind.Spikes:
+                    Tell(whose, new Told { Sound = SoundKind.Scrape, Point = c.Point, Strength = c.Strength, Particles = ParticleKind.Drops, Way = Vector3.up, KickStrength = 0.6f, KickIf = c.On });
+                    if (mine) HitStop.Request(HitStop.Kick);
+                    break;
+                case MoveCueKind.Fire:
+                    Tell(whose, new Told { Sound = SoundKind.ItemDrop, Point = c.Point, Strength = c.Strength, Particles = ParticleKind.Sparks, Way = Vector3.up });
+                    break;
+                case MoveCueKind.Burst:
+                    Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = 1f, Particles = ParticleKind.Dust, Way = Vector3.up, KickStrength = 0.8f, KickIf = me });
+                    break;
+            }
+        }
+
         void OnDestroy()
         {
             if (!Application.isEditor) Log($"told of {_toldOf} events, {_heard} heard, {_seen} seen");
@@ -178,6 +251,7 @@ namespace Phazeless.Feedback
 
         void LateUpdate()
         {
+            HitStop.Tick();
             float dt = Time.deltaTime;
             FindCharacters();
             if (dt > 0f)
@@ -273,6 +347,12 @@ namespace Phazeless.Feedback
                 KickStrength = final < HardDamage ? 0f : Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(HardDamage, FullDamage, final)),
                 KickIf = w.Health, OrIf = attacker,
             });
+            // A heavy blow that the local player struck or took: the world stands still a moment.
+            if (final >= FullDamage * 0.7f)
+            {
+                var me = LocalPlayer;
+                if (me != null && (w.Health == me || attacker == me)) HitStop.Request(HitStop.HeavyBlow);
+            }
         }
 
         /// <summary>The weapon of somebody else's (not <paramref name="not"/>'s) that is nearest this point, within <see cref="WeaponReach"/>: what struck, or what the blade met.</summary>

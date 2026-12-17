@@ -92,6 +92,17 @@ namespace Phazeless.Combat
 
         /// <summary>Raised for every accepted hit: (hit, final damage).</summary>
         public event System.Action<HitInfo, float> Damaged;
+
+        /// <summary>
+        /// Until this <c>Time.time</c> blows mostly pass (a dash): their damage, the poise they take and
+        /// the force through a guard are multiplied by <see cref="ProtectedTakes"/>. Set by PlayerMoves.
+        /// </summary>
+        [System.NonSerialized] public float ProtectedUntil = float.NegativeInfinity;
+        /// <summary>See <see cref="ProtectedUntil"/>.</summary>
+        [System.NonSerialized] public float ProtectedTakes = 1f;
+        public bool IsProtected => Time.time < ProtectedUntil;
+        /// <summary>Blows that came while <see cref="IsProtected"/>.</summary>
+        public int BlowsTurnedAside { get; private set; }
         public event System.Action Died;
         public event System.Action Revived;
 
@@ -165,7 +176,24 @@ namespace Phazeless.Combat
         public float ApplyHit(in HitInfo hit)
         {
             if (IsDead || IsReplica || !isActiveAndEnabled) return 0f;
+            if (IsProtected)
+            {
+                BlowsTurnedAside++;
+                var weaker = hit;
+                float k = Mathf.Clamp01(ProtectedTakes);
+                weaker.Damage *= k;
+                weaker.Blunt *= k;
+                weaker.Cutting *= k;
+                weaker.Piercing *= k;
+                weaker.Velocity *= k;
+                return Mode == CombatMode.Committed ? ApplySplitHit(in weaker) : ApplyFreeHit(in weaker);
+            }
             if (Mode == CombatMode.Committed) return ApplySplitHit(in hit);
+            return ApplyFreeHit(in hit);
+        }
+
+        float ApplyFreeHit(in HitInfo hit)
+        {
 
             float final = hit.Damage * PartMultiplier(hit.Part) * BodyPartMultiplier(hit.Part);
             if (!(final > 0f)) return 0f; // also rejects NaN
@@ -235,6 +263,11 @@ namespace Phazeless.Combat
         public void TakeThroughGuard(Vector3 shove, float poiseShare)
         {
             if (Mode != CombatMode.Committed || IsDead || IsReplica || !isActiveAndEnabled || _ragdoll == null || _ragdoll.IsPuppet) return;
+            if (IsProtected)
+            {
+                poiseShare *= Mathf.Clamp01(ProtectedTakes);
+                shove *= Mathf.Clamp01(ProtectedTakes);
+            }
             if (poiseShare > 0f)
             {
                 float left = Poise * (1f - Mathf.Clamp(poiseShare, 0f, PoiseRules.MaxLossShare));

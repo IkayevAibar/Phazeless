@@ -62,6 +62,8 @@ namespace Phazeless.Character
         public float ArmSwing = 16f;
         [Tooltip("Degrees the chest leans into a run at RunSpeed.")]
         public float ChestLean = 8f;
+        [Tooltip("Degrees more the chest leans the way of a dash (ActiveRagdoll.Burst), forward or back.")]
+        public float DashLean = 14f;
 
         [Tooltip("Degrees the back is always bent forward (the head looks ahead all the same), and metres the pelvis is always carried lower: an enemy's way of standing.")]
         public float Stoop = 0f;
@@ -150,6 +152,8 @@ namespace Phazeless.Character
             float swingL = alongL * _gaitWeight * fwd; // + = left foot in front
             float swingR = alongR * _gaitWeight * fwd;
             float lean = ChestLean * speed01 * Mathf.Max(0f, fwd);
+            // A dash leans into its way: forward over the hips, back when it goes backwards.
+            if (_ragdoll.Bursting) lean += DashLean * fwd;
             float twist = swingL * 6f * speed01;
             _ragdoll.SetTargetPose(BodyPartId.Chest, Quaternion.Euler(lean + Stoop, twist, 0f));
             _ragdoll.SetTargetPose(BodyPartId.Head, Quaternion.Euler(-lean - 0.9f * Stoop, -twist, 0f));
