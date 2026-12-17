@@ -124,22 +124,7 @@ namespace Phazeless.Tests
                     return intent;
                 };
                 float nearest = 99f;
-                var trace = new System.Text.StringBuilder();
-                string last = "";
-                yield return Run(12f, () =>
-                {
-                    nearest = Mathf.Min(nearest, Flat(w.Position, t.Position));
-                    if (w.Brain.CurrentMove != EnemyMove.Lunge) { last = ""; return; }
-                    if (w.Arm.IsSwinging && w.Arm.Swing.IsLive && Time.frameCount % 3 == 0)
-                    {
-                        var tip = w.Arm.Sword.TipPosition; var chest = t.Ragdoll.Part(BodyPartId.Chest).Body.position; var wp = w.Ragdoll.Pelvis.position;
-                        var fwd = (t.Position - w.Position); fwd.y = 0; fwd.Normalize(); var side = Vector3.Cross(Vector3.up, fwd);
-                        trace.Append($"\n        live prog={w.Arm.Swing.Progress:F2} d={Flat(w.Position, t.Position):F2} tip: ahead={Vector3.Dot(tip - wp, fwd):F2} side={Vector3.Dot(tip - wp, side):F2} y={tip.y:F2} | chest y={chest.y:F2} wardenFacingOff={Vector3.SignedAngle(w.Ragdoll.FacingDirection, fwd, Vector3.up):F0} w={w.Position:F2} t={t.Position:F2} face={w.Ragdoll.FacingDirection:F2} tip={tip:F2} hilt={w.Arm.Sword.transform.position:F2} aim={w.Arm.BladeTarget:F2}");
-                    }
-                    string now = $"{w.Brain.Phase} swinging={w.Arm.IsSwinging} live={(w.Arm.IsSwinging && w.Arm.Swing.IsLive)} kind={w.Arm.Swing.Kind} lost={t.Health.MaxHealth - t.Health.Current:F0}";
-                    if (now != last) { last = now; trace.Append($"\n      t={Time.time:F2} d={Flat(w.Position, t.Position):F2} v={w.Ragdoll.HorizontalVelocity.magnitude:F1} tv={t.Ragdoll.HorizontalVelocity.magnitude:F1} prog={(w.Arm.IsSwinging ? w.Arm.Swing.Progress : -1f):F2} {now}"); }
-                });
-                Debug.Log("[TEST] lunge trace:" + trace);
+                yield return Run(12f, () => nearest = Mathf.Min(nearest, Flat(w.Position, t.Position)));
                 lunges[i] = w.Brain.Lunges;
                 lost[i] = t.Health.MaxHealth - t.Health.Current;
                 Debug.Log($"[TEST] warden at {(i == 0 ? "calm" : "normal")}: {w.Brain.Lunges} lunges in 12 s at one that keeps 3.5 m away, came as near as {nearest:F1} m; target lost {t.Health.MaxHealth - t.Health.Current:F0}");
@@ -149,9 +134,7 @@ namespace Phazeless.Tests
             }
             Assert.AreEqual(0, lunges[0], "at «Спокойно» the boss is what it was");
             Assert.That(lunges[1], Is.GreaterThan(0));
-            // Whether a lunge lands is written down, not asked: in this scene it closes to 1.5 m and has not
-            // been seen to land (STATUS.md: not shown). Against the spear poker of the measurement the boss wins.
-            Debug.Log($"[TEST] warden lunges: the target lost {lost[1]:F0}");
+            Assert.That(lost[1], Is.GreaterThan(0f), "no lunge landed"); // (it used to thrust at where it had seen the target before the move)
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(600000)]
