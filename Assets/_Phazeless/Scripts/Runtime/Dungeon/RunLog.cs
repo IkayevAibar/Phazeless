@@ -748,7 +748,7 @@ namespace Phazeless.Dungeon
                 {
                     _cleared[r] = true;
                     // (A room without enemies is clear from the start: not worth a line.)
-                    if (_awake[r] || Run.Layout.Rooms[r].EnemySpawns.Count > 0)
+                    if (Run.Layout.Rooms[r].EnemySpawns.Count > 0)
                     {
                         Line("room_cleared").Int("room", r).Num("awake_s", _awake[r] ? _t - _wokeAt[r] : float.NaN, 1);
                         Write();
