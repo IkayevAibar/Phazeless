@@ -167,6 +167,7 @@ namespace Phazeless.Feedback
         void OnEnable()
         {
             MoveCues.Happened += OnMoveCue;
+            Phazeless.AI.EnemyCues.Raised += OnCue;
             PlayerController.DashPressedHere += OnLocalDash;
             PlayerController.KickPressedHere += OnLocalKick;
         }
@@ -174,6 +175,7 @@ namespace Phazeless.Feedback
         void OnDisable()
         {
             MoveCues.Happened -= OnMoveCue;
+            Phazeless.AI.EnemyCues.Raised -= OnCue;
             PlayerController.DashPressedHere -= OnLocalDash;
             PlayerController.KickPressedHere -= OnLocalKick;
             HitStop.End();

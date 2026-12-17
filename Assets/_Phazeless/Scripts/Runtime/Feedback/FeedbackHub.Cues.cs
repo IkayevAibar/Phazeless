@@ -17,8 +17,6 @@ namespace Phazeless.Feedback
         /// <summary>Cues shown here so far (tests).</summary>
         public int CuesShown { get; private set; }
 
-        void OnEnable() => EnemyCues.Raised += OnCue;
-        void OnDisable() => EnemyCues.Raised -= OnCue;
 
         void OnCue(Health who, EnemyCue cue, float seconds)
         {
