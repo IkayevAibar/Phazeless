@@ -24,6 +24,12 @@ namespace Phazeless.Menu
         /// </summary>
         public const string TourOption = "-phazelessMenuTour";
         public const ushort TourPort = 48991;
+        /// <summary>
+        /// -phazelessRewardTour dir: in the dungeon (with -phazelessAutopilot), screenshots of the
+        /// rewards: the prompt at an altar, the cards, the pause menu's list, the end screen (see
+        /// GameShell.RewardTour); then quit. A co-op host ends the run for everybody at the end.
+        /// </summary>
+        public const string RewardTourOption = "-phazelessRewardTour";
 
         /// <summary>These start nothing: with only these the menu is shown (and they still win over the settings).</summary>
         public static readonly string[] PreferenceOnlyOptions =

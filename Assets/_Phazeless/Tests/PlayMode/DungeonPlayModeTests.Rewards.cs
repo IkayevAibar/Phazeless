@@ -692,6 +692,8 @@ namespace Phazeless.Tests
                 Won = r.Phase == RunPhase.Won, Floor = r.FloorReached, Room = boot.Run.FurthestRoom, Kills = r.Players[0].Kills, Seconds = r.Seconds,
                 Taken = mine.Have.Total + mine.Heals + mine.Gear.Count, Have = mine.Have + $" heals={mine.Heals} gear={mine.Gear.Count}",
             });
+            // The player is not the bootstrap's child: it goes too, or the next run would find it (a body down to raise).
+            if (boot.Player != null) Object.Destroy(boot.Player);
             Object.Destroy(go);
             yield return null;
             yield return null;

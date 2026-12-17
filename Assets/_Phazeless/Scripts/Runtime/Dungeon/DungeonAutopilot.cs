@@ -43,6 +43,8 @@ namespace Phazeless.Dungeon
 
         [Tooltip("The run's rewards: it takes one at every altar it can. Null: it takes none.")]
         public RunRewards Rewards;
+        [Tooltip("Off: it walks to the altar and waits there, and somebody else chooses (the screenshot tour opens the cards).")]
+        public bool AsksForRewards = true;
         [Tooltip("Fight carefully: keep the distance, let the automatic guard work, swing when the enemy has just spent its attack or after a while (the boss tests' careful script). Off: hold attack.")]
         public bool Careful;
         [Tooltip("Careful: seconds it waits for an opening before it swings anyway.")]
@@ -231,7 +233,7 @@ namespace Phazeless.Dungeon
                 _rewardFor = _rewardStood = 0f;
             }
             _rewardFor += dt;
-            if (_rewardFor > 25f)
+            if (_rewardFor > 25f && AsksForRewards)
             {
                 // Could not get there: on without it.
                 _skipRooms.Add(offer.Room);
@@ -248,7 +250,7 @@ namespace Phazeless.Dungeon
             intent.HasAim = true;
             intent.AimPoint = new Vector3(altar.x, self.y, altar.z);
             _rewardStood += dt;
-            if (_rewardStood < 0.4f) return true; // it looks at the cards for a moment
+            if (_rewardStood < 0.4f || !AsksForRewards) return true; // it looks at the cards for a moment
             _rewardStood = 0f;
             int card = BestCard(offer);
             RewardsAsked++;

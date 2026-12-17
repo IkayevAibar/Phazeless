@@ -916,6 +916,74 @@ namespace Phazeless.Menu
             }
         }
 
+        // ------------------------------------------------------------------ the rewards' tour (-phazelessRewardTour)
+
+        public void StartRewardTour(string dir) => StartCoroutine(RewardTour(dir));
+
+        /// <summary>
+        /// Screenshots of the rewards in a built game, with the autopilot playing (it walks to each
+        /// altar and waits: the tour opens the cards and takes the first). The prompt at the first
+        /// altar, its cards, the pause menu with the list after the second, then (after the third, or
+        /// on a timer) the end screen: a host or a lone player ends the run by putting every player
+        /// down; a co-op client waits for it. Then quits.
+        /// </summary>
+        IEnumerator RewardTour(string dir)
+        {
+            System.IO.Directory.CreateDirectory(dir);
+            Application.runInBackground = true;
+            Phazeless.Dungeon.DungeonBootstrap boot = null;
+            while (boot == null || boot.Run == null || boot.Run.Layout == null)
+            {
+                yield return new WaitForSecondsRealtime(0.5f);
+                boot = FindAnyObjectByType<Phazeless.Dungeon.DungeonBootstrap>();
+            }
+            var screen = boot.RewardScreen;
+            string who = Online && _network != null && _network.Session != null && !_network.Session.IsHost ? "client" : Online ? "host" : "solo";
+            int taken = 0;
+            float began = Time.realtimeSinceStartup;
+            while (taken < 3 && Time.realtimeSinceStartup - began < 240f)
+            {
+                foreach (var pilot in FindObjectsByType<Phazeless.Dungeon.DungeonAutopilot>()) pilot.AsksForRewards = false;
+                who = Online && _network != null && _network.Session != null && !_network.Session.IsHost ? "client" : Online ? "host" : "solo";
+                if (screen.InReach < 0 || PauseOpen) { yield return null; continue; }
+                int room = screen.InReach;
+                if (taken == 0)
+                {
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    yield return Shot(dir, $"{who}-1-altar-prompt");
+                }
+                if (!screen.Open(room)) { yield return null; continue; }
+                if (taken == 0) yield return Shot(dir, $"{who}-2-cards");
+                else yield return new WaitForSecondsRealtime(0.5f);
+                screen.Pick(0);
+                taken++;
+                Log($"reward tour took {taken} room={room}");
+                yield return new WaitForSecondsRealtime(1f);
+                if (taken == 2)
+                {
+                    OpenPause();
+                    yield return Shot(dir, $"{who}-3-pause-list");
+                    Resume();
+                }
+            }
+            foreach (var pilot in FindObjectsByType<Phazeless.Dungeon.DungeonAutopilot>()) pilot.AsksForRewards = true;
+            var rules = boot.Rules;
+            if (rules.Authority)
+            {
+                // Everybody down: the run is over.
+                foreach (var h in CharacterRegistry.All)
+                    if (h != null && h.Faction == Faction.Players && !h.IsDead && !h.IsReplica)
+                        h.ApplyHit(new HitInfo { Part = Phazeless.Character.BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 1e6f });
+            }
+            float waited = Time.realtimeSinceStartup;
+            while (!rules.IsOver && Time.realtimeSinceStartup - waited < 60f) yield return null;
+            yield return new WaitForSecondsRealtime(1.5f);
+            yield return Shot(dir, $"{who}-4-end-screen");
+            Log("reward tour done");
+            if (who == "client") yield return new WaitForSecondsRealtime(3f);
+            Quit();
+        }
+
         // ------------------------------------------------------------------ the tour (-phazelessMenuTour)
 
         public void StartTour(string dir) => StartCoroutine(Tour(dir));
