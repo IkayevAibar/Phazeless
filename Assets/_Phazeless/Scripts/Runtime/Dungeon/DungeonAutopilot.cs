@@ -16,6 +16,8 @@ namespace Phazeless.Dungeon
     /// makes the intent (<see cref="ApplyLocally"/> off) and the session sends it.
     /// In an <see cref="OpenField"/> (an AI duel) there is no dungeon: it fights the nearest
     /// living enemy it finds, walking straight at it, and otherwise stands.
+    /// With nobody to fight, a friend who is down comes first: it walks up to it and holds the
+    /// raise key (<see cref="CharacterIntent.Raise"/>) until it is up (co-op).
     /// </summary>
     [RequireComponent(typeof(ActiveRagdoll))]
     public sealed class DungeonAutopilot : MonoBehaviour, ICharacterIntentSource
@@ -97,6 +99,23 @@ namespace Phazeless.Dungeon
             _cutting = false;
             if (OpenField) return intent;
 
+            var friend = NearestFriendDown(self);
+            if (friend != null)
+            {
+                var at = friend.Ragdoll.Pelvis.position;
+                var to = at - self;
+                to.y = 0f;
+                if (to.magnitude > RaiseFrom)
+                {
+                    WalkTowards(ref intent, self, at);
+                    return intent;
+                }
+                intent.HasAim = true;
+                intent.AimPoint = new Vector3(at.x, self.y, at.z);
+                intent.Raise = true;
+                return intent;
+            }
+
             if (TakesItems && GoesForAnItem(ref intent, self, dt)) return intent;
 
             var layout = Run.Layout;
@@ -156,6 +175,28 @@ namespace Phazeless.Dungeon
                 _looked = LooksFor - 0.5f; // again in half a second, if it was not given
             }
             return true;
+        }
+
+        /// <summary>Metres from a friend who is down at which it stops and raises (RunRules.RaiseRadius is further).</summary>
+        const float RaiseFrom = 1.1f;
+
+        Health NearestFriendDown(Vector3 self)
+        {
+            Health best = null;
+            float bestD = float.MaxValue;
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h == null || h == _health || !h.IsDead || h.Faction != Faction.Players || !h.isActiveAndEnabled || h.gameObject.scene != gameObject.scene) continue;
+                var body = h.Ragdoll;
+                if (body == null || body.Parts == null || body.Parts.Length == 0) continue;
+                var p = body.Pelvis.position;
+                if (Run.AreaAt(p) < 0 || !Run.SamePart(p, self)) continue;
+                float d = (p - self).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = h; }
+            }
+            return best;
         }
 
         Health NearestEnemy(Vector3 self)

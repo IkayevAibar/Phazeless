@@ -216,7 +216,12 @@ namespace Phazeless.Dungeon
 
         int ClampedStartFloor => Mathf.Clamp(StartFloor, 0, Floors > 0 ? Floors - 1 : DungeonParameters.MaxFloors);
 
-        void BeginRun()
+        /// <summary>
+        /// A run begins (the numbers from nothing) on the floor runs begin on, from <see cref="Seed"/>
+        /// as it is now (see <see cref="PrepareNewRun"/>). Offline the player stands at its start; in
+        /// a session the network side puts the players there.
+        /// </summary>
+        public void BeginRun()
         {
             Runs++;
             Rules.Restart(Seed);

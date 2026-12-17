@@ -244,6 +244,23 @@ namespace Phazeless.Dungeon
             MarkChanged();
         }
 
+        /// <summary>
+        /// A session is over and this peer plays on alone: its own numbers (those of
+        /// <paramref name="slot"/>) become the offline player's, the others go, and no raise goes on.
+        /// </summary>
+        public void KeepOnly(int slot)
+        {
+            slot = Mathf.Clamp(slot, 0, RunRecord.Slots - 1);
+            var mine = Record.Players[slot];
+            for (int i = 0; i < RunRecord.Slots; i++) Record.Players[i] = new PlayerRunStats { KillerSlot = -1 };
+            Record.Players[0] = mine;
+            _raising.Clear();
+            _shown.Clear();
+            _mustLetGo.Clear();
+            _allDownFor = 0f;
+            if (Run != null) Run.Halted = IsOver;
+        }
+
         /// <summary>The end screen's button: alone or as the host, a new run (whoever made the run hears it).</summary>
         public void AskForNewRun()
         {

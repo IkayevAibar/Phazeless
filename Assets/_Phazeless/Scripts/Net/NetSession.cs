@@ -534,9 +534,22 @@ namespace Phazeless.Net
         /// keep places in the world). The new characters have new ids, so nothing of the old
         /// ones (poses on the way, intent counters) is carried over.
         /// </summary>
-        public void RespawnPlayers()
+        public void RespawnPlayers() => RespawnPlayers(freshGear: false);
+
+        /// <summary>
+        /// As <see cref="RespawnPlayers()"/>; with <paramref name="freshGear"/> (a new run) nobody
+        /// keeps what its last body held or wore: the host's player begins with
+        /// <see cref="NetWorld.HostHolds"/>, a client's with what its intents say it starts with
+        /// (asked for again), and nobody wears anything.
+        /// </summary>
+        public void RespawnPlayers(bool freshGear)
         {
             if (State != NetSessionState.Hosting) return;
+            if (freshGear)
+            {
+                _loadoutByClient.Clear();
+                _outfitByClient.Clear();
+            }
             _scratchIds.Clear();
             foreach (var pair in _playerByClient) _scratchIds.Add(pair.Key);
             _scratchIds.Sort(); // the host first, then the clients in the order they came: the same every time
@@ -545,8 +558,10 @@ namespace Phazeless.Net
             {
                 if (_playerByClient.TryGetValue(clientId, out var old) && old != null && old.IsSpawned)
                 {
-                    counters[clientId] = old.SaveIntentCounters(); // the stream goes on into the new one
-                    _loadoutByClient[clientId] = old.SwordArm != null ? old.SwordArm.Wanted : old.Info.Loadout; _outfitByClient[clientId] = old.Info.Worn;
+                    var saved = old.SaveIntentCounters(); // the stream goes on into the new one
+                    if (freshGear) { saved.WantKnown = false; saved.LastWant = 0; } // what it starts with, asked for again
+                    counters[clientId] = saved;
+                    if (!freshGear) { _loadoutByClient[clientId] = old.SwordArm != null ? old.SwordArm.Wanted : old.Info.Loadout; _outfitByClient[clientId] = old.Info.Worn; }
                     old.NetworkObject.Despawn(true);
                 }
                 _playerByClient.Remove(clientId);

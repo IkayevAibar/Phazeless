@@ -352,6 +352,7 @@ namespace Phazeless.Net
                 {
                     Driver = Body.AddComponent<CharacterIntentDriver>();
                     Health.RespawnDelay = Mathf.Max(0f, world.PlayerRespawnDelay);
+                    if (world.PlayerMaxHealth > 0f) Health.MaxHealth = world.PlayerMaxHealth;
                 }
                 else if (info.Kind == NetCharacterKind.Skeleton)
                 {

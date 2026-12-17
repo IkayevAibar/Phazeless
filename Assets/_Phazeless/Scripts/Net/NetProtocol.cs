@@ -50,12 +50,13 @@ namespace Phazeless.Net
     ///             under Attack: the host lets go one physics step later.
     ///
     ///  phz.dstate host -> clients, the dungeon only, reliable (ReliableSequenced): the whole
-    ///             state of the run, sent when a client joins and whenever it changes. 41 bytes:
+    ///             state of the run, sent when a client joins and whenever it changes. 42 bytes:
     ///               uint          the layout's signature (DungeonLayout.Signature)
     ///               int           seed of the first floor (floor n is built from seed + n)
     ///               int           floor (0 for the first)
     ///               byte x 3      rooms per floor, smallest and largest room edge (metres)
     ///               byte          flags: 1 = no enemies
+    ///               byte          floors in a run (the last is the boss's); 0: no end
     ///               uint          host time at which this floor began, in StampUnit seconds
     ///               3 x uint      doors open, rooms awake, rooms cleared (one bit each)
     ///               byte          exit open
@@ -66,6 +67,21 @@ namespace Phazeless.Net
     ///             and puts the client out if they differ; until then it sends the client no
     ///             loose-body snapshots for that floor.
     ///
+    ///  phz.run    host -> clients, the dungeon only, reliable (ReliableSequenced): the run as the
+    ///             host's RunRules has it, sent when a client joins, at once when the run ends or
+    ///             begins anew, and at most every DungeonNetwork.RunMessageEvery seconds while a
+    ///             number or a raise changes. 57 bytes and 3 per raise going on:
+    ///               byte          RunPhase (0 playing, 1 won, 2 lost)
+    ///               int           seed of the run
+    ///               byte          floors in the run; byte the deepest floor reached (1 the first)
+    ///               float         seconds played
+    ///               per slot (4): byte present, ushort kills, ushort raises, ushort downs,
+    ///                             byte DownCause, byte EnemyKind of the killer, byte killer's slot (255 none)
+    ///               byte          raises going on (at most 4), each: byte slot down, byte slot
+    ///                             raising, byte progress * 255
+    ///             Who is down needs nothing of its own: a player down is a dead one (its health).
+    ///             Clients ask for nothing here: a raise is the intent's IntentRaise held, and only
+    ///             the host begins a new run.
     ///  phz.items  host -> clients that have built the floor, the dungeon only, reliable
     ///             (ReliableSequenced): all the weapons and shields lying about, sent whenever one
     ///             appears, goes, is set in motion or comes to rest, and to a client once it has
@@ -97,11 +113,14 @@ namespace Phazeless.Net
     /// and seen only: an unreliable RPC when a weapon is stopped by a weapon or a shield (14 bytes of
     /// its own), and which player struck a blow, in the hit's RPC. 11 - armour: what a character
     /// wears (NetCharacterInfo.Worn, a byte the host alone writes), and its kinds among the items.
+    /// 12 - the run: phz.run, the floors of a run in phz.dstate (one byte more, 42), the boss
+    /// (EnemyKind.Warden in NetCharacterInfo.Enemy), the raise flag in the intent (IntentRaise), and
+    /// players that never get up by themselves.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 11;
+        public const ushort Version = 12;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
@@ -114,6 +133,7 @@ namespace Phazeless.Net
         public const string ItemsMessage = "phz.items";
         public const string ItemMotionMessage = "phz.imove";
         public const string TakeMessage = "phz.take";
+        public const string RunMessage = "phz.run";
 
         /// <summary>A snapshot is sent every this many physics steps: 30 Hz at 60 Hz physics.</summary>
         public const int SnapshotEveryFixedSteps = 2;
