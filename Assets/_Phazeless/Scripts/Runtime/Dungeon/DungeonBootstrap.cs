@@ -201,6 +201,7 @@ namespace Phazeless.Dungeon
             Rules.Run = Run;
             Rules.Floors = p.Floors;
             Rules.NewRunAsked += OnNewRunAsked;
+            Rules.Restarted += _ => Run.ForgetWhatWasHeld(); // (on a co-op host too: its rules restart the run)
             Run.FloorStarted += OnFloorStarted;
             Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
             if (CommandLine.Enemies.HasValue)

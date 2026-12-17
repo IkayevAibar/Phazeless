@@ -352,6 +352,11 @@ namespace Phazeless.Dungeon
         }
 
         LootRules.FloorState _loot = new LootRules.FloorState();
+        /// <summary>The weapons and the shield the players have held in this run (a find of another kind is worth more).</summary>
+        readonly HashSet<ItemKind> _heldThisRun = new HashSet<ItemKind>();
+
+        /// <summary>A new run: no weapon has been held in it yet (whoever begins the runs calls it).</summary>
+        public void ForgetWhatWasHeld() => _heldThisRun.Clear();
         readonly List<LootRules.Thing> _things = new List<LootRules.Thing>();
 
         /// <summary>What this dead enemy leaves on the floor (<see cref="LootRules"/>): one thing at most, now and then; the boss everything.</summary>
@@ -367,6 +372,7 @@ namespace Phazeless.Dungeon
                 return;
             }
             _things.Clear();
+            NoteWhatPlayersHold();
             if (arm != null && arm.Mode == CombatMode.Committed && !arm.EmptyHanded && arm.EnsureInitialized())
             {
                 var weapon = arm.Loadout.Weapon();
@@ -392,7 +398,20 @@ namespace Phazeless.Dungeon
             LootDecided?.Invoke(brain, pick, why);
         }
 
-        void AddThing(ItemKind kind) => _things.Add(new LootRules.Thing { Kind = kind, Unheld = !PlayersHave(kind) });
+        void AddThing(ItemKind kind) => _things.Add(new LootRules.Thing { Kind = kind, Unheld = Armours.IsArmour(kind) ? !PlayersHave(kind) : !_heldThisRun.Contains(kind) });
+
+        void NoteWhatPlayersHold()
+        {
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h == null || h.Faction != Faction.Players || h.gameObject.scene != gameObject.scene || !h.TryGetComponent<SwordArmController>(out var arm)) continue;
+                var held = arm.Wanted;
+                if (!Weapons.Of(held.Weapon()).Nothing) _heldThisRun.Add(held.Weapon());
+                if (held.HasShield()) _heldThisRun.Add(ItemKind.Shield);
+            }
+        }
 
         /// <summary>Does anybody of the players' side (living or down) hold or wear one of these?</summary>
         bool PlayersHave(ItemKind kind)

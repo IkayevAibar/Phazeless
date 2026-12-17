@@ -22,32 +22,41 @@ namespace Phazeless.Tests
             t.Select(x => new LootRules.Thing { Kind = x.kind, Unheld = x.unheld }).ToList();
 
         [Test]
-        public void Loot_Rules_OneInFourSkeletons_AGhoulAlmostNever_OneThingAtMost_WeightedToWhatNobodyHolds()
+        public void Loot_Rules_HandsOften_ArmourRarely_OneThingAtMost_WeightedToKindsNotHeldThisRun()
         {
             const int N = 20000;
-            int skeletonDrops = 0, ghoulDrops = 0, unheldPicked = 0;
-            var gear = Things((ItemKind.Mace, true), (ItemKind.Shield, false), (ItemKind.Mail, false), (ItemKind.Helmet, false));
+            int hand = 0, armour = 0, mace = 0, ghoulDrops = 0;
+            var gear = Things((ItemKind.Mace, true), (ItemKind.Shield, false), (ItemKind.Mail, true), (ItemKind.Helmet, true));
+            var counts = new Dictionary<ItemKind, int>();
+            foreach (var k in new[] { ItemKind.PaddedCoat, ItemKind.Mail, ItemKind.Breastplate, ItemKind.Helmet })
+            {
+                int n = 0;
+                for (int i = 0; i < N; i++)
+                    if (LootRules.Decide(DungeonRandom.Derive(777, i, (int)k), EnemyKind.Skeleton, Things((k, true)), 1, false, new LootRules.FloorState(), out _).HasValue) n++;
+                counts[k] = n;
+                Assert.That(n / (float)N, Is.InRange(LootRules.ArmourChanceOf(k) - 0.01f, LootRules.ArmourChanceOf(k) + 0.01f), k + " alone");
+            }
+            Assert.That(counts[ItemKind.Breastplate], Is.LessThan(counts[ItemKind.Mail]), "the breastplate is not the rarest");
+            Assert.That(counts[ItemKind.Breastplate], Is.LessThan(counts[ItemKind.PaddedCoat]), "the breastplate is not the rarest");
             for (int i = 0; i < N; i++)
             {
                 int seed = DungeonRandom.Derive(12345, i, 7);
                 var pick = LootRules.Decide(seed, EnemyKind.Skeleton, gear, room: 1, lastOrdinary: false, new LootRules.FloorState(), out var why);
-                if (pick.HasValue)
-                {
-                    skeletonDrops++;
-                    Assert.AreEqual(LootReason.Rolled, why);
-                    if (pick.Value == ItemKind.Mace) unheldPicked++;
-                }
-                else Assert.AreEqual(LootReason.Nothing, why);
-                // The same seed, the same answer.
-                var again = LootRules.Decide(seed, EnemyKind.Skeleton, gear, 1, false, new LootRules.FloorState(), out _);
-                Assert.AreEqual(pick, again);
-                if (LootRules.Decide(seed, EnemyKind.Ghoul, Things((ItemKind.Dagger, true)), 1, false, new LootRules.FloorState(), out _).HasValue) ghoulDrops++;
+                Assert.AreEqual(pick, LootRules.Decide(seed, EnemyKind.Skeleton, gear, 1, false, new LootRules.FloorState(), out _), "the same seed, another answer");
+                if (!pick.HasValue) { Assert.AreEqual(LootReason.Nothing, why); continue; }
+                if (Armours.IsArmour(pick.Value)) { armour++; Assert.AreEqual(LootReason.RolledArmour, why); }
+                else { hand++; Assert.AreEqual(LootReason.Rolled, why); if (pick.Value == ItemKind.Mace) mace++; }
             }
-            float skeletonRate = skeletonDrops / (float)N, ghoulRate = ghoulDrops / (float)N, unheldShare = unheldPicked / (float)skeletonDrops;
-            Debug.Log($"[TEST] loot: skeletons drop {skeletonRate:P1}, ghouls {ghoulRate:P1}; of a skeleton's four things the one nobody holds is picked {unheldShare:P1} (4 : 1 : 1 : 1 would be 57 %)");
-            Assert.That(skeletonRate, Is.InRange(LootRules.SkeletonChance - 0.015f, LootRules.SkeletonChance + 0.015f));
+            for (int i = 0; i < N; i++)
+                if (LootRules.Decide(DungeonRandom.Derive(4242, i), EnemyKind.Ghoul, Things((ItemKind.Dagger, true)), 1, false, new LootRules.FloorState(), out _).HasValue) ghoulDrops++;
+            float handRate = hand / (float)N, armourRate = armour / (float)N, maceShare = mace / (float)hand, ghoulRate = ghoulDrops / (float)N;
+            float expectArmour = (1f - LootRules.SkeletonHandChance) * (1f - (1f - LootRules.MailChance) * (1f - LootRules.HelmetChance));
+            Debug.Log($"[TEST] loot: a skeleton with a mace, a shield, mail and a helmet drops from its hands {handRate:P1}, armour {armourRate:P1} (expected {expectArmour:P1}); " +
+                      $"the mace (a kind not held yet) is {maceShare:P1} of the hands' drops (4 : 1 would be 80 %); armour alone: {string.Join(", ", counts.Select(c => $"{c.Key} {c.Value / (float)N:P1}"))}; ghouls {ghoulRate:P1}");
+            Assert.That(handRate, Is.InRange(LootRules.SkeletonHandChance - 0.015f, LootRules.SkeletonHandChance + 0.015f));
+            Assert.That(armourRate, Is.InRange(expectArmour - 0.01f, expectArmour + 0.01f));
+            Assert.That(maceShare, Is.InRange(0.76f, 0.84f), "not weighted towards kinds not held in this run");
             Assert.That(ghoulRate, Is.InRange(0.01f, 0.05f), "a ghoul's dagger is not 'almost never'");
-            Assert.That(unheldShare, Is.InRange(0.52f, 0.62f), "not weighted towards what nobody holds");
         }
 
         [Test]
@@ -55,8 +64,8 @@ namespace Phazeless.Tests
         {
             // Two in a room whose rolls both say yes: the second keeps its things.
             var gear = Things((ItemKind.Mace, true));
-            var yes = Enumerable.Range(0, 2000).Select(i => DungeonRandom.Derive(99, i)).Where(s => LootRules.Roll(s, LootRules.RollSalt) < LootRules.SkeletonChance).Take(2).ToArray();
-            var no = Enumerable.Range(0, 2000).Select(i => DungeonRandom.Derive(98, i)).Where(s => LootRules.Roll(s, LootRules.RollSalt) >= LootRules.SkeletonChance).Take(20).ToArray();
+            var yes = Enumerable.Range(0, 2000).Select(i => DungeonRandom.Derive(99, i)).Where(s => LootRules.Roll(s, LootRules.RollSalt) < LootRules.SkeletonHandChance).Take(2).ToArray();
+            var no = Enumerable.Range(0, 2000).Select(i => DungeonRandom.Derive(98, i)).Where(s => LootRules.Roll(s, LootRules.RollSalt) >= LootRules.SkeletonHandChance).Take(20).ToArray();
             var floor = new LootRules.FloorState();
             Assert.IsTrue(LootRules.Decide(yes[0], EnemyKind.Skeleton, gear, 2, false, floor, out _).HasValue);
             Assert.IsNull(LootRules.Decide(yes[1], EnemyKind.Skeleton, gear, 2, false, floor, out var why));
@@ -70,11 +79,15 @@ namespace Phazeless.Tests
             Assert.IsNull(LootRules.Decide(no[10], EnemyKind.Skeleton, Things((ItemKind.Sword, false)), 9, false, floor, out _), "pity for what everybody holds");
             Assert.AreEqual(ItemKind.Mace, LootRules.Decide(no[11], EnemyKind.Skeleton, Things((ItemKind.Sword, false), (ItemKind.Mace, true)), 10, false, floor, out why));
             Assert.AreEqual(LootReason.Pity, why);
+            // Pity never gives armour.
+            var armourOnly = new LootRules.FloorState { KillsSinceDrop = 50 };
+            var noArmour = Enumerable.Range(0, 2000).Select(i => DungeonRandom.Derive(97, i)).First(x => LootRules.Roll(x, LootRules.ArmourSalt + (int)ItemKind.Mail) >= LootRules.MailChance);
+            Assert.IsNull(LootRules.Decide(noArmour, EnemyKind.Skeleton, Things((ItemKind.Mail, true)), 1, false, armourOnly, out _), "pity gave armour");
 
-            // The floor's last ordinary enemy, nothing dropped yet: it drops, the useful thing if it has one.
+            // The floor's last ordinary enemy, nothing dropped yet: it drops from its hands (never armour by this rule).
             floor = new LootRules.FloorState();
             Assert.IsNull(LootRules.Decide(no[0], EnemyKind.Skeleton, gear, 1, false, floor, out _));
-            Assert.AreEqual(ItemKind.Mail, LootRules.Decide(no[1], EnemyKind.Skeleton, Things((ItemKind.Sword, false), (ItemKind.Mail, true)), 1, true, floor, out why));
+            Assert.AreEqual(ItemKind.Sword, LootRules.Decide(no[1], EnemyKind.Skeleton, Things((ItemKind.Sword, false), (ItemKind.Mail, true)), 1, true, floor, out why));
             Assert.AreEqual(LootReason.FloorGuarantee, why);
             // A ghoul never by pity or the guarantee: its dagger only by its own roll.
             var ghoulNo = no.First(x => LootRules.Roll(x, LootRules.RollSalt) >= LootRules.GhoulChance);
@@ -85,28 +98,36 @@ namespace Phazeless.Tests
             Assert.AreEqual(LootReason.HadNothing, why);
         }
 
-        /// <summary>Played out on many floors as the dungeon makes them: no floor goes without a drop, rooms keep to one, about one in four of the dead drops.</summary>
+        /// <summary>
+        /// Played out on whole runs as the dungeon makes them (5 floors, the boss aside; the player
+        /// begins with a sword and tries every weapon and shield that drops): weapons and shields come
+        /// often, body armour once or twice a run, the breastplate rarest; no floor without a find;
+        /// a room has one at most; a ghoul's dagger only by its roll.
+        /// </summary>
         [Test]
-        public void Loot_OnGeneratedFloors_NoFloorIsStarved_AndARoomHasOneAtMost()
+        public void Loot_OnGeneratedRuns_HandsComeOften_BodyArmourOnceOrTwiceARun_NoFloorIsStarved()
         {
-            int floors = 0, deaths = 0, drops = 0, pity = 0, guarantee = 0;
-            for (int seed = 1; seed <= 150; seed++)
-                for (int f = 0; f < 4; f++)
+            const int Runs = 200;
+            int deaths = 0, hands = 0, pity = 0, guarantee = 0, newKinds = 0;
+            var armour = new Dictionary<ItemKind, int> { [ItemKind.PaddedCoat] = 0, [ItemKind.Mail] = 0, [ItemKind.Breastplate] = 0, [ItemKind.Helmet] = 0 };
+            for (int seed = 1; seed <= Runs; seed++)
+            {
+                var held = new HashSet<ItemKind> { ItemKind.Sword };
+                for (int f = 0; f < 5; f++)
                 {
                     var p = DungeonParameters.Default;
                     p.Floor = f;
                     p.Floors = 5;
                     var layout = DungeonGenerator.Generate(seed * 31 + f, p);
                     var state = new LootRules.FloorState();
-                    int dead = 0, here = 0, total = 0, ghouls = 0;
+                    int dead = 0, here = 0, total = 0;
                     foreach (var room in layout.Rooms)
                         for (int i = 0; i < room.EnemySpawns.Count; i++)
                         {
                             var k = EnemyMix.At(layout, room.Index, i);
-                            if (Enemies.Of(k).IsBoss) continue;
-                            if (k == EnemyKind.Ghoul) ghouls++; else total++;
+                            if (!Enemies.Of(k).IsBoss && k != EnemyKind.Ghoul) total++;
                         }
-                    var perRoom = new Dictionary<int, int>();
+                    var perRoom = new HashSet<int>();
                     foreach (var room in layout.Rooms)
                         for (int i = 0; i < room.EnemySpawns.Count; i++)
                         {
@@ -116,31 +137,34 @@ namespace Phazeless.Tests
                             var loadout = EnemyMix.HoldsAt(layout, room.Index, kind, s);
                             var worn = EnemyMix.WearsAt(layout, room.Index, kind, s);
                             var things = new List<LootRules.Thing>();
-                            // The player holds a sword and wears nothing.
-                            if (!Weapons.Of(loadout.Weapon()).Nothing) things.Add(new LootRules.Thing { Kind = loadout.Weapon(), Unheld = loadout.Weapon() != ItemKind.Sword });
-                            if (loadout.HasShield()) things.Add(new LootRules.Thing { Kind = ItemKind.Shield, Unheld = true });
+                            if (!Weapons.Of(loadout.Weapon()).Nothing) things.Add(new LootRules.Thing { Kind = loadout.Weapon(), Unheld = !held.Contains(loadout.Weapon()) });
+                            if (loadout.HasShield()) things.Add(new LootRules.Thing { Kind = ItemKind.Shield, Unheld = !held.Contains(ItemKind.Shield) });
                             if (worn.Body is ItemKind b) things.Add(new LootRules.Thing { Kind = b, Unheld = true });
                             if (worn.Head is ItemKind h) things.Add(new LootRules.Thing { Kind = h, Unheld = true });
                             if (kind != EnemyKind.Ghoul) dead++;
-                            // (killed room by room: the last of the others may die before a ghoul)
                             var pick = LootRules.Decide(s, kind, things, room.Index, kind != EnemyKind.Ghoul && dead == total, state, out var why);
                             deaths++;
                             if (!pick.HasValue) continue;
-                            drops++;
                             here++;
+                            Assert.IsTrue(perRoom.Add(room.Index), $"seed {seed} floor {f}: two drops in room {room.Index}");
+                            if (kind == EnemyKind.Ghoul) Assert.AreEqual(LootReason.Rolled, why, "a ghoul's dagger other than by its roll");
                             if (why == LootReason.Pity) pity++;
                             if (why == LootReason.FloorGuarantee) guarantee++;
-                            if (kind == EnemyKind.Ghoul) Assert.AreEqual(LootReason.Rolled, why, "a ghoul's dagger other than by its roll");
-                            perRoom.TryGetValue(room.Index, out int n);
-                            perRoom[room.Index] = n + 1;
-                            Assert.AreEqual(1, n + 1, $"seed {seed} floor {f}: two drops in room {room.Index}");
+                            if (Armours.IsArmour(pick.Value)) { armour[pick.Value]++; continue; }
+                            hands++;
+                            if (held.Add(pick.Value)) newKinds++;
                         }
-                    if (total == 0) continue; // (ghouls alone: daggers only, nothing useful to promise)
-                    floors++;
-                    Assert.That(here, Is.GreaterThanOrEqualTo(1), $"seed {seed} floor {f}: nothing dropped on the whole floor");
+                    if (total > 0) Assert.That(here, Is.GreaterThanOrEqualTo(1), $"seed {seed} floor {f}: nothing dropped on the whole floor");
                 }
-            Debug.Log($"[TEST] loot on {floors} generated floors: {deaths} deaths, {drops} drops ({drops / (float)deaths:P1}; {drops / (float)floors:F1} a floor), of them {pity} by pity and {guarantee} by the floor's guarantee");
-            Assert.That(drops / (float)deaths, Is.InRange(0.12f, 0.3f));
+            }
+            float body = (armour[ItemKind.PaddedCoat] + armour[ItemKind.Mail] + armour[ItemKind.Breastplate]) / (float)Runs;
+            Debug.Log($"[TEST] loot on {Runs} generated runs: {deaths / (float)Runs:F1} deaths a run; a run gives {hands / (float)Runs:F1} weapons or shields " +
+                      $"({newKinds / (float)Runs:F1} of kinds not held before; {pity / (float)Runs:F1} by pity, {guarantee / (float)Runs:F2} by the floor's guarantee), " +
+                      $"body armour {body:F2} (padded coat {armour[ItemKind.PaddedCoat] / (float)Runs:F2}, mail {armour[ItemKind.Mail] / (float)Runs:F2}, breastplate {armour[ItemKind.Breastplate] / (float)Runs:F2}), helmets {armour[ItemKind.Helmet] / (float)Runs:F2}");
+            Assert.That(body, Is.InRange(0.8f, 2.4f), "body armour is not about one or two pieces a run");
+            Assert.That(armour[ItemKind.Breastplate], Is.LessThan(armour[ItemKind.Mail]));
+            Assert.That(armour[ItemKind.Breastplate], Is.LessThan(armour[ItemKind.PaddedCoat]));
+            Assert.That(hands, Is.GreaterThan(3 * armour.Values.Sum()), "weapons and shields are not clearly more common than armour");
         }
 
         /// <summary>
