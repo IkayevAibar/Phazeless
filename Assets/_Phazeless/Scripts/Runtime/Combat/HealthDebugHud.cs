@@ -149,6 +149,10 @@ namespace Phazeless.Combat
                     fontStyle = FontStyle.Bold,
                     fontSize = 14,
                     alignment = TextAnchor.MiddleCenter,
+                    // One line, however long: "52,0 crush" in the big letters is wider than its
+                    // box, was broken in two, and the box cut both lines in half.
+                    wordWrap = false,
+                    clipping = TextClipping.Overflow,
                 };
                 _shadowStyle = new GUIStyle(_numberStyle);
                 _shadowStyle.normal.textColor = Color.black;

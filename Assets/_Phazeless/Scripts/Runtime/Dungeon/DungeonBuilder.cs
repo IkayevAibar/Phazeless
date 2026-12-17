@@ -58,15 +58,18 @@ namespace Phazeless.Dungeon
             foreach (var area in layout.FloorAreas())
                 world.FloorColliders.Add(StaticBox(colliders, "Floor", area, -0.5f, 0f));
             for (int r = 0; r < layout.Rooms.Count; r++) modules.Floor(looks, layout.Rooms[r].Interior.Inflated(DungeonLayout.WallThickness), r);
-            foreach (var d in layout.Doors) modules.Floor(looks, d.Corridor, -1);
+            foreach (var d in layout.Doors)
+                if (OutsideTheRooms(layout, d.Corridor, out var between)) modules.Floor(looks, between, -1);
 
             // Walls and pillars.
             foreach (var s in layout.Solids)
             {
                 world.SolidColliders.Add(StaticBox(colliders, s.Kind.ToString(), s.Area, 0f, h));
-                var look = s.Kind == SolidKind.Pillar ? modules.Pillar(looks, s, h) : modules.Wall(looks, s, h);
+                var seen = s;
+                if (s.Room < 0 && !OutsideTheRooms(layout, s.Area, out seen.Area)) continue; // all of it is in the rooms' walls
+                var look = s.Kind == SolidKind.Pillar ? modules.Pillar(looks, seen, h) : modules.Wall(looks, seen, h);
                 Prepare(look);
-                Cutaway(look, s.Area, h, PrimitiveDungeonModules.CutHeight);
+                Cutaway(look, seen.Area, h, PrimitiveDungeonModules.CutHeight);
             }
 
             // Doors: a kinematic leaf in each doorway, closed, and its frame.
@@ -114,6 +117,31 @@ namespace Phazeless.Dungeon
             // ground probe (see SandboxBootstrap).
             Physics.SyncTransforms();
             return world;
+        }
+
+        /// <summary>
+        /// What is to be seen of a corridor's floor or wall: the part between the rooms' outer
+        /// walls. The layout has it run on through those walls, which is right for the colliders;
+        /// shown like that, two surfaces lie in one plane there and flicker. False: nothing is left.
+        /// </summary>
+        static bool OutsideTheRooms(DungeonLayout layout, Box2 area, out Box2 seen)
+        {
+            seen = area;
+            foreach (var room in layout.Rooms)
+            {
+                var r = room.Interior.Inflated(DungeonLayout.WallThickness);
+                if (!r.Overlaps(seen)) continue;
+                if (r.MinX <= seen.MinX && r.MaxX >= seen.MaxX) // the room lies before or behind it along z
+                {
+                    if (r.MinZ <= seen.MinZ) seen.MinZ = r.MaxZ; else seen.MaxZ = r.MinZ;
+                }
+                else
+                {
+                    if (r.MinX <= seen.MinX) seen.MinX = r.MaxX; else seen.MaxX = r.MinX;
+                }
+                if (seen.Width < 0.01f || seen.Depth < 0.01f) return false;
+            }
+            return true;
         }
 
         static BoxCollider StaticBox(Transform parent, string name, Box2 area, float bottom, float top)
