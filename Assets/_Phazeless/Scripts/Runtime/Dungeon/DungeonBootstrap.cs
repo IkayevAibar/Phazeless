@@ -209,6 +209,7 @@ namespace Phazeless.Dungeon
             heal.Run = Run;
             heal.Rules = Rules;
             heal.Hook();
+            Rules.Restarted += _ => Run.ForgetWhatWasHeld(); // (on a co-op host too: its rules restart the run)
             Run.FloorStarted += OnFloorStarted;
             Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
             if (CommandLine.Enemies.HasValue)

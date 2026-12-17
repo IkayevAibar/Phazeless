@@ -59,6 +59,70 @@ namespace Phazeless.Dungeon
 
         public string Role => Run != null && Run.FollowsHost ? "client" : Rules != null && Rules.Coop ? "host" : "solo";
 
+        // ------------------------------------------------------------------ events of others
+
+        static readonly List<RunLog> s_open = new List<RunLog>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => s_open.Clear();
+
+        /// <summary>The names the log writes itself: an event of another's by one of these gets "custom_" in front.</summary>
+        public static readonly HashSet<string> OwnEvents = new HashSet<string>
+        {
+            "run_begin", "run_end", "floor_begin", "floor_end", "body", "room_woke", "room_cleared", "boss_begin", "boss_end", "hit", "swing", "clash",
+            "parry", "block", "guard_break", "knockdown", "death", "raised", "heal", "loot", "drop", "pickup", "reward_offer", "reward_choice", "sample",
+        };
+
+        /// <summary>
+        /// Writes one event of the caller's own into the run's file, from anywhere, in one line:
+        /// <code>
+        /// RunLog.Record("dash", this);                         // who: any component of the character (or null)
+        /// RunLog.Record("kick", this, "staggered", 0.4f);      // a word and a number about it
+        /// RunLog.Record("wall_slam", victim, "skeleton3", 6.2f);
+        /// RunLog.Record("hazard", health, "spikes", 12f);      // (the damage itself is already a "hit" line, by=null)
+        /// RunLog.Record("boss_phase", warden, "2");
+        /// RunLog.Record("difficulty", null, "hard");
+        /// </code>
+        /// The line is <c>{"t":..,"wall":..,"ev":"dash","who":"P1","kind":"player","detail":..,"value":..}</c>:
+        /// <c>who</c> and <c>kind</c> are the log's own names for the character (as in its "hit" lines),
+        /// <c>detail</c> and <c>value</c> are left out when not given. The summary (.txt) counts every
+        /// such name ("Прочие события"), and summarize_runs.py prints the counts. Name: lower case with
+        /// underscores; one of the log's own names (<see cref="OwnEvents"/>) gets "custom_" in front.
+        /// It goes to the run log of the character's scene (null: every open one); with no run open,
+        /// or the log off, it does nothing. It never throws. Main thread only.
+        /// </summary>
+        public static void Record(string name, Component who = null, string detail = null, float value = float.NaN)
+        {
+            if (string.IsNullOrEmpty(name) || s_open.Count == 0) return;
+            for (int i = 0; i < s_open.Count; i++)
+            {
+                var log = s_open[i];
+                if (log == null || (who != null && who.gameObject.scene != log.gameObject.scene)) continue;
+                log.Safe(() => log.Custom(name, who, detail, value));
+            }
+        }
+
+        void Custom(string name, Component who, string detail, float value)
+        {
+            if (!_open) return;
+            if (OwnEvents.Contains(name)) name = "custom_" + name;
+            Who w = null;
+            if (who != null)
+            {
+                var h = who.GetComponent<Health>();
+                if (h == null) h = who.GetComponentInParent<Health>();
+                if (h != null && !_who.TryGetValue(h, out w)) w = TakeUp(h);
+            }
+            var l = Line(name).Str("who", w?.Id).Str("kind", w?.Kind);
+            if (detail != null) l.Str("detail", detail);
+            if (!float.IsNaN(value)) l.Num("value", value, 3);
+            Write();
+            RunLogTotals.Add(Totals.Custom, name, 1f);
+        }
+
+        void OnEnable() { if (!s_open.Contains(this)) s_open.Add(this); }
+        void OnDisable() => s_open.Remove(this);
+
         sealed class Swing
         {
             public bool Active;

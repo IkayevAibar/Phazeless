@@ -67,6 +67,8 @@ namespace Phazeless.AI
             public const float SlamEvery = 5f, SweepEvery = 4f, LungeEvery = 4.5f;
             /// <summary>The lunge: from how far (metres), the crouch before it (s), how long it runs at most, the breath after it.</summary>
             public const float LungeFrom = 2.4f, LungeTo = 6f, LungeCrouch = 0.55f, LungeRun = 1.1f, LungeBreath = 1f;
+            /// <summary>The leap as the lunge's thrust begins: seconds, and metres at most.</summary>
+            public const float LeapSeconds = 0.3f, LeapMost = 2.2f;
             /// <summary>Seconds a target may keep out of reach (poking from a spear's length, circling) before the lunge answers it.</summary>
             public const float KeptAwayFor = 1.2f;
             /// <summary>The breath after a sweep.</summary>
@@ -183,13 +185,15 @@ namespace Phazeless.AI
             return distance > furthest;
         }
 
+        bool _leapt; // the lunge's leap is made
+
         bool BeginMove(EnemyMove move, ref CharacterIntent intent)
         {
             CurrentMove = move;
             Steady(true);
             _moveTime = 0f;
             _moveStage = 0;
-            _shocked = _landed = false;
+            _shocked = _landed = _leapt = false;
             _strike = false;
             switch (move)
             {
@@ -317,6 +321,13 @@ namespace Phazeless.AI
                         {
                             _swing = SwingKind.Thrust;
                             HoldSwing(ref intent);
+                        }
+                        if (swinging && !_leapt)
+                        {
+                            // The leap: the legs throw it at where the target is now. Aside (a dash), not back, is the way out.
+                            _leapt = true;
+                            float gap = Mathf.Clamp(distance - best + 0.3f, 0.3f, MoveTuning.LeapMost);
+                            _ragdoll.Burst(dir * (gap / MoveTuning.LeapSeconds), MoveTuning.LeapSeconds, 0.15f);
                         }
                         if (swinging && progress >= _arm.Swing.ActiveFrom(SwingKind.Thrust)) Phase = SkeletonPhase.Cut;
                         if (begun && progress < _arm.SwingRules.FeintUntil) HoldSwing(ref intent);
