@@ -134,7 +134,7 @@ namespace Phazeless.Tests
                     {
                         var tip = w.Arm.Sword.TipPosition; var chest = t.Ragdoll.Part(BodyPartId.Chest).Body.position; var wp = w.Ragdoll.Pelvis.position;
                         var fwd = (t.Position - w.Position); fwd.y = 0; fwd.Normalize(); var side = Vector3.Cross(Vector3.up, fwd);
-                        trace.Append($"\n        live prog={w.Arm.Swing.Progress:F2} d={Flat(w.Position, t.Position):F2} tip: ahead={Vector3.Dot(tip - wp, fwd):F2} side={Vector3.Dot(tip - wp, side):F2} y={tip.y:F2} | chest y={chest.y:F2} wardenFacingOff={Vector3.SignedAngle(w.Ragdoll.FacingDirection, fwd, Vector3.up):F0} len={w.Arm.Sword.Length:F2} {w.Arm.Loadout}");
+                        trace.Append($"\n        live prog={w.Arm.Swing.Progress:F2} d={Flat(w.Position, t.Position):F2} tip: ahead={Vector3.Dot(tip - wp, fwd):F2} side={Vector3.Dot(tip - wp, side):F2} y={tip.y:F2} | chest y={chest.y:F2} wardenFacingOff={Vector3.SignedAngle(w.Ragdoll.FacingDirection, fwd, Vector3.up):F0} w={w.Position:F2} t={t.Position:F2} face={w.Ragdoll.FacingDirection:F2} tip={tip:F2} hilt={w.Arm.Sword.transform.position:F2} aim={w.Arm.BladeTarget:F2}");
                     }
                     string now = $"{w.Brain.Phase} swinging={w.Arm.IsSwinging} live={(w.Arm.IsSwinging && w.Arm.Swing.IsLive)} kind={w.Arm.Swing.Kind} lost={t.Health.MaxHealth - t.Health.Current:F0}";
                     if (now != last) { last = now; trace.Append($"\n      t={Time.time:F2} d={Flat(w.Position, t.Position):F2} v={w.Ragdoll.HorizontalVelocity.magnitude:F1} tv={t.Ragdoll.HorizontalVelocity.magnitude:F1} prog={(w.Arm.IsSwinging ? w.Arm.Swing.Progress : -1f):F2} {now}"); }
