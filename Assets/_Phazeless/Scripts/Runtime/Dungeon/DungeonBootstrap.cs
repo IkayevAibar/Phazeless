@@ -28,8 +28,12 @@ namespace Phazeless.Dungeon
         public int RoomCount = 6;
         [Tooltip("Read the -phazeless... options of the command line (off in tests).")]
         public bool ReadCommandLine = true;
-        [Tooltip("Health of the offline player.")]
+        [Tooltip("Health of the offline player (and of every player while this game hosts).")]
         public float PlayerHealth = 100f;
+        [Tooltip("Floors in a run; the last is the boss's. 0: no end, no boss (the old endless dungeon).")]
+        public int Floors = RunDefaults.Floors;
+        [Tooltip("The floor every run begins on, 0 for the first (to try the boss: Floors - 1).")]
+        public int StartFloor;
         /// <summary>No enemies at all (for tests and trying the rooms out).</summary>
         public bool NoEnemies;
         [Tooltip("Camera that follows the player. Empty: the main camera (made if there is none).")]
@@ -59,8 +63,11 @@ namespace Phazeless.Dungeon
         }
         bool _online;
 
-        /// <summary>Seconds after which the offline player gets up again where it fell (as in the sandbox).</summary>
-        public const float PlayerRespawnDelay = 5f;
+        /// <summary>
+        /// The dungeon's players never get up by themselves: alone, death ends the run; in co-op one
+        /// who is down is raised by a friend (<see cref="RunRules"/>). (It was 5 s, as in the sandbox.)
+        /// </summary>
+        public const float PlayerRespawnDelay = 0f;
 
         /// <summary>
         /// What this game's own player holds, from body to body: the next floor, a fall out of the
@@ -76,6 +83,14 @@ namespace Phazeless.Dungeon
         public Outfit Worn { get; set; }
 
         public DungeonRun Run { get; private set; }
+        /// <summary>The run's end and what is counted on the way.</summary>
+        public RunRules Rules { get; private set; }
+        /// <summary>The seed was given (command line, test, the scene's own non-zero one): every new run keeps it.</summary>
+        public bool SeedPinned { get; private set; }
+        /// <summary>What a run begins with: the sword, or -phazelessLoadout (the menu's choice).</summary>
+        public Loadout StartHeld { get; private set; } = Loadout.Sword;
+        /// <summary>Runs begun in this scene (the first is 1).</summary>
+        public int Runs { get; private set; }
         /// <summary>The offline player; a new one is made at the start of every floor.</summary>
         public GameObject Player { get; private set; }
         public FollowCamera FollowCamera { get; private set; }
@@ -116,7 +131,11 @@ namespace Phazeless.Dungeon
             if (CommandLine.Rooms.HasValue) RoomCount = CommandLine.Rooms.Value;
             if (CommandLine.PlayerHealth.HasValue) PlayerHealth = CommandLine.PlayerHealth.Value;
             if (SeedOverrideForTests.HasValue) { Seed = SeedOverrideForTests.Value; explicitSeed = true; }
-            if (Seed == 0 && !explicitSeed && RandomSeedWhenZero) Seed = Mathf.Max(1, (int)(System.DateTime.Now.Ticks % 1000000));
+            SeedPinned = explicitSeed || Seed != 0 || !RandomSeedWhenZero;
+            if (Seed == 0 && !explicitSeed && RandomSeedWhenZero) Seed = NewSeed(0);
+            if (CommandLine.Floors.HasValue) Floors = CommandLine.Floors.Value;
+            if (CommandLine.StartFloor.HasValue) StartFloor = CommandLine.StartFloor.Value;
+            StartHeld = Loadouts.Choice;
 
             Time.fixedDeltaTime = 1f / 60f;
             Physics.defaultSolverIterations = 12;
@@ -158,7 +177,12 @@ namespace Phazeless.Dungeon
             var p = DungeonParameters.Default;
             p.RoomCount = RoomCount;
             p.NoEnemies = NoEnemies;
+            p.Floors = Mathf.Clamp(Floors, 0, DungeonParameters.MaxFloors);
             Run.Parameters = p;
+            Rules = gameObject.AddComponent<RunRules>();
+            Rules.Run = Run;
+            Rules.Floors = p.Floors;
+            Rules.NewRunAsked += OnNewRunAsked;
             Run.FloorStarted += OnFloorStarted;
             Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
             if (CommandLine.Enemies.HasValue)
@@ -175,9 +199,68 @@ namespace Phazeless.Dungeon
             var hud = gameObject.AddComponent<DungeonHud>();
             hud.Run = Run;
             hud.Holder = () => follow.Target != null ? follow.Target.GetComponentInParent<SwordArmController>() : null;
+            var screen = gameObject.AddComponent<RunScreen>();
+            screen.Rules = Rules;
+            screen.Me = () => follow.Target != null ? follow.Target.GetComponentInParent<Health>() : null;
             if (CommandLine.Any) gameObject.AddComponent<DungeonCli>().Init(this);
 
-            Run.StartFloor(0); // builds the floor; OnFloorStarted puts the player at its start
+            BeginRun(); // builds the floor; OnFloorStarted puts the player at its start
+        }
+
+        /// <summary>A seed from the clock, other than <paramref name="not"/>.</summary>
+        static int NewSeed(int not)
+        {
+            int seed = Mathf.Max(1, (int)(System.DateTime.Now.Ticks % 1000000));
+            return seed == not ? seed + 1 : seed;
+        }
+
+        int ClampedStartFloor => Mathf.Clamp(StartFloor, 0, Floors > 0 ? Floors - 1 : DungeonParameters.MaxFloors);
+
+        void BeginRun()
+        {
+            Runs++;
+            Rules.Restart(Seed);
+            Run.Halted = false;
+            if (!Run.StartFloor(ClampedStartFloor))
+                for (int k = 1; k <= 5 && Run.Layout == null; k++)
+                {
+                    // Should that floor not be buildable (never seen), another seed: never left without a floor.
+                    Seed = unchecked(Seed + 7919 * k);
+                    Run.Seed = Seed;
+                    Rules.Record.Seed = Seed;
+                    Run.StartFloor(ClampedStartFloor);
+                }
+        }
+
+        /// <summary>
+        /// The next run's beginning, without building anything: a new seed (unless it is pinned),
+        /// what the run begins with in hand and nothing worn. The co-op host uses it too.
+        /// </summary>
+        public void PrepareNewRun()
+        {
+            if (!SeedPinned) Seed = NewSeed(Seed);
+            Run.Seed = Seed;
+            Held = StartHeld;
+            Worn = default;
+        }
+
+        void OnNewRunAsked(RunRules rules)
+        {
+            if (Online) return; // the session's (the host's DungeonNetwork) to begin
+            NewRun();
+        }
+
+        /// <summary>
+        /// Alone: a new run in this scene. Everything of the old one goes (the floor, what lay on it,
+        /// what the player had found, the numbers); the player begins as at the start of the game.
+        /// </summary>
+        public void NewRun()
+        {
+            if (Online) return;
+            RemovePlayer(); // (it would keep what it held otherwise)
+            PrepareNewRun();
+            BeginRun();
+            DungeonRun.Log($"new run seed={Seed} holds={Held.Name()} run={Runs}");
         }
 
         /// <summary>The offline player fell out of the dungeon: a new one at the floor's start (as on a new floor).</summary>

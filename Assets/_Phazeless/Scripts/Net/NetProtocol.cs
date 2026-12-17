@@ -149,6 +149,8 @@ namespace Phazeless.Net
         public const byte IntentSwingIsWorld = 16;
         public const byte IntentThrust = 32;
         public const byte IntentHeavy = 64;
+        /// <summary>Held: raise a friend who is down (the dungeon; protocol 12).</summary>
+        public const byte IntentRaise = 128;
         /// <summary>Beside the loadout in the intent: turns over with every press of a weapon key.</summary>
         public const byte LoadoutPressed = 128;
 

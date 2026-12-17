@@ -5,7 +5,7 @@ namespace Phazeless.Character
     /// <summary>
     /// Collects per-frame <see cref="CharacterIntent"/>s for a consumer that reads less often
     /// than every frame (e.g. a network send tick), so that nothing is lost in between:
-    /// held state (Move, Run, HasAim/AimPoint, Attack, Block, Thrust, Heavy, SwingIsWorld) is the latest added,
+    /// held state (Move, Run, HasAim/AimPoint, Attack, Block, Thrust, Heavy, SwingIsWorld, Raise) is the latest added,
     /// SwingDelta is the sum of the deltas of added intents that had Attack held, ToggleLimp / Shove are true if they were set
     /// in any added intent. <see cref="Consume"/> returns that and clears the deltas and
     /// one-shots; the held state is kept, so consuming again with nothing added returns it with

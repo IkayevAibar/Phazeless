@@ -33,7 +33,13 @@ namespace Phazeless.Dungeon
     ///                                    up a weapon or shield it does not hold, then something to wear
     ///   -phazelessWeaponKeys             keys 1 to 4 change weapons in the dungeon too (read by
     ///                                    CombatSettings; the host's counts in co-op)
-    ///   -phazelessPlayerHealth N         the player's health (default 100)
+    ///   -phazelessPlayerHealth N         the players' health (default 100; a co-op host's counts for all)
+    ///   -phazelessFloors N               floors in a run, the last the boss's (default 5; 1 to 99)
+    ///   -phazelessStartFloor N           begin every run on floor N (1 = the first; for trying the
+    ///                                    boss: N = the number of floors)
+    ///   -phazelessAutoRestart [seconds]  a run that is over begins anew by itself after so many
+    ///                                    seconds (default 6), as if the end screen's button were
+    ///                                    pressed (alone or as the host; for unattended runs)
     ///   -phazelessCombat free|committed  the combat mode, in either scene (read by CombatSettings);
     ///                                    without it the one in Resources/Combat/CombatSettings
     ///
@@ -67,6 +73,9 @@ namespace Phazeless.Dungeon
         public const string DuelRoundsOption = "-phazelessDuelRounds";
         public const string DuelTimeLimitOption = "-phazelessDuelTimeLimit";
         public const string PlayerHealthOption = "-phazelessPlayerHealth";
+        public const string FloorsOption = "-phazelessFloors";
+        public const string StartFloorOption = "-phazelessStartFloor";
+        public const string AutoRestartOption = "-phazelessAutoRestart";
         // Options only the sandbox has: they mean the sandbox.
         static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents", ArmourSettings.PlayerOption, ArmourSettings.SkeletonOption };
 
@@ -78,6 +87,10 @@ namespace Phazeless.Dungeon
             : "neither -phazelessSandbox nor a sandbox-only option (-phazelessBot, -phazelessSkeletons, -phazelessTestEvents, -phazelessWear, -phazelessSkeletonWears) was given" +
               " (-phazelessHost, -phazelessJoin, -phazelessTrace, -phazelessQuitAfter and -phazelessScreenshot work in both scenes)";
         public int? Seed, Rooms;
+        /// <summary>Floors in a run; the floor (0 the first) every run begins on.</summary>
+        public int? Floors, StartFloor;
+        /// <summary>Seconds after which a run that is over begins anew by itself; below 0: never.</summary>
+        public float AutoRestart = -1f;
         public float? PlayerHealth;
         public readonly List<(string Path, float Seconds)> Screenshots = new List<(string, float)>();
         public string ScreenshotDir;
@@ -98,7 +111,8 @@ namespace Phazeless.Dungeon
         public readonly List<string> Problems = new List<string>();
 
         /// <summary>True if any option for the dungeon itself was given.</summary>
-        public bool Any => Seed.HasValue || Rooms.HasValue || PlayerHealth.HasValue || Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || Problems.Count > 0;
+        public bool Any => Seed.HasValue || Rooms.HasValue || PlayerHealth.HasValue || Floors.HasValue || StartFloor.HasValue || AutoRestart >= 0f ||
+                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || Problems.Count > 0;
 
         static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-' && char.IsLetter(arg[1]);
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
@@ -123,12 +137,12 @@ namespace Phazeless.Dungeon
             int slash = s.IndexOf('/');
             if (slash >= 0 && !Outfit.TryParse(s.Substring(slash + 1), out outfit)) { fighter = default; loadout = default; return false; }
             if (slash >= 0) s = s.Substring(0, slash);
-            loadout = s == "ghoul" ? Loadout.Dagger : Loadout.Sword;
+            loadout = s == "ghoul" ? Loadout.Dagger : s == "warden" ? Loadout.Greatsword : Loadout.Sword;
             int colon = s.IndexOf(':');
             bool known = colon < 0 || Loadouts.TryParse(s.Substring(colon + 1), out loadout);
             if (colon >= 0) s = s.Substring(0, colon);
-            fighter = s == "autopilot" ? DuelFighter.Autopilot : s == "ghoul" ? DuelFighter.Ghoul : DuelFighter.Skeleton;
-            return known && (s == "autopilot" || s == "skeleton" || s == "ghoul");
+            fighter = s == "autopilot" ? DuelFighter.Autopilot : s == "ghoul" ? DuelFighter.Ghoul : s == "warden" ? DuelFighter.Warden : DuelFighter.Skeleton;
+            return known && (s == "autopilot" || s == "skeleton" || s == "ghoul" || s == "warden");
         }
 
         public static DungeonCommandLine Parse(string[] args)
@@ -152,6 +166,18 @@ namespace Phazeless.Dungeon
                     case RoomsOption:
                         if (next != null && TryInt(next, out int rooms)) { o.Rooms = Mathf.Clamp(rooms, DungeonParameters.MinRooms, DungeonParameters.MaxRooms); i++; }
                         else o.Problems.Add($"{RoomsOption} wants a whole number");
+                        break;
+                    case FloorsOption:
+                        if (next != null && TryInt(next, out int floors) && floors >= 1) { o.Floors = Mathf.Min(floors, DungeonParameters.MaxFloors); i++; }
+                        else o.Problems.Add($"{FloorsOption} wants a whole number from 1");
+                        break;
+                    case StartFloorOption:
+                        if (next != null && TryInt(next, out int start) && start >= 1) { o.StartFloor = start - 1; i++; }
+                        else o.Problems.Add($"{StartFloorOption} wants a whole number from 1");
+                        break;
+                    case AutoRestartOption:
+                        o.AutoRestart = 6f;
+                        if (next != null && TryFloat(next, out float restart) && restart >= 0f) { o.AutoRestart = restart; i++; }
                         break;
                     case PlayerHealthOption:
                         if (next != null && TryFloat(next, out float hp) && hp > 0f) { o.PlayerHealth = hp; i++; }
@@ -179,7 +205,7 @@ namespace Phazeless.Dungeon
                         break;
                     case DuelOption:
                         if (TryFighters(next, out var pair, out var holds, out var wear)) { o.Duel = pair; o.DuelLoadouts = holds; o.DuelOutfits = wear; i++; }
-                        else o.Problems.Add($"{DuelOption} wants two of skeleton, ghoul, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names}) and /armour ({ArmourSettings.Names})");
+                        else o.Problems.Add($"{DuelOption} wants two of skeleton, ghoul, warden, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names}) and /armour ({ArmourSettings.Names})");
                         break;
                     case EnemiesOption:
                         if (next == "mixed" || next == "skeletons" || next == "ghouls")
@@ -234,6 +260,7 @@ namespace Phazeless.Dungeon
         int _everyCount;
         float _nextTick;
         bool _quitting;
+        float _overFor;
         readonly HashSet<Health> _hooked = new HashSet<Health>();
 
         static string F(float v) => v.ToString("F2", CultureInfo.InvariantCulture);
@@ -289,6 +316,18 @@ namespace Phazeless.Dungeon
                 _nextTick = t + 1f;
                 Tick();
             }
+            var rules = _bootstrap.Rules;
+            if (_options.AutoRestart >= 0f && rules != null && rules.IsOver && rules.Authority)
+            {
+                _overFor += Time.unscaledDeltaTime;
+                if (_overFor >= _options.AutoRestart)
+                {
+                    _overFor = 0f;
+                    DungeonRun.Log("auto restart");
+                    rules.AskForNewRun();
+                }
+            }
+            else _overFor = 0f;
             if (_options.QuitAfter >= 0f && !_quitting && !_options.QuitHandledElsewhere && t >= _options.QuitAfter)
             {
                 _quitting = true;
@@ -328,7 +367,9 @@ namespace Phazeless.Dungeon
                 var h = player.GetComponent<Health>();
                 where = $" player={F(p.x)},{F(p.z)} room={run.AreaAt(p)} hp={F(h.Current)}{(h.IsDead ? " dead" : "")}";
             }
-            return $"floor={run.Floor + 1} seed={run.Layout.Seed} furthest={run.FurthestRoom} skeletons_alive={alive} doors_open={open}/{run.World.Doors.Count} exit_open={run.ExitOpen}{where}";
+            var rules = _bootstrap.Rules;
+            string phase = rules != null ? $" run={rules.Phase.ToString().ToLowerInvariant()} run_seconds={F(rules.Record.Seconds)}" : "";
+            return $"floor={run.Floor + 1} seed={run.Layout.Seed} furthest={run.FurthestRoom} skeletons_alive={alive} doors_open={open}/{run.World.Doors.Count} exit_open={run.ExitOpen}{phase}{where}";
         }
 
         void Tick() => DungeonRun.Log($"tick t={F(Time.realtimeSinceStartup)} {State()}");

@@ -133,6 +133,7 @@ namespace Phazeless.Character
                 Heavy = _doubleClick.Step(input.AttackHeld, Time.unscaledTimeAsDouble, CombatSettings.Active.Swings.DoubleClickSeconds),
                 ToggleLimp = input.ToggleLimpPressed,
                 Shove = input.ShoveDebugPressed,
+                Raise = input.RaiseHeld,
             };
 
             // Camera-relative movement, resolved to world.

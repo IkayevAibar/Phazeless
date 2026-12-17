@@ -124,12 +124,15 @@ namespace Phazeless.Menu
             Address = panel.Address;
             Port = panel.Port;
             SceneManager.sceneLoaded += OnSceneLoaded;
+            // The run's end screen leaves through here: a co-op session is ended first.
+            Phazeless.Dungeon.RunScreen.LeaveToMenu = () => LeaveToMenu();
         }
 
         void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             if (Instance == this) Instance = null;
+            Phazeless.Dungeon.RunScreen.LeaveToMenu = null;
         }
 
         /// <summary>The saved settings into the game, at the start of the process (the command line on top).</summary>
@@ -295,7 +298,7 @@ namespace Phazeless.Menu
 
         static Outfit[] Wearable => ArmourSettings.InUse ? Outfits : new Outfit[] { default };
 
-        static readonly DuelFighter[] Fighters = { DuelFighter.Skeleton, DuelFighter.Ghoul, DuelFighter.Autopilot };
+        static readonly DuelFighter[] Fighters = { DuelFighter.Skeleton, DuelFighter.Ghoul, DuelFighter.Warden, DuelFighter.Autopilot };
 
         MenuRow Button(string label, System.Action act) => new MenuRow { Label = label, Activate = act };
         MenuRow Choice(string label, System.Func<string> value, System.Action<int> change) => new MenuRow { Label = label, Value = value, Change = change };

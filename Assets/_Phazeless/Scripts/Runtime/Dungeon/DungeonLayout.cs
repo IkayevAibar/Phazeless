@@ -145,8 +145,17 @@ namespace Phazeless.Dungeon
         public int Floor;
         /// <summary>No enemies at all (for tests and trying things out).</summary>
         public bool NoEnemies;
+        /// <summary>
+        /// Floors in a run, the last of them the boss's (<see cref="IsBossFloor"/>). 0: no end and
+        /// no boss (the floors are what they were before the run had an end; tests and tools).
+        /// </summary>
+        public int Floors;
+
+        /// <summary>This floor is the last of the run: its last room is the boss's (<see cref="DungeonLayout.BossRoom"/>).</summary>
+        public bool IsBossFloor => Floors > 0 && Floor == Floors - 1;
 
         public const int MinRooms = 2, MaxRooms = 12;
+        public const int MaxFloors = 99;
 
         public static DungeonParameters Default => new DungeonParameters { RoomCount = 6, MinRoomSize = 8, MaxRoomSize = 14 };
 
@@ -158,6 +167,7 @@ namespace Phazeless.Dungeon
             p.MinRoomSize = Mathf.Clamp(p.MinRoomSize, 7, 30);
             p.MaxRoomSize = Mathf.Clamp(p.MaxRoomSize, p.MinRoomSize, 30);
             p.Floor = Mathf.Max(0, p.Floor);
+            p.Floors = Mathf.Clamp(p.Floors, 0, MaxFloors);
             return p;
         }
     }
@@ -189,8 +199,10 @@ namespace Phazeless.Dungeon
         public readonly List<Vector2> PlayerStarts = new List<Vector2>();
         /// <summary>Which way the players face at the start.</summary>
         public Vector2 PlayersFace;
-        /// <summary>The middle of the way down to the next floor (in the last room).</summary>
+        /// <summary>The middle of the way down to the next floor (in the last room). On the boss floor it is never opened.</summary>
         public Vector2 Exit;
+        /// <summary>The boss's room (the last, large and bare, with one enemy: the boss) on the last floor of a run; -1 on every other floor.</summary>
+        public int BossRoom = -1;
         /// <summary>A hash of everything above (see <see cref="ComputeSignature"/>).</summary>
         public uint Signature;
 
@@ -297,6 +309,8 @@ namespace Phazeless.Dungeon
             foreach (var p in PlayerStarts) AddV(p);
             AddV(PlayersFace);
             AddV(Exit);
+            // Only the boss floor has one: every other floor keeps the signature it always had.
+            if (BossRoom >= 0) { Add(0x424F5353); Add(BossRoom); Add(Parameters.Floors); } // "BOSS"
             return h;
         }
     }

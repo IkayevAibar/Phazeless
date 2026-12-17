@@ -18,6 +18,8 @@ namespace Phazeless.Duel
         Autopilot,
         /// <summary>The other enemy: the same brain with a ghoul's numbers and body.</summary>
         Ghoul,
+        /// <summary>The boss of the run's last floor (EnemyKind.Warden), in what it always wears unless the duel says otherwise.</summary>
+        Warden,
     }
 
     public enum DuelOutcome
@@ -160,8 +162,9 @@ namespace Phazeless.Duel
             if (kind != DuelFighter.Autopilot)
             {
                 // The second one darker, to tell them apart.
+                var enemy = kind == DuelFighter.Ghoul ? EnemyKind.Ghoul : kind == DuelFighter.Warden ? EnemyKind.Warden : EnemyKind.Skeleton;
                 side.Brain = SkeletonBuilder.Build(go, seed, look: second && kind == DuelFighter.Skeleton ? new Color(0.55f, 0.30f, 0.26f) : (Color?)null, loadout: loadout,
-                    kind: kind == DuelFighter.Ghoul ? EnemyKind.Ghoul : EnemyKind.Skeleton);
+                    kind: enemy, wears: ArmourSettings.InUse ? Enemies.Of(enemy).Wears : default);
                 side.Health = go.GetComponent<Health>();
                 side.Arm = go.GetComponent<SwordArmController>();
             }

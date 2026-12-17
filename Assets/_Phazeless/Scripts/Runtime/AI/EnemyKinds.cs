@@ -10,6 +10,8 @@ namespace Phazeless.AI
     {
         Skeleton = 0,
         Ghoul = 1,
+        /// <summary>The boss of the run's last floor (protocol 12).</summary>
+        Warden = 2,
     }
 
     /// <summary>A bit of a body that is only there to be seen: a primitive on one of its bones.</summary>
@@ -37,6 +39,14 @@ namespace Phazeless.AI
         public EnemyKind Kind;
         /// <summary>For the log, object names and the command line.</summary>
         public string Name;
+        /// <summary>What the players see (Russian): the boss's name over its health bar, what killed you.</summary>
+        public string Title;
+        /// <summary>Made of bone: it sounds and splinters like a skeleton.</summary>
+        public bool Bony;
+        /// <summary>Is the one boss of a run (its bar on screen, its death wins the run).</summary>
+        public bool IsBoss;
+        /// <summary>What it always wears (where armour is in use), whatever its seed says.</summary>
+        public Outfit Wears;
 
         // The look.
         public Color Body, Limbs;
@@ -63,6 +73,22 @@ namespace Phazeless.AI
         public float SwingSpeed = 0.75f;
     }
 
+    /// <summary>
+    /// The boss's numbers (<see cref="EnemyKind.Warden"/>), chosen by Claude, not by Aibar, and
+    /// measured against the autopilot and a script that guards (STATUS.md, the run).
+    /// </summary>
+    public static class WardenTuning
+    {
+        /// <summary>Hit points (a skeleton has 60, a player 100).</summary>
+        public const float Health = 180f;
+        /// <summary>Times what a blow takes from its poise (a skeleton: 1).</summary>
+        public const float PoiseLoss = 0.55f;
+        /// <summary>How fast it swings (a player 1, a skeleton 0.75).</summary>
+        public const float SwingSpeed = 0.72f;
+        /// <summary>Its skill (SkeletonTuning.Skill): at least this, whatever the skeletons have.</summary>
+        public const float Skill = 0.35f;
+    }
+
     /// <summary>The kinds of enemies, and how a body becomes one of them: the same offline and on a co-op host.</summary>
     public static class Enemies
     {
@@ -72,7 +98,7 @@ namespace Phazeless.AI
         {
             new EnemySpec
             {
-                Kind = EnemyKind.Skeleton, Name = "skeleton", Body = SkeletonBuilder.BoneColor, Limbs = SkeletonBuilder.BoneColor,
+                Kind = EnemyKind.Skeleton, Name = "skeleton", Title = "скелет", Bony = true, Body = SkeletonBuilder.BoneColor, Limbs = SkeletonBuilder.BoneColor,
                 MaxHealth = SkeletonBuilder.DefaultMaxHealth, Takes = s => s.SkeletonTakes, Tuning = s => s.Skeletons,
                 // The four they began with are three times as common as each of the others, which hurt more.
                 Holds = new[]
@@ -88,7 +114,7 @@ namespace Phazeless.AI
             // the end of it. Alone it is prey for whoever waits; with others about it is trouble.
             new EnemySpec
             {
-                Kind = EnemyKind.Ghoul, Name = "ghoul", Body = Hide, Limbs = DarkHide,
+                Kind = EnemyKind.Ghoul, Name = "ghoul", Title = "упырь", Body = Hide, Limbs = DarkHide,
                 Shape = new BodyShape()
                     .Scale(BodyPartId.Pelvis, 0.8f, 0.9f, 0.85f).Scale(BodyPartId.Chest, 0.88f, 0.95f, 0.85f).Scale(BodyPartId.Head, 0.82f, 0.9f, 1.05f)
                     .Scale(BodyPartId.ThighL, 0.72f, 1f, 0.72f).Scale(BodyPartId.ThighR, 0.72f, 1f, 0.72f)
@@ -112,7 +138,46 @@ namespace Phazeless.AI
                 Holds = new[] { Loadout.Dagger },
                 WalkSpeed = 2.6f, RunSpeed = 5.2f, RunBeyond = 3f, SwingSpeed = 0.6f,
             },
+            // The boss: a skeleton gone dark with age, broad in the shoulders and the bones, crowned
+            // with iron, in mail and a helmet, with a greatsword. It is hard to put off balance and
+            // has three skeletons' health; it swings no faster than a skeleton and parries a little
+            // better. Its numbers are WardenTuning's (measured against a lone player: STATUS.md).
+            new EnemySpec
+            {
+                Kind = EnemyKind.Warden, Name = "warden", Title = "Страж склепа", Bony = true, IsBoss = true,
+                Body = WardenBone, Limbs = WardenBone,
+                Shape = new BodyShape()
+                    .Scale(BodyPartId.Pelvis, 1.15f, 1f, 1.15f).Scale(BodyPartId.Chest, 1.3f, 1f, 1.25f).Scale(BodyPartId.Head, 1.1f, 1.05f, 1.1f)
+                    .Scale(BodyPartId.UpperArmL, 1.25f, 1f, 1.25f).Scale(BodyPartId.UpperArmR, 1.25f, 1f, 1.25f)
+                    .Scale(BodyPartId.LowerArmL, 1.2f, 1f, 1.2f).Scale(BodyPartId.LowerArmR, 1.2f, 1f, 1.2f)
+                    .Scale(BodyPartId.ThighL, 1.25f, 1f, 1.25f).Scale(BodyPartId.ThighR, 1.25f, 1f, 1.25f)
+                    .Scale(BodyPartId.ShinL, 1.2f, 1f, 1.2f).Scale(BodyPartId.ShinR, 1.2f, 1f, 1.2f),
+                Ornaments = new[]
+                {
+                    // An iron crown with five points, two horns, eyes that glow, iron on the shoulders.
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, 0f), new Vector3(0.27f, 0.035f, 0.27f), Iron),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Cube, new Vector3(0f, 0.27f, 0.12f), new Vector3(0.04f, 0.1f, 0.03f), Iron),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Cube, new Vector3(0.1f, 0.26f, 0.07f), new Vector3(0.04f, 0.08f, 0.03f), Iron, new Vector3(0f, 55f, 0f)),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Cube, new Vector3(-0.1f, 0.26f, 0.07f), new Vector3(0.04f, 0.08f, 0.03f), Iron, new Vector3(0f, -55f, 0f)),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Capsule, new Vector3(0.15f, 0.25f, -0.02f), new Vector3(0.045f, 0.12f, 0.045f), WardenHorn, new Vector3(0f, 0f, -35f)),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Capsule, new Vector3(-0.15f, 0.25f, -0.02f), new Vector3(0.045f, 0.12f, 0.045f), WardenHorn, new Vector3(0f, 0f, 35f)),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Sphere, new Vector3(-0.05f, 0.11f, 0.12f), Vector3.one * 0.05f, WardenEyes),
+                    new BodyOrnament(BodyPartId.Head, PrimitiveType.Sphere, new Vector3(0.05f, 0.11f, 0.12f), Vector3.one * 0.05f, WardenEyes),
+                    new BodyOrnament(BodyPartId.UpperArmL, PrimitiveType.Sphere, new Vector3(0f, -0.03f, 0f), new Vector3(0.2f, 0.12f, 0.2f), Iron),
+                    new BodyOrnament(BodyPartId.UpperArmR, PrimitiveType.Sphere, new Vector3(0f, -0.03f, 0f), new Vector3(0.2f, 0.12f, 0.2f), Iron),
+                },
+                MaxHealth = WardenTuning.Health, Takes = s => s.SkeletonTakes, PoiseLoss = WardenTuning.PoiseLoss,
+                Tuning = s => { var t = s.Skeletons.Clone(); t.Skill = Mathf.Max(t.Skill, WardenTuning.Skill); return t; },
+                Holds = new[] { Loadout.Greatsword },
+                Wears = Outfit.Of(ItemKind.Mail, ItemKind.Helmet),
+                WalkSpeed = 2f, RunSpeed = 4f, SwingSpeed = WardenTuning.SwingSpeed,
+            },
         };
+
+        static readonly Color WardenBone = new Color(0.58f, 0.53f, 0.44f), Iron = new Color(0.22f, 0.21f, 0.2f), WardenHorn = new Color(0.3f, 0.26f, 0.2f), WardenEyes = new Color(1f, 0.32f, 0.12f);
+
+        /// <summary>The boss of the run, in one place.</summary>
+        public static EnemySpec Boss => Of(EnemyKind.Warden);
 
         public static EnemySpec Of(EnemyKind kind)
         {

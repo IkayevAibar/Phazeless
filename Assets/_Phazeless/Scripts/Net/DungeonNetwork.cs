@@ -373,7 +373,7 @@ namespace Phazeless.Net
         {
             var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed), Run.OutfitFor(room.Index, kind, seed));
             if (character == null || character.Brain == null) return null;
-            character.name = $"Net {(kind == EnemyKind.Ghoul ? "Ghoul" : "Skeleton")} {room.Index}.{index + 1}";
+            character.name = $"Net {DungeonRun.EnemyObjectName(kind)} {room.Index}.{index + 1}";
             _skeletons.Add(character);
             return character.Brain;
         }
