@@ -230,7 +230,7 @@ namespace Phazeless.Dungeon
                 float p = RaiseShownFor(slot, out _);
                 if (cam != null && h.Ragdoll != null && h.Ragdoll.Pelvis != null)
                 {
-                    var sp = cam.WorldToScreenPoint(h.Ragdoll.Pelvis.position + Vector3.up * 0.9f);
+                    var sp = cam.WorldToScreenPoint(h.Ragdoll.Pelvis.position + Vector3.up * 1.6f); // above its health bar
                     if (sp.z > 0f)
                     {
                         var at = new Vector2(sp.x / scale, (Screen.height - sp.y) / scale);
@@ -256,15 +256,17 @@ namespace Phazeless.Dungeon
             // You are down.
             Fill(new Rect(0f, 0f, width, CanvasHeight), new Color(0.25f, 0f, 0f, 0.28f));
             bool coop = Rules.Coop;
-            Shadowed(new Rect(0f, CanvasHeight * 0.36f, width, 60f), coop ? "ВЫ БЕЗ СОЗНАНИЯ" : "ВЫ ПОГИБЛИ", _big);
+            // High on the screen: the body lies in the middle of it, where the camera looks.
+            const float top = CanvasHeight * 0.2f;
+            Shadowed(new Rect(0f, top, width, 60f), coop ? "ВЫ БЕЗ СОЗНАНИЯ" : "ВЫ ПОГИБЛИ", _big);
             string sub;
             float mp = RaiseShownFor(mine, out int myRaiser);
             if (!coop) sub = "Забег окончен.";
             else if (mp >= 0f) sub = $"Вас поднимает {PlayerName(myRaiser)}: {Mathf.RoundToInt(mp * 100f)} %";
             else if (Rules.AllDownFor > 0f) sub = "Без сознания все: забег окончен.";
             else sub = $"Друг может поднять вас: подойти и держать {RaiseKey}.";
-            Shadowed(new Rect(0f, CanvasHeight * 0.36f + 62f, width, 30f), sub, _title);
-            if (coop && mp >= 0f) Bar(new Rect(width / 2f - 150f, CanvasHeight * 0.36f + 98f, 300f, 16f), mp, new Color(0.4f, 0.85f, 0.4f));
+            Shadowed(new Rect(0f, top + 62f, width, 30f), sub, _title);
+            if (coop && mp >= 0f) Bar(new Rect(width / 2f - 150f, top + 98f, 300f, 16f), mp, new Color(0.4f, 0.85f, 0.4f));
         }
 
         void DrawEnd(float width)

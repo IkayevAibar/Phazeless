@@ -112,6 +112,7 @@ namespace Phazeless.Dungeon
             world.Exit = modules.Exit(looks, layout.Exit, DungeonLayout.ExitRadius);
             Prepare(world.Exit);
             world.SetExitActive(false);
+            if (layout.BossRoom >= 0) world.Exit.SetActive(false); // the boss's floor has no way down: none is shown
 
             // Physics.autoSyncTransforms is off: PhysX must know all of this before the first
             // ground probe (see SandboxBootstrap).
