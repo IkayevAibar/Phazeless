@@ -403,7 +403,9 @@ namespace Phazeless.Dungeon
                 {
                     if (s == null || s == brain) continue;
                     var h = s.GetComponent<Health>();
-                    if (h != null && !h.IsDead && !(h.Ragdoll != null && h.Ragdoll.Enemy.HasValue && Enemies.Of(h.Ragdoll.Enemy.Value).IsBoss)) last = false;
+                    var other = h != null && h.Ragdoll != null && h.Ragdoll.Enemy.HasValue ? h.Ragdoll.Enemy.Value : EnemyKind.Skeleton;
+                    // (Ghouls only roll: the floor's guarantee waits for its last other enemy.)
+                    if (h != null && !h.IsDead && other != EnemyKind.Ghoul && !Enemies.Of(other).IsBoss) last = false;
                 }
             var pick = LootRules.Decide(brain.Seed, kind, _things, room, last, _loot, out var why);
             var item = pick.HasValue ? Items.DropOne(arm, pick.Value) : null;

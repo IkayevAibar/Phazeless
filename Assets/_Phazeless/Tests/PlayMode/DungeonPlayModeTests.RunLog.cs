@@ -184,6 +184,12 @@ namespace Phazeless.Tests
             {
                 RunLogSettings.DirectoryForTests = null;
                 if (Application.isBatchMode) Assert.IsNull(RunLogSettings.Folder, "a batch run would write into the player's own folder");
+                // A test's bootstrap (no command line) never writes into the player's folder, batch mode or not (the editor's test runner).
+                var untold = MakeBootstrap(7, noEnemies: true);
+                yield return null;
+                Assert.IsNull(untold.RunLog, "a test without a folder of its own has a run log");
+                Object.Destroy(untold.gameObject);
+                yield return null;
                 RunLogSettings.DirectoryForTests = dir;
                 RunLogSettings.OffForTests = true;
                 Assert.IsNull(RunLogSettings.Folder);

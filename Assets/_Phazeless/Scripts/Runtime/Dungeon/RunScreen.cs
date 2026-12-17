@@ -366,7 +366,7 @@ namespace Phazeless.Dungeon
             }
             y = Mathf.Max(y + 30f, 470f);
             string log = LogPath?.Invoke();
-            if (!string.IsNullOrEmpty(log)) GUI.Label(new Rect(16f, CanvasHeight - 26f, width - 32f, 22f), "Журнал забега: " + log, _small);
+            if (!string.IsNullOrEmpty(log)) GUI.Label(new Rect(16f, CanvasHeight - 62f, width - 32f, 28f), "Журнал забега: " + log, _small); // (above the hint under the buttons)
 
             bool waits = WaitsForHost();
             if (waits)
