@@ -148,7 +148,8 @@ namespace Phazeless.Feedback
         }
 
         /// <summary>How loud it was meant to be, as far as it is not over: for choosing whom to cut off (being turned down does not make a blow less important).</summary>
-        public float Left(int i, double now) => _slots[i].Loud <= 0f ? 0f : Bound(i, now) / SoundSynth.Peak * _slots[i].Wanted / _slots[i].Loud;
+        /// (Two that begin at once: the first keeps its voice. One that has begun gives way to a new one as loud.)
+        public float Left(int i, double now) => _slots[i].Loud <= 0f ? 0f : Bound(i, now) / SoundSynth.Peak * _slots[i].Wanted / _slots[i].Loud * (now > _slots[i].From ? 0.999f : 1f);
 
         public float Loud(int i) => _slots[i].Loud;
 

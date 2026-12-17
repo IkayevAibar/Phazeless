@@ -398,6 +398,8 @@ namespace Phazeless.Tests
             float quiet = 0.1f;
             Assert.AreEqual(-1, pool.Take(0.02, envelope, 1f, ref quiet, out _), "a quiet one cut off a loud one");
             Assert.AreEqual(0, pool.Take(audible * 0.9, envelope, 1f, ref quiet, out _), "the end of a loud one kept a new one out");
+            float same = 0.1f;
+            Assert.AreEqual(0, pool.Take(audible * 0.9 + 0.001, envelope, 1f, ref same, out _), "as loud as the one that just began: the newer wins");
         }
 
         // ------------------------------------------------------------------ clashes, walls

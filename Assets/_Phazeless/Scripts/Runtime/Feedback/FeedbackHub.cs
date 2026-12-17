@@ -361,7 +361,13 @@ namespace Phazeless.Feedback
             // Just here, or put somewhere else: nothing can be told from that.
             if (w.Placed && moved.magnitude < 25f * dt + 0.2f)
             {
-                if (sword != null && !w.Arm.EmptyHanded && !body.IsLimp) Swing(w, ((tip - w.Tip) - moved) / dt, tip, dt);
+                if (sword != null && !w.Arm.EmptyHanded && !body.IsLimp)
+                {
+                    // Where the arm runs here, the blade's own velocity (the same at any frame rate: between two
+                    // physics steps a frame sees no movement); a copy of another peer's only moves from frame to frame.
+                    bool own = w.Arm.isActiveAndEnabled && sword.Body != null && !sword.Body.isKinematic;
+                    Swing(w, own ? sword.TipVelocity - body.Pelvis.linearVelocity : ((tip - w.Tip) - moved) / dt, tip, dt);
+                }
                 else w.Ear.Hear(null, Vector3.zero, 1f, dt, out _);
                 Fall(w, body, -moved.y / dt, dt);
                 moved.y = 0f;
@@ -556,7 +562,7 @@ namespace Phazeless.Feedback
                 }
                 if (rules.Effects)
                 {
-                    if (t.Particles != ParticleKind.None)
+                    if (t.Particles != ParticleKind.None && !merged) // (the other report of it has thrown them)
                     {
                         if (Particles == null) Particles = new FeedbackParticles(transform);
                         e.Emitted = Particles.Emit(t.Particles, t.Point, t.Way, t.Strength, ref _dice, t.Ground != null && t.Ground.HasGround ? t.Ground.GroundPoint.y : float.NegativeInfinity);

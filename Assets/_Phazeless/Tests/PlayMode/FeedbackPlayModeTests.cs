@@ -195,7 +195,8 @@ namespace Phazeless.Tests
             {
                 for (int i = 0; i < 10; i++)
                 {
-                    SwordOf(other).NotifyReplicaClash(Steel(new Vector3(i, 1f, 0f), 4f + i));
+                    // (Each in a place of its own: the same place again within a moment is the same meeting, ClashChain.)
+                    SwordOf(other).NotifyReplicaClash(Steel(new Vector3(2f * i, 1f, 2f * frame), 4f + i));
                     Strike(other, 5f);
                 }
                 yield return null;
@@ -331,7 +332,8 @@ namespace Phazeless.Tests
             {
                 Strike(player, 30f, other.gameObject);
                 Strike(other, 30f, player.gameObject);
-                SwordOf(other).NotifyReplicaClash(new ClashInfo { Point = Vector3.up, Speed = 10f, OnShield = i % 2 == 0, BrokeGuard = i % 3 == 0 });
+                // (Each in a place of its own: the same place again within a moment is the same meeting, ClashChain.)
+                SwordOf(other).NotifyReplicaClash(new ClashInfo { Point = Vector3.up + 2f * i * Vector3.right, Speed = 10f, OnShield = i % 2 == 0, BrokeGuard = i % 3 == 0 });
                 yield return null;
             }
             Assert.That(events.Count(e => e.Heard && e.Emitted > 0), Is.GreaterThan(20));
