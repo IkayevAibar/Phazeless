@@ -304,6 +304,22 @@ namespace Phazeless.Combat
         }
 
         /// <summary>
+        /// Gives back up to <paramref name="amount"/> health to each pool (never above
+        /// <see cref="MaxHealth"/>); a pool that is full stays so. Nothing for the dead (that is
+        /// <see cref="Revive(float)"/>) and for a replica. Returns what the lower pool gained.
+        /// </summary>
+        public float Heal(float amount)
+        {
+            if (IsDead || IsReplica || !(amount > 0f) || !_currentSet) return 0f;
+            float before = Current;
+            _current = Mathf.Min(MaxHealth, Wounds + amount);
+            _daze = Mathf.Min(MaxHealth, Daze + amount);
+            // Both full: it follows MaxHealth again, as before the first hit.
+            if (_current >= MaxHealth && (!HasTwoPools || _daze >= MaxHealth)) _currentSet = false;
+            return Current - before;
+        }
+
+        /// <summary>
         /// Make this a replica (see <see cref="IsReplica"/>) and show the given state. Raises Died
         /// and Revived when <paramref name="dead"/> changes, and holds the body limp while dead,
         /// like the real thing; it never reacts to damage (no stagger, no knockdown, no timer).

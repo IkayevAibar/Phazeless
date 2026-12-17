@@ -103,6 +103,7 @@ namespace Phazeless.Combat
         void OnGUI()
         {
             if (Focus == null || Event.current.type != EventType.Repaint) return;
+            if (ReadInput && PlayerInputReader.TakeKeyClaimed) return; // G is somebody else's now (a reward's altar): no prompt for it here
             var cam = Camera.main;
             if (cam == null) return;
             var at = cam.WorldToScreenPoint(Focus.Center);

@@ -413,9 +413,21 @@ namespace Phazeless.Menu
                 case MenuPage.Duel:
                     return "Бои идут один за другим. Q/E и колесо мыши — камера, Esc — выход в меню.";
                 case MenuPage.Pause:
-                    return Online ? "Совместная игра: мир не остановлен, персонаж стоит." : "Игра остановлена.";
+                {
+                    string state = Online ? "Совместная игра: мир не остановлен, персонаж стоит." : "Игра остановлена.";
+                    var taken = TakenThisRun();
+                    return taken.Count > 0 ? state + "\n\nВзято за забег:\n" + string.Join("\n", taken) : state;
+                }
             }
             return null;
+        }
+
+        /// <summary>What this player took in the run so far (the pause menu lists it); empty outside a run or without rewards.</summary>
+        public static List<string> TakenThisRun()
+        {
+            var rewards = FindAnyObjectByType<Phazeless.Dungeon.RunRewards>();
+            if (rewards == null || !rewards.RewardsOn) return new List<string>();
+            return rewards.Mine.TakenLines();
         }
 
         static string Title(MenuPage page)

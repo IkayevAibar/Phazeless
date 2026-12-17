@@ -26,6 +26,7 @@ namespace Phazeless.Core
         public bool RaiseHeld;        // V: raise a friend who is down (co-op dungeon)
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
+        public bool EscapePressed;    // Esc — read by whoever needs it raw (ReadRaw): no claim takes it away
     }
 
     /// <summary>
@@ -67,7 +68,7 @@ namespace Phazeless.Core
         }
 
         const int NoClaim = int.MinValue;
-        static int s_keyboardClaimFrame = NoClaim, s_pointerClaimFrame = NoClaim, s_allClaimFrame = NoClaim;
+        static int s_keyboardClaimFrame = NoClaim, s_pointerClaimFrame = NoClaim, s_allClaimFrame = NoClaim, s_takeClaimFrame = NoClaim;
         static ButtonOwner s_attack, s_block;
         static Vector2 s_lastFreeMouse;
         static bool s_lastFreeMouseKnown;
@@ -88,6 +89,15 @@ namespace Phazeless.Core
         /// </summary>
         public static void ClaimEverything() => s_allClaimFrame = Time.frameCount;
 
+        /// <summary>
+        /// Something else in the world answers the pick-up key now (a reward's altar in reach) for
+        /// this frame and the next: <see cref="Read"/> returns no <see cref="PlayerInputFrame.TakePressed"/>,
+        /// so G does not also pick up the item lying next to it. The rest of the input is untouched.
+        /// </summary>
+        public static void ClaimTakeKey() => s_takeClaimFrame = Time.frameCount;
+
+        public static bool TakeKeyClaimed => ClaimHolds(s_takeClaimFrame, Time.frameCount);
+
         public static bool KeyboardClaimed => ClaimHolds(s_keyboardClaimFrame, Time.frameCount) || EverythingClaimed;
         public static bool PointerClaimed => ClaimHolds(s_pointerClaimFrame, Time.frameCount) || EverythingClaimed;
         public static bool EverythingClaimed => ClaimHolds(s_allClaimFrame, Time.frameCount);
@@ -95,7 +105,7 @@ namespace Phazeless.Core
         /// <summary>Drop every claim at once, and forget whose the mouse buttons were.</summary>
         public static void ReleaseClaims()
         {
-            s_keyboardClaimFrame = s_pointerClaimFrame = s_allClaimFrame = NoClaim;
+            s_keyboardClaimFrame = s_pointerClaimFrame = s_allClaimFrame = s_takeClaimFrame = NoClaim;
             s_attack = s_block = default;
             s_lastFreeMouseKnown = false;
         }
@@ -106,6 +116,12 @@ namespace Phazeless.Core
 
         /// <summary>This frame's input, less what a UI has claimed.</summary>
         public static PlayerInputFrame Read() => ApplyClaims(ReadDevices());
+
+        /// <summary>
+        /// This frame's keys and buttons as the devices have them, claims or not: for the one that
+        /// made a claim and so must still hear its own keys (the reward cards: G, 1 2 3, Esc).
+        /// </summary>
+        public static PlayerInputFrame ReadRaw() => ReadDevices();
 
         /// <summary>
         /// <paramref name="devices"/> as <see cref="Read"/> would return it under the claims in
@@ -129,6 +145,7 @@ namespace Phazeless.Core
                 f.ShoveDebugPressed = false;
             }
             bool pointer = all || ClaimHolds(s_pointerClaimFrame, frame);
+            if (ClaimHolds(s_takeClaimFrame, frame)) f.TakePressed = false;
             if (pointer) f.Zoom = 0f;
             f.AttackHeld = s_attack.Filter(devices.AttackHeld, pointer, frame);
             f.BlockHeld = s_block.Filter(devices.BlockHeld, pointer, frame);
@@ -165,7 +182,8 @@ namespace Phazeless.Core
             ("Правая кнопка мыши", "ничего: защищается сам, пока ЛКМ отпущена", "блок"),
             ("Q / E", "повернуть камеру", null),
             ("Колесо мыши", "приблизить / отдалить камеру", null),
-            ("G", "поднять подсвеченное оружие, щит или доспех", null),
+            ("G", "поднять подсвеченное оружие, щит или доспех; у алтаря — выбрать награду", null),
+            ("1 / 2 / 3", "выбрать награду (когда открыты карточки)", null),
             ("X", "положить щит", null),
             ("V (держать)", "поднять упавшего друга (стоя рядом с ним)", null),
             ("1 ... 9, 0", "взять оружие по номеру (на арене)", ""),
@@ -195,6 +213,7 @@ namespace Phazeless.Core
                 f.RaiseHeld = kb.vKey.isPressed;
                 f.ToggleLimpPressed = kb.rKey.wasPressedThisFrame;
                 f.ShoveDebugPressed = kb.fKey.wasPressedThisFrame;
+                f.EscapePressed = kb.escapeKey.wasPressedThisFrame;
             }
             if (mouse != null)
             {
@@ -218,6 +237,7 @@ namespace Phazeless.Core
             f.RaiseHeld = Input.GetKey(KeyCode.V);
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
+            f.EscapePressed = Input.GetKeyDown(KeyCode.Escape);
             f.MouseScreen = Input.mousePosition;
             // Pixels, like the Input System path. (The "Mouse X/Y" axes are scaled by their sensitivity setting.)
             f.MouseDelta = Input.mousePositionDelta;

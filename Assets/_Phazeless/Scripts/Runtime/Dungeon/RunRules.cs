@@ -156,6 +156,8 @@ namespace Phazeless.Dungeon
 
         /// <summary>The slot a player counts under (0..3). Offline everybody is 0.</summary>
         public System.Func<Health, int> SlotOf = _ => 0;
+        /// <summary>How fast this player raises a friend (1: in <see cref="RaiseSeconds"/>). Null: 1 for all. (A run's upgrade, see <see cref="RunRewards"/>.)</summary>
+        public System.Func<Health, float> RaiseRate;
         /// <summary>True while a co-op session is on (only what is said changes; the rules do not).</summary>
         public bool Coop { get; set; }
 
@@ -176,6 +178,10 @@ namespace Phazeless.Dungeon
         public event System.Action<RunRules> Changed;
         /// <summary>The run is over (once per run).</summary>
         public event System.Action<RunRules> Over;
+        /// <summary>A new run has begun (<see cref="Restart"/>): its numbers are nothing yet.</summary>
+        public event System.Action<RunRules> Restarted;
+        /// <summary>A player's blow was the last on an enemy that died: (the player, the enemy). Decided here only (offline, the host).</summary>
+        public event System.Action<Health, Health> Killed;
         /// <summary>Somebody who may (alone, or the host) asked for a new run: whoever made the run starts it.</summary>
         public event System.Action<RunRules> NewRunAsked;
 
@@ -242,6 +248,7 @@ namespace Phazeless.Dungeon
             if (Run != null) Run.Halted = false;
             DungeonRun.Log($"run begins seed={seed} floors={Floors}");
             MarkChanged();
+            Restarted?.Invoke(this);
         }
 
         /// <summary>
@@ -405,6 +412,7 @@ namespace Phazeless.Dungeon
                 Record.Players[slot].Kills++;
                 Record.Players[slot].Present = true;
                 MarkChanged();
+                Killed?.Invoke(by, h);
             }
             if (h.Ragdoll != null && h.Ragdoll.Enemy.HasValue && Enemies.Of(h.Ragdoll.Enemy.Value).IsBoss && !BossDown)
             {
@@ -460,7 +468,8 @@ namespace Phazeless.Dungeon
                     RaisesStarted++;
                     DungeonRun.Log($"raise begins down={NameOf(down)} by={NameOf(r.Raiser)}");
                 }
-                r.Progress += dt / Mathf.Max(0.05f, RaiseSeconds);
+                float rate = RaiseRate != null ? Mathf.Max(0.1f, RaiseRate(r.Raiser)) : 1f;
+                r.Progress += dt * rate / Mathf.Max(0.05f, RaiseSeconds);
                 if (r.Progress >= 1f)
                 {
                     _raising.Remove(down);

@@ -124,6 +124,12 @@ namespace Phazeless.Combat
         public SwingTuning SwingRules;
         [Tooltip("How fast this wielder swings (1: as SwingRules and the weapon say).")]
         public float SwingSpeed = 1f;
+        [Tooltip("Times the damage of this wielder's blows, whatever it holds (1: as the weapon says). A run's upgrade.")]
+        public float StrikeBonus = 1f;
+        [Tooltip("Times what this wielder's blows on a weapon or a shield take from that guard and from the poise behind it (1: as the weapon says). A run's upgrade.")]
+        public float GuardBreakBonus = 1f;
+        [Tooltip("Times what a blow on this wielder's own weapon or shield takes from its guard (1: as the weapon says). A run's upgrade.")]
+        public float GuardWearFactor = 1f;
         [Tooltip("Parry opponents' swings while Attack is not held.")]
         public bool AutoParry = true;
         [Tooltip("The share of opponents' swings it reacts to.")]
@@ -518,6 +524,7 @@ namespace Phazeless.Combat
             BlowsAbsorbed++;
             if (onShield) impact *= ShieldRules.DrainFactor;
             else impact *= Sword.Stats.GuardWear;
+            impact *= GuardWearFactor;
             GuardStability = Mathf.Max(0f, GuardStability - impact * Sword.GuardRules.DrainPerImpact);
             if (GuardStability <= Sword.GuardRules.BrokenAt) GuardBroken = true;
         }
@@ -716,9 +723,10 @@ namespace Phazeless.Combat
             if (Committed)
             {
                 Sword.CanDamage = active && !rebounding && Swing.IsLive;
-                Sword.StrikeMultiplier = Swing.DamageMultiplier * Sword.Stats.StrengthOf(Swing.Kind);
+                Sword.StrikeMultiplier = Swing.DamageMultiplier * Sword.Stats.StrengthOf(Swing.Kind) * StrikeBonus;
                 Sword.StrikeKind = Swing.Kind;
             }
+            else Sword.StrikeMultiplier = StrikeBonus;
 
             if (!active)
             {

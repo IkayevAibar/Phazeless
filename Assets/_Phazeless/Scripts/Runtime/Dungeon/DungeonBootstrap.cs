@@ -85,6 +85,11 @@ namespace Phazeless.Dungeon
         public DungeonRun Run { get; private set; }
         /// <summary>The run's end and what is counted on the way.</summary>
         public RunRules Rules { get; private set; }
+        /// <summary>The rewards between rooms: the offers, what each player took.</summary>
+        public RunRewards Rewards { get; private set; }
+        public RewardScreen RewardScreen { get; private set; }
+        [Tooltip("Rewards between rooms (off: -phazelessNoRewards, to compare with the game without them).")]
+        public bool RewardsOn = true;
         /// <summary>The seed was given (command line, test, the scene's own non-zero one): every new run keeps it.</summary>
         public bool SeedPinned { get; private set; }
         /// <summary>What a run begins with: the sword, or -phazelessLoadout (the menu's choice).</summary>
@@ -135,6 +140,7 @@ namespace Phazeless.Dungeon
             if (Seed == 0 && !explicitSeed && RandomSeedWhenZero) Seed = NewSeed(0);
             if (CommandLine.Floors.HasValue) Floors = CommandLine.Floors.Value;
             if (CommandLine.StartFloor.HasValue) StartFloor = CommandLine.StartFloor.Value;
+            if (CommandLine.NoRewards) RewardsOn = false;
             StartHeld = Loadouts.Choice;
 
             Time.fixedDeltaTime = 1f / 60f;
@@ -202,6 +208,16 @@ namespace Phazeless.Dungeon
             var screen = gameObject.AddComponent<RunScreen>();
             screen.Rules = Rules;
             screen.Me = () => follow.Target != null ? follow.Target.GetComponentInParent<Health>() : null;
+            Rewards = gameObject.AddComponent<RunRewards>();
+            Rewards.Run = Run;
+            Rewards.Rules = Rules;
+            Rewards.RewardsOn = RewardsOn;
+            Rewards.Me = screen.Me;
+            Rewards.Hook();
+            screen.Rewards = Rewards;
+            RewardScreen = gameObject.AddComponent<RewardScreen>();
+            RewardScreen.Rewards = Rewards;
+            PlayerCreated += body => { if (!Online) Rewards.ApplyTo(body, 0); };
             if (CommandLine.Any) gameObject.AddComponent<DungeonCli>().Init(this);
 
             BeginRun(); // builds the floor; OnFloorStarted puts the player at its start

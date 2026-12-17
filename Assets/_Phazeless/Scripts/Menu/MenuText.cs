@@ -6,26 +6,7 @@ namespace Phazeless.Menu
     /// <summary>The names the menu shows, in Russian (the log lines keep the English ones).</summary>
     public static class MenuText
     {
-        public static string Of(ItemKind kind)
-        {
-            switch (kind)
-            {
-                case ItemKind.Sword: return "меч";
-                case ItemKind.Mace: return "булава";
-                case ItemKind.Dagger: return "кинжал";
-                case ItemKind.Spear: return "копьё";
-                case ItemKind.Greatsword: return "двуручный меч";
-                case ItemKind.Halberd: return "алебарда";
-                case ItemKind.Axe: return "топор";
-                case ItemKind.Fists: return "кулаки";
-                case ItemKind.PaddedCoat: return "стёганка";
-                case ItemKind.Mail: return "кольчуга";
-                case ItemKind.Breastplate: return "кираса";
-                case ItemKind.Helmet: return "шлем";
-                case ItemKind.Shield: return "щит";
-                default: return kind.Name();
-            }
-        }
+        public static string Of(ItemKind kind) => ItemWords.Of(kind);
 
         public static string Of(Loadout loadout) => Of(loadout.Weapon()) + (loadout.HasShield() ? " и щит" : "");
 
