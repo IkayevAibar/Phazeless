@@ -81,6 +81,15 @@ namespace Phazeless.Sandbox
         /// <summary>The follow camera this arena uses (the main camera's).</summary>
         public FollowCamera FollowCamera { get; private set; }
 
+        /// <summary>
+        /// What the offline skeletons hold (the main menu's training arena chooses it; the sword
+        /// unless told). What they wear is <see cref="ArmourSettings.SandboxSkeleton"/>.
+        /// </summary>
+        public static Loadout SkeletonLoadout = Loadout.Sword;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => SkeletonLoadout = Loadout.Sword;
+
         readonly List<Rigidbody> _crates = new List<Rigidbody>();
         readonly List<GameObject> _skeletons = new List<GameObject>();
         readonly Collider[] _overlap = new Collider[1];
@@ -243,7 +252,7 @@ namespace Phazeless.Sandbox
             var skeleton = new GameObject(index == 0 ? "Skeleton" : "Skeleton " + (index + 1));
             MoveToOwnScene(skeleton);
             skeleton.transform.SetPositionAndRotation(feet, rotation);
-            SkeletonBuilder.Build(skeleton, SkeletonSeed(index), SkeletonHealth, wears: ArmourSettings.SandboxSkeleton);
+            SkeletonBuilder.Build(skeleton, SkeletonSeed(index), SkeletonHealth, loadout: SkeletonLoadout, wears: ArmourSettings.SandboxSkeleton);
             skeleton.GetComponent<Health>().RespawnDelay = Mathf.Max(0f, SkeletonRespawnDelay);
             _skeletons.Add(skeleton);
             return skeleton;

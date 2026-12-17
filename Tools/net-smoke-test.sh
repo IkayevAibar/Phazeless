@@ -30,7 +30,7 @@
 # (In the Committed combat mode, the default, an idle player parries by itself until its guard is
 # worn down: the skeleton needs most of a minute for it, hence the long waits of these two rounds.)
 # Those four rounds are the sandbox's: every process there gets -phazelessSandbox (the built game
-# starts in the Dungeon scene).
+# starts in the Menu scene, which goes on into the Dungeon scene with any -phazeless... option).
 # A fifth round is the dungeon's (no -phazelessSandbox): a host and client E, both played by
 # -phazelessAutopilot, clear a three-room floor of seed 12 together with their swords and go
 # down the exit; client F joins late, after the first room is clear, and stands at the start.
@@ -121,7 +121,8 @@ wait_exit() { # wait_exit <pid> <seconds> <name>
 
 launch() { # launch <log name> <args...>
   local log="$OUT/$1.log"; shift
-  # -phazelessSandbox: the built game starts in the Dungeon scene; every round here is the sandbox's.
+  # -phazelessSandbox: the built game starts in the Menu scene, which goes straight on into the Dungeon
+  # scene when given any -phazeless... option, and that one into the sandbox; every round here is the sandbox's.
   "$EXE" -batchmode -nographics -logFile "$(winpath "$log")" -phazelessSandbox "$@" >/dev/null 2>&1 &
   PIDS+=($!)
   LAST_PID=$!
