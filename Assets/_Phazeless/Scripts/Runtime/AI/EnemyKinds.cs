@@ -213,8 +213,8 @@ namespace Phazeless.AI
                     t.FriendSpace = 1.9f;
                     return t;
                 },
-                // Mostly a mace, now and then its bare fists.
-                Holds = new[] { Loadout.Mace, Loadout.Mace, Loadout.Fists },
+                // A mace (bare fists are not a thing one holds: Loadouts.All, what is dropped).
+                Holds = new[] { Loadout.Mace },
                 WalkSpeed = 1.8f, RunSpeed = 3.2f, SwingSpeed = BruteTuning.SwingSpeed,
             },
         };

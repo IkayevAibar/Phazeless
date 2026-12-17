@@ -62,6 +62,9 @@ namespace Phazeless.AI
         /// </summary>
         public const float ShortestWindUp = 0.25f;
 
+        /// <summary>The share of a row's extra damage the boss gets (its moves are its difficulty; with all of it, a fencer of 100 health lasted 15 s).</summary>
+        public const float BossDamageShare = 0.4f;
+
         // By floor: 1, 2, 3, 4, 5 (the boss's).
         static readonly float[] NormalSkill = { 0.3f, 0.38f, 0.46f, 0.54f, 0.6f };
         static readonly float[] NormalHealth = { 1f, 1.1f, 1.2f, 1.35f, 1.5f };
@@ -194,7 +197,9 @@ namespace Phazeless.AI
             if (row.Skill >= 0f) brain.Skill = row.Skill;
             if (health != null && row.Health != 1f) health.MaxHealth *= row.Health;
             if (row.SwingSpeed != 1f && Enemies.Of(brain.Kind).SwingGrows) brain.SwingSpeed *= row.SwingSpeed;
-            if (row.Damage != 1f && brain.TryGetComponent<SwordArmController>(out var arm)) arm.StrikeBonus = row.Damage;
+            // The boss takes only a share of the row's extra damage: its moves are what makes it harder.
+            float damage = Enemies.Of(brain.Kind).IsBoss ? 1f + (row.Damage - 1f) * BossDamageShare : row.Damage;
+            if (damage != 1f && brain.TryGetComponent<SwordArmController>(out var arm)) arm.StrikeBonus = damage;
             brain.Pressure = row;
         }
     }

@@ -283,6 +283,26 @@ namespace Phazeless.Tests
             };
         }
 
+        /// <summary>
+        /// The fencer (<see cref="Duel"/>), that also does what a person who sees the glint would: while
+        /// the boss winds up a slam, a sweep or a lunge it gets out of reach, and comes back after.
+        /// </summary>
+        static System.Func<float, CharacterIntent> ReadTheCues(Fighter who, Fighter foe, System.Func<float, CharacterIntent> fencing)
+        {
+            return dt =>
+            {
+                var intent = fencing(dt);
+                var move = foe.Brain.CurrentMove;
+                bool coming = (move == EnemyMove.Slam || move == EnemyMove.Sweep) && foe.Brain.Phase == SkeletonPhase.WindUp;
+                if (!coming) return intent;
+                var away = who.Position - foe.Position;
+                away.y = 0f;
+                if (away.magnitude > 3.2f) return intent;
+                away.Normalize();
+                return new CharacterIntent { HasAim = true, AimPoint = foe.Position, Move = new Vector2(away.x, away.z), Run = true };
+            };
+        }
+
         IEnumerator FightTheWardenAt(DifficultyRow row, Loadout with, string how, int seeds, System.Action<BossFights> done, List<string> lines)
         {
             var r = new BossFights();
@@ -293,7 +313,7 @@ namespace Phazeless.Tests
                 warden.Brain.World = new OpenWorld();
                 var player = MakeHolding(with, "Player", new Vector3(0.3f * ((seed % 3) - 1), 0f, 4f), 180f, Faction.Players);
                 player.Health.Takes = CombatSettings.Active.PlayerTakes.Clone();
-                player.Feed.Source = how == "pokes" ? Poke(player, warden) : Duel(player, warden);
+                player.Feed.Source = how == "pokes" ? Poke(player, warden) : how == "reads the cues" ? ReadTheCues(player, warden, Duel(player, warden)) : Duel(player, warden);
                 double began = Time.timeAsDouble;
                 yield return RunUntil(() => player.Health.IsDead || warden.Health.IsDead, 120f);
                 float seconds = (float)(Time.timeAsDouble - began);
@@ -318,7 +338,7 @@ namespace Phazeless.Tests
             var lines = new List<string>();
             var summary = new List<string>();
             foreach (var d in new[] { Difficulty.Calm, Difficulty.Normal, Difficulty.Brutal })
-                foreach (var (with, how) in new[] { (Loadout.Sword, "duels"), (Loadout.Mace, "duels"), (Loadout.Spear, "pokes") })
+                foreach (var (with, how) in new[] { (Loadout.Sword, "duels"), (Loadout.Mace, "duels"), (Loadout.Sword, "reads the cues"), (Loadout.Mace, "reads the cues"), (Loadout.Spear, "pokes") })
                 {
                     BossFights r = default;
                     yield return FightTheWardenAt(DifficultyTable.Row(d, 4), with, how, 10, x => r = x, lines);
