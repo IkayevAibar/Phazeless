@@ -1,6 +1,71 @@
 # Credits for recorded sounds
 
-One line per file under Resources/Sounds: `Kind/file name` - author - licence - where it came from.
-A test checks that every recording is named here.
+Every recording under Resources/Sounds, where it was cut from, who made it, the licence and where it is published.
+All are CC0 (public domain): credit is not required; we give it anyway. Cut by Tools/sound-bank/cut_sounds.py.
 
-(None yet: every sound is made by SoundSynth.)
+Medieval sound effects - Weapon impacts (1 of 2) - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Medieval sound effects - Weapon impacts (2 of 2) - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+RPG Sound Pack - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+
+BladeOnBlade/light_1.wav - from "Spear Norse Sword Blade on Blade.wav" at 0.70 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+BladeOnBlade/light_2.wav - from "Sabre Norse Sword Blade on Blade.wav" at 14.15 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+BladeOnBlade/firm_1.wav - from "Spear Norse Sword Blade on Blade.wav" at 3.08 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+BladeOnBlade/firm_2.wav - from "Seax Norse Sword Blade on Blade.wav" at 10.06 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+BladeOnBlade/hard_1.wav - from "Seax Norse Sword Blade on Blade.wav" at 0.16 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+BladeOnBlade/hard_2.wav - from "Sabre Norse Sword Blade on Blade.wav" at 13.39 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+BladeOnBlade/heavy_1.wav - from "Mace Seax Blade.wav" at 2.48 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+BladeOnBlade/heavy_2.wav - from "Axe Sabre Blade on Blade.wav" at 2.76 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+GuardBroken/take_1.wav - from "Mace Sabre Blade.wav" at 2.13 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+GuardBroken/take_2.wav - from "Mace Seax Blade.wav" at 1.80 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+GuardBroken/take_3.wav - from "Axe Sabre Blade on Blade.wav" at 5.86 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+GuardBroken/take_4.wav - from "Axe Norse Sword Blade on Blade.wav" at 5.87 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/light_1.wav - from "Spear Sabre Haft on Hilt.wav" at 4.08 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/light_2.wav - from "Dagger Spear Blade on Haft.wav" at 4.06 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/firm_1.wav - from "Spear Spear Blade on Haft.wav" at 1.65 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/firm_2.wav - from "Seax Spear Blade on Haft.wav" at 0.11 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/hard_1.wav - from "Spear Katana Haft on Blade.wav" at 7.41 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/hard_2.wav - from "Spear Spear Haft on Haft.wav" at 4.87 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/heavy_1.wav - from "Axe Norse Sword Haft on Blade.wav" at 2.61 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+Wood/heavy_2.wav - from "Axe Sabre Haft on Blade.wav" at 2.84 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/light_1.wav - from "Axe Spear Blade on haft.wav" at 2.83 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/light_2.wav - from "Dagger Axe Blade on Haft.wav" at 2.76 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/firm_1.wav - from "Seax Spear Blade on Haft.wav" at 1.24 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/firm_2.wav - from "Seax Axe Blade on Haft.wav" at 5.32 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/hard_1.wav - from "Dagger Spear Blade on Haft.wav" at 0.49 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/hard_2.wav - from "Seax Axe Blade on Haft.wav" at 6.66 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/heavy_1.wav - from "Seax Spear Blade on Haft.wav" at 7.88 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnShield/heavy_2.wav - from "Dagger Spear Blade on Haft.wav" at 5.84 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/light_1.wav - from "Sabre Norse Sword Hilt on Blade.wav" at 14.15 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/light_2.wav - from "Sabre Katana Hilt on Blade.wav" at 10.28 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/firm_1.wav - from "Sabre Norse Sword Hilt on Blade.wav" at 6.24 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/firm_2.wav - from "Sabre Katana Hilt on Blade.wav" at 1.18 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/hard_1.wav - from "Sabre Norse Sword Hilt on Blade.wav" at 0.44 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/hard_2.wav - from "Spear Sabre Blade on Hilt.wav" at 1.38 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/heavy_1.wav - from "Sabre Katana Hilt on Blade.wav" at 4.85 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnPlate/heavy_2.wav - from "Spear Sabre Blade on Hilt.wav" at 4.86 s - Ben Jaszczak & Brian Nelson (Still North Media) - CC0 - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+OnMail/take_1.wav - from "chainmail1.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+OnMail/take_2.wav - from "chainmail2.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+OnPadding/take_1.wav - from "cloth-heavy.wav" at 0.02 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+OnPadding/take_2.wav - from "cloth.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+OnPadding/take_3.wav - from "armor-light.wav" at 0.00 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+ItemDrop/take_1.wav - from "metal-small1.wav" at 0.00 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+ItemDrop/take_2.wav - from "metal-small2.wav" at 0.00 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+ItemDrop/take_3.wav - from "metal-small3.wav" at 0.02 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+ItemDrop/take_4.wav - from "metal-ringing.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+PickUp/take_1.wav - from "sword-unsheathe.wav" at 0.00 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+PickUp/take_2.wav - from "sword-unsheathe5.wav" at 0.02 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+PickUp/take_3.wav - from "sword-unsheathe2.wav" at 0.02 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+PickUp/take_4.wav - from "sword-unsheathe4.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingLight/take_1.wav - from "swing.wav" at 0.03 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingLight/take_2.wav - from "swing2.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingLight/take_3.wav - from "swing3.wav" at 0.03 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingMedium/take_1.wav - from "swing.wav" at 0.03 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingMedium/take_2.wav - from "swing2.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingMedium/take_3.wav - from "swing3.wav" at 0.03 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingHeavy/take_1.wav - from "swing.wav" at 0.03 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingHeavy/take_2.wav - from "swing2.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+SwingHeavy/take_3.wav - from "swing3.wav" at 0.03 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+GhoulDeath/take_1.wav - from "mnstr5.wav" at 0.02 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+GhoulDeath/take_2.wav - from "mnstr11.wav" at 0.01 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+GhoulDeath/take_3.wav - from "mnstr9.wav" at 0.03 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack
+GhoulDeath/take_4.wav - from "mnstr14.wav" at 0.04 s - artisticdude - CC0 - https://opengameart.org/content/rpg-sound-pack

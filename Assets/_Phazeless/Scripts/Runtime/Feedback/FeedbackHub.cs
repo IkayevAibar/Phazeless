@@ -502,8 +502,7 @@ namespace Phazeless.Feedback
                 case SoundKind.Fall: return 0.6f;
                 case SoundKind.FleshBlunt: return 0.75f;
                 case SoundKind.FleshPierce: return 0.75f;
-                case SoundKind.BladeOnBlade: return 0.85f;
-                case SoundKind.Wood: return 0.9f;
+                // (Blade on blade and on a shaft are recorded: sharp and short, they are as loud as anything is.)
                 default: return 1f;
             }
         }

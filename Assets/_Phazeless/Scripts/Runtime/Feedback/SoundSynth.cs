@@ -90,38 +90,58 @@ namespace Phazeless.Feedback
             float tone = d.Around(1f, 0.07f), length = d.Around(1f, 0.1f);
             var b = new Blow(force, variant);
             float[] s;
-            float wet;
             switch (kind)
             {
-                case SoundKind.SwingLight: s = Swing(ref d, 0.17f * length, 1500f * tone, 2.2f); wet = 0.04f; break;
-                case SoundKind.SwingMedium: s = Swing(ref d, 0.27f * length, 900f * tone, 1.9f); wet = 0.04f; break;
-                case SoundKind.SwingHeavy: s = Swing(ref d, 0.42f * length, 480f * tone, 1.6f); wet = 0.04f; break;
-                case SoundKind.BoneBlunt: s = Bone(ref d, b, tone, cut: 0f, pierce: 0f); wet = 0.12f; break;
-                case SoundKind.BoneCut: s = Bone(ref d, b, tone, cut: 1f, pierce: 0f); wet = 0.12f; break;
-                case SoundKind.BonePierce: s = Bone(ref d, b, tone, cut: 0f, pierce: 1f); wet = 0.12f; break;
-                case SoundKind.FleshBlunt: s = Flesh(ref d, b, tone, thud: 0.9f, wet: 0.9f, slice: 0f); wet = 0.08f; break;
-                case SoundKind.FleshCut: s = Flesh(ref d, b, tone, thud: 0.45f, wet: 0.9f, slice: 0.8f); wet = 0.08f; break;
-                case SoundKind.FleshPierce: s = Flesh(ref d, b, 1.2f * tone, thud: 0.5f, wet: 1f, slice: 0.45f); wet = 0.08f; break;
-                case SoundKind.BladeOnBlade: s = BladeOnBlade(ref d, b); wet = 0.16f; break;
-                case SoundKind.OnShield: s = Shield(ref d, b, tone); wet = 0.13f; break;
-                case SoundKind.Wood: s = Shaft(ref d, b, tone); wet = 0.12f; break;
-                case SoundKind.OnMail: s = Mail(ref d, b); wet = 0.12f; break;
-                case SoundKind.OnPlate: s = Plate(ref d, b, tone); wet = 0.14f; break;
-                case SoundKind.OnPadding: s = Padding(ref d, b, tone); wet = 0.07f; break;
-                case SoundKind.Scrape: s = Scrape(ref d, 0.3f * length, 1f, 0.6f); wet = 0.12f; break;
-                case SoundKind.GuardBroken: s = Broken(ref d); wet = 0.16f; break;
-                case SoundKind.Fall: s = Fall(ref d, 0.5f * length, tone); wet = 0.12f; break;
-                case SoundKind.SkeletonDeath: s = Rattle(ref d, 1f * length, tone); wet = 0.1f; break;
-                case SoundKind.GhoulDeath: s = Growl(ref d, 0.95f * length, tone); wet = 0.1f; break;
-                case SoundKind.Footstep: s = Step(ref d, 0.1f * length, tone); wet = 0.06f; break;
-                case SoundKind.PickUp: s = PickUp(ref d, 0.26f * length, tone); wet = 0.06f; break;
-                case SoundKind.ItemDrop: s = Clatter(ref d, 0.6f * length); wet = 0.12f; break;
-                default: s = Grind(ref d, 1f, tone); wet = 0.1f; break;
+                case SoundKind.SwingLight: s = Swing(ref d, 0.17f * length, 1500f * tone, 2.2f); break;
+                case SoundKind.SwingMedium: s = Swing(ref d, 0.27f * length, 900f * tone, 1.9f); break;
+                case SoundKind.SwingHeavy: s = Swing(ref d, 0.42f * length, 480f * tone, 1.6f); break;
+                case SoundKind.BoneBlunt: s = Bone(ref d, b, tone, cut: 0f, pierce: 0f); break;
+                case SoundKind.BoneCut: s = Bone(ref d, b, tone, cut: 1f, pierce: 0f); break;
+                case SoundKind.BonePierce: s = Bone(ref d, b, tone, cut: 0f, pierce: 1f); break;
+                case SoundKind.FleshBlunt: s = Flesh(ref d, b, tone, thud: 0.9f, wet: 0.9f, slice: 0f); break;
+                case SoundKind.FleshCut: s = Flesh(ref d, b, tone, thud: 0.45f, wet: 0.9f, slice: 0.8f); break;
+                case SoundKind.FleshPierce: s = Flesh(ref d, b, 1.2f * tone, thud: 0.5f, wet: 1f, slice: 0.45f); break;
+                case SoundKind.BladeOnBlade: s = BladeOnBlade(ref d, b); break;
+                case SoundKind.OnShield: s = Shield(ref d, b, tone); break;
+                case SoundKind.Wood: s = Shaft(ref d, b, tone); break;
+                case SoundKind.OnMail: s = Mail(ref d, b); break;
+                case SoundKind.OnPlate: s = Plate(ref d, b, tone); break;
+                case SoundKind.OnPadding: s = Padding(ref d, b, tone); break;
+                case SoundKind.Scrape: s = Scrape(ref d, 0.3f * length, 1f, 0.6f); break;
+                case SoundKind.GuardBroken: s = Broken(ref d); break;
+                case SoundKind.Fall: s = Fall(ref d, 0.5f * length, tone); break;
+                case SoundKind.SkeletonDeath: s = Rattle(ref d, 1f * length, tone); break;
+                case SoundKind.GhoulDeath: s = Growl(ref d, 0.95f * length, tone); break;
+                case SoundKind.Footstep: s = Step(ref d, 0.1f * length, tone); break;
+                case SoundKind.PickUp: s = PickUp(ref d, 0.26f * length, tone); break;
+                case SoundKind.ItemDrop: s = Clatter(ref d, 0.6f * length); break;
+                default: s = Grind(ref d, 1f, tone); break;
             }
-            s = Room(s, wet);
+            s = Room(s, WetOf(kind));
             Finish(s);
             return s;
         }
+
+        /// <summary>How much of the room is heard with a kind (<see cref="Room"/>).</summary>
+        public static float WetOf(SoundKind kind)
+        {
+            switch (kind)
+            {
+                case SoundKind.SwingLight: case SoundKind.SwingMedium: case SoundKind.SwingHeavy: return 0.04f;
+                case SoundKind.BoneBlunt: case SoundKind.BoneCut: case SoundKind.BonePierce: case SoundKind.Wood: case SoundKind.OnMail: case SoundKind.Scrape: case SoundKind.Fall: case SoundKind.ItemDrop: return 0.12f;
+                case SoundKind.FleshBlunt: case SoundKind.FleshCut: case SoundKind.FleshPierce: return 0.08f;
+                case SoundKind.BladeOnBlade: case SoundKind.GuardBroken: return 0.16f;
+                case SoundKind.OnShield: return 0.13f;
+                case SoundKind.OnPlate: return 0.14f;
+                case SoundKind.OnPadding: return 0.07f;
+                case SoundKind.SkeletonDeath: case SoundKind.GhoulDeath: return 0.1f;
+                case SoundKind.Footstep: case SoundKind.PickUp: return 0.06f;
+                default: return 0.1f;
+            }
+        }
+
+        /// <summary>A recording, or anything else, in the same room as the made sounds of this kind: the tail added, nothing else changed.</summary>
+        public static float[] InRoom(float[] dry, SoundKind kind) => Room(dry, WetOf(kind));
 
         /// <summary>What a force means to the layers.</summary>
         readonly struct Blow

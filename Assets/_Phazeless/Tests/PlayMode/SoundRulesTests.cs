@@ -297,7 +297,7 @@ namespace Phazeless.Tests
         {
             try
             {
-                SoundBank.Forget();
+                SoundBank.Forget(folders: false);
                 SoundBank.Record(SoundKind.OnMail, null, FakeRecording(1, 44100, 0f), 1, 44100, "OnMail/test_a");
                 SoundBank.Record(SoundKind.OnMail, null, FakeRecording(2, 22050, 0f), 2, 22050, "OnMail/test_b");
                 SoundBank.Record(SoundKind.OnPlate, Force.Heavy, FakeRecording(1, 44100, 0f), 1, 44100, "OnPlate/heavy_test");
@@ -313,8 +313,105 @@ namespace Phazeless.Tests
                 Assert.AreEqual(SoundSynth.Rate, mail.Clip.frequency);
                 Assert.That(mail.Audible, Is.GreaterThan(0.05f).And.LessThan(mail.Clip.length + 1e-3f));
             }
-            finally { SoundBank.Forget(); }
+            finally { SoundBank.Forget(folders: false); }
             Assert.IsNull(SoundBank.Get(SoundKind.OnMail, Force.Hard, 0).Recording, "forgotten");
+            SoundBank.Forget();
+        }
+
+        /// <summary>
+        /// Every clip bank.txt lists is in the build, credited, and plays for its kind and force, as it is
+        /// said to (alone, or on the made sound); a light blow plays a light take, a hard one a hard take
+        /// (the tool files them so, by how loud each was in its recording).
+        /// </summary>
+        [Test]
+        public void Sounds_EveryListedRecording_IsInTheBuild_Credited_AndPlaysForItsKindAndForce()
+        {
+            SoundBank.Forget();
+            try
+            {
+                var list = SoundBank.ReadList();
+                var credits = Resources.Load<TextAsset>(SoundBank.Credits).text;
+                string log = "";
+                Assert.That(list.Count, Is.GreaterThanOrEqualTo(40), "bank.txt is missing or nearly empty");
+                CollectionAssert.IsEmpty(SoundBank.Missing, "listed, and not in the build");
+                foreach (var l in list)
+                {
+                    string name = $"{l.Kind}/{System.IO.Path.GetFileNameWithoutExtension(l.File)}";
+                    StringAssert.Contains(name, credits, "not credited");
+                    for (int f = 0; f < SoundSynth.Forces; f++)
+                    {
+                        if ((l.Force >= 0 && l.Force != f) || (!SoundSynth.IsStruck(l.Kind) && f != (int)Force.Firm)) continue;
+                        var sounds = Enumerable.Range(0, SoundSynth.Variants).Select(v => SoundBank.Get(l.Kind, (Force)f, v)).ToList();
+                        Assert.IsTrue(sounds.Any(x => x.Recording == name), $"{name} is never played for a {(Force)f} {l.Kind}");
+                        Assert.IsTrue(sounds.Where(x => x.Recording == name).All(x => x.Layered == l.Layer), $"{name}: {(l.Layer ? "layered" : "alone")} is what bank.txt says");
+                    }
+                }
+                foreach (SoundKind kind in System.Enum.GetValues(typeof(SoundKind)))
+                {
+                    var from = SoundBank.Get(kind, Force.Hard, 0);
+                    log += $" {kind}: {(from.Recording == null ? "made" : from.Layered ? "layered" : "recorded")};";
+                }
+                Debug.Log($"[TEST] sounds, the bank: {list.Count} recordings;" + log);
+                foreach (var kind in new[] { SoundKind.BladeOnBlade, SoundKind.Wood })
+                {
+                    float Peak(Force f)
+                    {
+                        float most = 0f;
+                        for (int v = 0; v < SoundSynth.Variants; v++)
+                        {
+                            var sound = SoundBank.Get(kind, f, v);
+                            StringAssert.StartsWith($"{kind}/{f.ToString().ToLowerInvariant()}_", sound.Recording, $"a {f} blow plays another force's take");
+                            var data = new float[sound.Clip.samples];
+                            sound.Clip.GetData(data, 0);
+                            most += data.Max(Mathf.Abs) / SoundSynth.Variants;
+                        }
+                        return most;
+                    }
+                    float light = Peak(Force.Light), hard = Peak(Force.Hard);
+                    var loudness = new List<float>();
+                    for (int f = 0; f < SoundSynth.Forces; f++)
+                        for (int v = 0; v < SoundSynth.Variants; v++)
+                        {
+                            var clip = SoundBank.Get(kind, (Force)f, v).Clip;
+                            var data = new float[clip.samples];
+                            clip.GetData(data, 0);
+                            loudness.Add(SoundMix.Loudness(data));
+                        }
+                    Assert.That(loudness.Max() / loudness.Min(), Is.LessThan(1.05f), $"{kind}: its takes are not all as loud (the force must be heard by how the hub plays it)");
+                    // (Which take is light was decided by the tool from how loud it was in its recording; evened, their peaks say only how sharp they are.)
+                    Debug.Log($"[TEST] sounds, {kind}: light takes peak at {light:F2}, hard ones at {hard:F2}, all as loud");
+                }
+            }
+            finally { SoundBank.Forget(); }
+        }
+
+        /// <summary>What the bank plays from a recording: no click at either end, never past the peak, in the room.</summary>
+        [Test]
+        public void Sounds_FromRecordings_BeginAndEndQuietly_AndNeverPassThePeak()
+        {
+            SoundBank.Forget();
+            try
+            {
+                int n = 0;
+                foreach (SoundKind kind in System.Enum.GetValues(typeof(SoundKind)))
+                    for (int f = 0; f < SoundSynth.Forces; f++)
+                        for (int v = 0; v < SoundSynth.Variants; v++)
+                        {
+                            var sound = SoundBank.Get(kind, (Force)f, v);
+                            if (sound.Recording == null) continue;
+                            var s = new float[sound.Clip.samples];
+                            sound.Clip.GetData(s, 0);
+                            string what = $"{kind} {(Force)f} {v} ({sound.Recording})";
+                            Assert.That(s.Max(Mathf.Abs), Is.LessThanOrEqualTo(SoundSynth.Peak + 1e-4f), what);
+                            Assert.That(Mathf.Abs(s[0]), Is.LessThan(0.01f), what + " clicks at its beginning");
+                            Assert.That(Mathf.Abs(s[s.Length - 1]), Is.LessThan(1e-3f), what + " clicks at its end");
+                            Assert.That((float)s.Length / SoundSynth.Rate, Is.GreaterThan(SoundSynth.Tail), what + ": no room after it");
+                            n++;
+                        }
+                Debug.Log($"[TEST] sounds: {n} clips from recordings, all quiet at both ends");
+                Assert.That(n, Is.GreaterThan(50));
+            }
+            finally { SoundBank.Forget(); }
         }
 
         /// <summary>Every recording in the project is in a kind's folder and named in CREDITS (none yet, but when there are).</summary>

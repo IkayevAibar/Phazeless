@@ -104,11 +104,64 @@ namespace Phazeless.Feedback
             int fadeIn = Mathf.Min(length / 4, SoundSynth.Rate / 1000), fadeOut = Mathf.Min(length / 3, SoundSynth.Rate / 60);
             for (int i = 0; i < length; i++)
                 s[i] *= Mathf.Min(1f, (float)i / Mathf.Max(1, fadeIn)) * Mathf.SmoothStep(0f, 1f, (float)(length - 1 - i) / Mathf.Max(1, fadeOut));
+            return Level(s, loudness) ? s : null;
+        }
+
+        /// <summary>
+        /// All of a kind's clips as loud as the softest of them (only ever turned down): the force of a blow
+        /// is heard by how loud the hub plays it and by what is in the take, not by which take happens to be
+        /// louder (a light take rings more for its peak than a hard one).
+        /// </summary>
+        public static void Even(System.Collections.Generic.IList<float[]> clips)
+        {
+            float least = float.MaxValue;
+            foreach (var c in clips) if (c != null) least = Mathf.Min(least, Loudness(c));
+            if (least == float.MaxValue || least <= 0f) return;
+            foreach (var c in clips)
+            {
+                if (c == null) continue;
+                float gain = least / Loudness(c);
+                for (int i = 0; i < c.Length; i++) c[i] *= gain;
+            }
+        }
+
+        /// <summary>As loud as <paramref name="loudness"/> (<see cref="Loudness"/>), but never past <see cref="SoundSynth.Peak"/>. False if there is nothing in it.</summary>
+        public static bool Level(float[] s, float loudness)
+        {
             float loud = Loudness(s), most = 0f;
             foreach (float x in s) most = Mathf.Max(most, Mathf.Abs(x));
-            if (loud < 1e-6f || most < 1e-6f) return null;
+            if (loud < 1e-6f || most < 1e-6f) return false;
             float gain = Mathf.Min(loudness / loud, SoundSynth.Peak / most);
-            for (int i = 0; i < length; i++) s[i] *= gain;
+            for (int i = 0; i < s.Length; i++) s[i] *= gain;
+            return true;
+        }
+
+        /// <summary>
+        /// What the bank plays for a recording of a kind (<see cref="SoundBank"/>), next to the made sound
+        /// of the same kind, force and variant: either the recording alone, or (<paramref name="layer"/>)
+        /// the recording on top of the made sound at <paramref name="gain"/> of its loudness. It is the
+        /// sharp, real part; the made one gives the weight and the body. Either way it is in the same room
+        /// (<see cref="SoundSynth.InRoom"/>), ends as softly as the made ones, and peaks where they peak
+        /// (<see cref="SoundSynth.Peak"/>; how loud it is played is the hub's business, as for them: a
+        /// short sharp take is not turned up to a long ringing one's loudness, which would make a light
+        /// take as loud as a hard one). Null if there is nothing in the recording.
+        /// </summary>
+        public static float[] Combine(SoundKind kind, float[] made, float[] data, int channels, int rate, bool layer, float gain)
+        {
+            float target = Loudness(made);
+            var recording = Import(data, channels, rate, target);
+            if (recording == null) return null;
+            if (layer) for (int i = 0; i < recording.Length; i++) recording[i] *= gain;
+            var wet = SoundSynth.InRoom(recording, kind);
+            var s = layer ? new float[Mathf.Max(made.Length, wet.Length)] : wet;
+            if (layer)
+                for (int i = 0; i < s.Length; i++) s[i] = (i < made.Length ? made[i] : 0f) + (i < wet.Length ? wet[i] : 0f);
+            int fadeOut = Mathf.Min(s.Length / 3, SoundSynth.Rate / 60);
+            for (int i = 0; i < fadeOut; i++) s[s.Length - 1 - i] *= Mathf.SmoothStep(0f, 1f, (float)i / fadeOut);
+            float most = 0f;
+            foreach (float x in s) most = Mathf.Max(most, Mathf.Abs(x));
+            if (most < 1e-6f) return null;
+            for (int i = 0; i < s.Length; i++) s[i] *= SoundSynth.Peak / most;
             return s;
         }
     }
