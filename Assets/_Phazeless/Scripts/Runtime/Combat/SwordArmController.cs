@@ -726,7 +726,6 @@ namespace Phazeless.Combat
                 Sword.StrikeMultiplier = Swing.DamageMultiplier * Sword.Stats.StrengthOf(Swing.Kind) * StrikeBonus;
                 Sword.StrikeKind = Swing.Kind;
             }
-            else Sword.StrikeMultiplier = StrikeBonus;
 
             if (!active)
             {

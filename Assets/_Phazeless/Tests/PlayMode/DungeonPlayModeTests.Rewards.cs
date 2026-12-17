@@ -289,6 +289,148 @@ namespace Phazeless.Tests
             AssertNoErrors("quick hands");
         }
 
+        static GameObject Upgraded(string name, Vector3 at, params (UpgradeId Id, int Count)[] upgrades)
+        {
+            var f = MakeCharacter(name, at, 0f, Faction.Players);
+            var set = new UpgradeSet();
+            foreach (var (id, n) in upgrades) set.Set(id, n);
+            if (!set.IsEmpty) PlayerUpgrades.Apply(f.Go, set);
+            return f.Go;
+        }
+
+        /// <summary>
+        /// The upgrades that change how a body takes a fight, on two bodies side by side, one
+        /// without: the same blow does less (tough skin) or shakes less (sure feet), poise comes
+        /// back sooner (second wind), a blow on the guard wears it less (steady guard), the same
+        /// walk goes further (light step).
+        /// </summary>
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Rewards_Upgrades_ActInTheFight_TheSameBlow_TheSameWalk()
+        {
+            // A floor to stand and walk on (the test's scene is empty).
+            var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            ground.name = "Ground";
+            ground.transform.position = new Vector3(0f, -0.5f, 0f);
+            ground.transform.localScale = new Vector3(40f, 1f, 40f);
+            Physics.SyncTransforms();
+            var plain = Upgraded("Plain", new Vector3(-6f, 0f, 0f));
+            var tough = Upgraded("Tough", new Vector3(-3f, 0f, 0f), (UpgradeId.ToughSkin, 2));
+            var sure = Upgraded("Sure", new Vector3(0f, 0f, 0f), (UpgradeId.SureFeet, 2));
+            var wind = Upgraded("Wind", new Vector3(3f, 0f, 0f), (UpgradeId.SecondWind, 2));
+            var steady = Upgraded("Steady", new Vector3(6f, 0f, 0f), (UpgradeId.SteadyGuard, 2));
+            yield return Run(1f);
+            var bodies = new[] { plain, tough, sure, wind, steady };
+            var dealt = new float[bodies.Length];
+            var poise = new float[bodies.Length];
+            for (int i = 0; i < bodies.Length; i++)
+            {
+                var h = bodies[i].GetComponent<Health>();
+                var hit = new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 18f, Blunt = 8f, Cutting = 10f };
+                dealt[i] = h.ApplyHit(in hit);
+                poise[i] = h.Poise;
+            }
+            Debug.Log($"[TEST] the same blow: dealt {string.Join(", ", System.Array.ConvertAll(dealt, d => N(d)))}; poise after {string.Join(", ", System.Array.ConvertAll(poise, p => N(p, "F3")))}");
+            Assert.AreEqual(dealt[0] * 0.8f, dealt[1], 0.01f, "tough skin x2: 20 % less");
+            Assert.AreEqual(dealt[0], dealt[2], 0.01f, "sure feet changed the damage");
+            Assert.Greater(poise[2], poise[0] + 0.02f, "sure feet: the blow shook as much");
+            Assert.AreEqual(poise[0], poise[3], 1e-4f, "second wind changed the blow");
+            yield return Run(0.4f);
+            float plainBack = plain.GetComponent<Health>().Poise - poise[0], windBack = wind.GetComponent<Health>().Poise - poise[3];
+            Debug.Log($"[TEST] poise back in 0.4 s: {N(plainBack, "F3")} plain, {N(windBack, "F3")} with second wind x2");
+            Assert.Greater(windBack, plainBack * 1.3f, "second wind: poise came back no sooner");
+
+            var plainArm = plain.GetComponent<SwordArmController>();
+            var steadyArm = steady.GetComponent<SwordArmController>();
+            float a0 = plainArm.GuardStability, b0 = steadyArm.GuardStability;
+            plainArm.AbsorbBlow(6f);
+            steadyArm.AbsorbBlow(6f);
+            Assert.AreEqual((a0 - plainArm.GuardStability) * 0.5f, b0 - steadyArm.GuardStability, 1e-4f, "steady guard x2: half the wear");
+            foreach (var b in bodies) Object.Destroy(b);
+            yield return null;
+
+            // Light step: the same walk, side by side.
+            var walkers = new[] { MakeCharacter("Walker", new Vector3(-2f, 0f, 0f), 0f, Faction.Players), MakeCharacter("Light", new Vector3(2f, 0f, 0f), 0f, Faction.Players) };
+            var light = new UpgradeSet();
+            light.Set(UpgradeId.LightStep, 2);
+            PlayerUpgrades.Apply(walkers[1].Go, light);
+            yield return Run(0.5f);
+            var from = new[] { walkers[0].Position, walkers[1].Position };
+            foreach (var w in walkers) { var who = w; who.Feed.Source = _ => new CharacterIntent { Move = Vector2.up, HasAim = true, AimPoint = who.Position + Vector3.forward * 5f }; }
+            yield return Run(2.5f);
+            float went0 = Flat(walkers[0].Position, from[0]), went1 = Flat(walkers[1].Position, from[1]);
+            Debug.Log($"[TEST] 2.5 s of walking: {N(went0)} m, {N(went1)} m with light step x2");
+            Assert.Greater(went1, went0 * 1.08f, "light step: no further");
+            foreach (var w in walkers) Object.Destroy(w.Go);
+            Object.Destroy(ground);
+            AssertNoErrors("upgrades in the fight");
+        }
+
+        /// <summary>Helping hand: a friend is raised sooner, by the share it says (RunRules asks the raiser's upgrades).</summary>
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Rewards_HelpingHand_RaisesSooner()
+        {
+            var seconds = new float[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var boot = MakeBootstrap(7);
+                yield return Run(0.5f);
+                var raiser = Drive(boot);
+                if (i == 1)
+                {
+                    var set = new UpgradeSet();
+                    set.Set(UpgradeId.HelpingHand, 2);
+                    PlayerUpgrades.Apply(boot.Player, set);
+                }
+                var friend = MakeCharacter("Friend", raiser.Position + raiser.Ragdoll.Pelvis.rotation * Vector3.forward * 1f, 0f, Faction.Players);
+                yield return Run(0.5f);
+                Kill(friend.Health);
+                raiser.Feed.Source = _ => new CharacterIntent { Raise = true, HasAim = true, AimPoint = friend.Position };
+                double began = Time.timeAsDouble;
+                yield return RunUntil(() => !friend.Health.IsDead, 8f);
+                seconds[i] = (float)(Time.timeAsDouble - began);
+                Assert.IsFalse(friend.Health.IsDead, "not raised");
+                Object.Destroy(friend.Go);
+                Object.Destroy(boot.Player);
+                Object.Destroy(boot.gameObject);
+                yield return null;
+            }
+            Debug.Log($"[TEST] a raise: {N(seconds[0])} s, {N(seconds[1])} s with helping hand x2");
+            Assert.AreEqual(seconds[0] / 1.8f, seconds[1], 0.15f, "helping hand x2: 80 % faster");
+            AssertNoErrors("helping hand");
+        }
+
+        /// <summary>No altar stands where going to it takes one down the exit; every altar is on its room's floor.</summary>
+        [Test]
+        public void Rewards_TheAltar_StandsInItsRoom_AndNeverAtTheExit()
+        {
+            int checkedRooms = 0, moved = 0;
+            for (int seed = 1; seed <= 120; seed++)
+                for (int floor = 0; floor < RunDefaults.Floors - 1; floor++)
+                {
+                    var p = DungeonParameters.Default;
+                    p.Floor = floor;
+                    p.Floors = RunDefaults.Floors;
+                    var layout = DungeonGenerator.Generate(seed + floor, p);
+                    var nav = new DungeonNavGrid(layout, doorsClosed: true);
+                    for (int r = 1; r < layout.Rooms.Count; r++)
+                    {
+                        if (layout.Rooms[r].EnemySpawns.Count == 0) continue;
+                        var at = RunRewards.AltarPosition(layout, nav, r);
+                        var flat = new Vector2(at.x, at.z);
+                        Assert.AreEqual(r, layout.AreaAt(flat), $"seed {seed} floor {floor + 1}: the altar of room {r} is not in it");
+                        Assert.IsTrue(nav.IsWalkableAt(flat), $"seed {seed} floor {floor + 1}: the altar of room {r} is not on a walkable cell");
+                        if (r == layout.Rooms.Count - 1)
+                        {
+                            float d = Vector2.Distance(flat, layout.Exit);
+                            Assert.Greater(d, RewardDefaults.AltarReach + DungeonLayout.ExitRadius, $"seed {seed} floor {floor + 1}: the last altar is {d} m from the exit");
+                            if (Vector2.Distance(layout.Rooms[r].Interior.Center, layout.Exit) < RewardDefaults.AltarReach + DungeonLayout.ExitRadius + 0.6f) moved++;
+                        }
+                        checkedRooms++;
+                    }
+                }
+            Debug.Log($"[TEST] altars: {checkedRooms} rooms checked, {moved} moved away from the exit");
+        }
+
         // ------------------------------------------------------------------ in a run
 
         static void KillRoom(DungeonBootstrap boot, int room)

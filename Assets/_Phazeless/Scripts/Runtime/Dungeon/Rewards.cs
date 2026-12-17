@@ -26,7 +26,7 @@ namespace Phazeless.Dungeon
         /// <summary>Metres more the host allows a co-op client (its body is where the host saw it a moment ago).</summary>
         public const float RemoteSlack = 0.6f;
         /// <summary>Weights of the draw for the cards after a forced healing card: each upgrade not at its limit, each piece of gear, the healing card.</summary>
-        public const int UpgradeWeight = 4, GearWeight = 2, HealWeight = 3;
+        public const int UpgradeWeight = 4, GearWeight = 2, HealWeight = 10;
         /// <summary>At most this many gear cards in one offer.</summary>
         public const int MaxGearCards = 1;
         /// <summary>Alone the open cards stop the game (as the pause menu does); in co-op the world goes on.</summary>
@@ -116,7 +116,7 @@ namespace Phazeless.Dungeon
         public bool Percent = true;
         /// <summary>Cards of it a player may take in one run.</summary>
         public int Max;
-        /// <summary>Only in the Committed combat mode (it changes poise, the guard or the swings' pauses, which FreeAim does not have).</summary>
+        /// <summary>Only in the Committed combat mode (it changes poise, the guard, the swings' speed, pauses or damage factor, which FreeAim's mouse-driven blade does not read).</summary>
         public bool CommittedOnly;
         /// <summary>Only in co-op (raising friends).</summary>
         public bool CoopOnly;
@@ -144,9 +144,9 @@ namespace Phazeless.Dungeon
         {
             new UpgradeSpec { Id = UpgradeId.Vigour, Name = "Крепость", LogName = "vigour", Line = "здоровье +{0}", Per = 0.25f, Max = 3,
                 Apply = (u, v) => u.Health.MaxHealth = u.Base.MaxHealth * (1f + v) },
-            new UpgradeSpec { Id = UpgradeId.QuickHands, Name = "Быстрые руки", LogName = "quick-hands", Line = "удары быстрее на {0}", Per = 0.1f, Max = 3,
+            new UpgradeSpec { Id = UpgradeId.QuickHands, Name = "Быстрые руки", LogName = "quick-hands", Line = "удары быстрее на {0}", Per = 0.1f, Max = 3, CommittedOnly = true,
                 Apply = (u, v) => { if (u.Arm != null) u.Arm.SwingSpeed = u.Base.SwingSpeed * (1f + v); } },
-            new UpgradeSpec { Id = UpgradeId.HeavyHand, Name = "Тяжёлая рука", LogName = "heavy-hand", Line = "урон ваших ударов +{0}", Per = 0.15f, Max = 3,
+            new UpgradeSpec { Id = UpgradeId.HeavyHand, Name = "Тяжёлая рука", LogName = "heavy-hand", Line = "урон ваших ударов +{0}", Per = 0.15f, Max = 3, CommittedOnly = true,
                 Apply = (u, v) => { if (u.Arm != null) u.Arm.StrikeBonus = 1f + v; } },
             new UpgradeSpec { Id = UpgradeId.SureFeet, Name = "Твёрдые ноги", LogName = "sure-feet", Line = "пропущенный удар отнимает на {0} меньше равновесия", Per = 0.2f, Max = 2, CommittedOnly = true,
                 Apply = (u, v) =>

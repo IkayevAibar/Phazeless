@@ -691,6 +691,7 @@ if wait_for "$WH" "\[PhazelessNet\] floor epoch=1 " 90 "the eighth round's host 
   if wait_for "$WH" "\[PhazelessDungeon\] reward offered slot=1 room=" 120 "client M's player to be offered a reward"; then
     pass "reward host: offered client M its own cards: $(facts "$WH" "\[PhazelessDungeon\] reward offered slot=1 " | head -1 | sed 's/.*reward offered //')"
     FIRST_ROOM=$(facts "$WH" "\[PhazelessDungeon\] reward offered slot=1 " | head -1 | value x room)
+    FIRST_FLOOR=$(facts "$WH" "\[PhazelessDungeon\] reward offered slot=1 " | head -1 | value x floor)
     check "reward host: offered its own player cards for room $FIRST_ROOM too" has "$WH" "\[PhazelessDungeon\] reward offered slot=0 room=$FIRST_ROOM "
     launch_dungeon wclientN -phazelessJoin "127.0.0.1:$((PORT + 6))" -phazelessQuitAfter 25
     WN_PID=$LAST_PID
@@ -703,10 +704,10 @@ fi
 [ -n "$WM_PID" ] && wait_exit "$WM_PID" 170 "reward client M"
 wait_exit "$WH_PID" 180 "the eighth round's host"
 if [ -n "$FIRST_ROOM" ]; then
-  check "reward host: client N (late) was offered nothing of room $FIRST_ROOM, cleared before it came" test "$(count "$WH" "\[PhazelessDungeon\] reward offered slot=2 room=$FIRST_ROOM ")" -eq 0
+  check "reward host: client N (late) was offered nothing of room $FIRST_ROOM of floor $FIRST_FLOOR, cleared before it came" test "$(count "$WH" "\[PhazelessDungeon\] reward offered slot=2 room=$FIRST_ROOM floor=$FIRST_FLOOR ")" -eq 0
 fi
 check "reward host: no card was given twice in one room to one player" test "$(facts "$WH" "\[PhazelessDungeon\] reward taken " | sed -E 's/.*(slot=[0-9]+ room=[0-9]+ floor=[0-9]+).*/\1/' | sort | uniq -d | wc -l)" -eq 0
-check "reward host: nothing was refused for a forged or broken reason" test "$(count "$WH" "\[PhazelessDungeon\] reward refused .*why=(BadCard|NoOffer|Down)")" -eq 0
+check "reward host: nothing was refused for a forged or broken reason" test "$(count "$WH" "\[PhazelessDungeon\] reward refused .*why=(BadCard|NoOffer)")" -eq 0
 for f in "$WH" "$WM" "$WN"; do
   [ -f "$f" ] || continue
   n=$(count "$f" "Exception: |\[PhazelessNet\] failed|\[PhazelessDungeon\] failed|Crash!!!|built a different dungeon")

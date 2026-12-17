@@ -317,12 +317,28 @@ namespace Phazeless.Dungeon
 
         // ------------------------------------------------------------------ choosing
 
-        /// <summary>Where the altar of a room stands (the middle of the room, on a walkable cell), at floor height.</summary>
-        public Vector3 AltarAt(int room)
+        /// <summary>Where the altar of a room stands (see <see cref="AltarPosition"/>), at floor height.</summary>
+        public Vector3 AltarAt(int room) => AltarPosition(Run.Layout, Run.Nav, room);
+
+        /// <summary>
+        /// Where the altar of a room stands: the middle of the room, on a walkable cell; in the last
+        /// room never so near the exit that one who goes to the altar steps onto it (which takes
+        /// everybody down to the next floor), but towards the way in, as far as it needs.
+        /// </summary>
+        public static Vector3 AltarPosition(DungeonLayout layout, DungeonNavGrid nav, int room)
         {
-            var layout = Run.Layout;
-            var c = layout.Rooms[room].Interior.Center;
-            if (Run.Nav != null && Run.Nav.TrySnap(c, out var at)) c = at;
+            var interior = layout.Rooms[room].Interior;
+            var c = interior.Center;
+            float keep = RewardDefaults.AltarReach + DungeonLayout.ExitRadius + 0.6f;
+            if (room == layout.Rooms.Count - 1 && Vector2.Distance(c, layout.Exit) < keep)
+            {
+                var away = c - layout.Exit;
+                if (away.sqrMagnitude < 1e-4f) away = Vector2.right;
+                var to = layout.Exit + away.normalized * keep;
+                var r = interior.Inflated(-0.8f);
+                c = new Vector2(Mathf.Clamp(to.x, r.MinX, r.MaxX), Mathf.Clamp(to.y, r.MinZ, r.MaxZ));
+            }
+            if (nav != null && nav.TrySnap(c, out var at)) c = at;
             return new Vector3(c.x, 0f, c.y);
         }
 

@@ -49,6 +49,8 @@ namespace Phazeless.Dungeon
         public bool Careful;
         [Tooltip("Careful: seconds it waits for an opening before it swings anyway.")]
         public float Patience = 1.5f;
+        [Tooltip("Careful: metres within which it keeps fencing (moving to its own distance) instead of walking up.")]
+        public float FenceFrom = 4f;
 
         /// <summary>Rewards it asked for, and offers it gave up on (could not reach).</summary>
         public int RewardsAsked { get; private set; }
@@ -109,7 +111,9 @@ namespace Phazeless.Dungeon
                 var to = at - self;
                 to.y = 0f;
                 bool roundAWall = !OpenField && Run.Nav.TryGetNextWaypoint(Flat(self), Flat(at), out _);
-                if (roundAWall || to.magnitude > (_cutting || _fencing ? Reach + ReachSlack : Reach))
+                // (Careful: it keeps its own distance once it fences, as the boss tests' script does; it walks only round walls or from afar.)
+                float reach = Careful && _fencing ? FenceFrom : _cutting ? Reach + ReachSlack : Reach;
+                if (roundAWall || to.magnitude > reach)
                 {
                     _cutting = false;
                     _fencing = false;
@@ -275,7 +279,7 @@ namespace Phazeless.Dungeon
             {
                 var c = offer.Cards[i];
                 float score;
-                if (c.Kind == RewardKind.Heal) score = (1f - hp) * 30f; // at half health: 15, above every upgrade
+                if (c.Kind == RewardKind.Heal) score = (1f - hp) * 32f; // below 60 % of its health: above every upgrade
                 else if (c.Kind == RewardKind.Upgrade)
                 {
                     int at = System.Array.IndexOf(Liked, c.Upgrade);
