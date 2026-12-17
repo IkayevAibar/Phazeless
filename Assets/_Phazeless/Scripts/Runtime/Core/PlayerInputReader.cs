@@ -66,8 +66,10 @@ namespace Phazeless.Core
         }
 
         const int NoClaim = int.MinValue;
-        static int s_keyboardClaimFrame = NoClaim, s_pointerClaimFrame = NoClaim;
+        static int s_keyboardClaimFrame = NoClaim, s_pointerClaimFrame = NoClaim, s_allClaimFrame = NoClaim;
         static ButtonOwner s_attack, s_block;
+        static Vector2 s_lastFreeMouse;
+        static bool s_lastFreeMouseKnown;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() => ReleaseClaims();
@@ -78,14 +80,23 @@ namespace Phazeless.Core
         /// <summary>A UI wants mouse presses and the wheel for this frame and the next (see the class comment).</summary>
         public static void ClaimPointer() => s_pointerClaimFrame = Time.frameCount;
 
-        public static bool KeyboardClaimed => ClaimHolds(s_keyboardClaimFrame, Time.frameCount);
-        public static bool PointerClaimed => ClaimHolds(s_pointerClaimFrame, Time.frameCount);
+        /// <summary>
+        /// A menu over the game (the pause menu) wants all of it for this frame and the next: the
+        /// keyboard and the pointer as above, and on top the aim stays where it was when the claim
+        /// began (no movement of the mouse reaches the game) and neither mouse button is held.
+        /// </summary>
+        public static void ClaimEverything() => s_allClaimFrame = Time.frameCount;
+
+        public static bool KeyboardClaimed => ClaimHolds(s_keyboardClaimFrame, Time.frameCount) || EverythingClaimed;
+        public static bool PointerClaimed => ClaimHolds(s_pointerClaimFrame, Time.frameCount) || EverythingClaimed;
+        public static bool EverythingClaimed => ClaimHolds(s_allClaimFrame, Time.frameCount);
 
         /// <summary>Drop every claim at once, and forget whose the mouse buttons were.</summary>
         public static void ReleaseClaims()
         {
-            s_keyboardClaimFrame = s_pointerClaimFrame = NoClaim;
+            s_keyboardClaimFrame = s_pointerClaimFrame = s_allClaimFrame = NoClaim;
             s_attack = s_block = default;
+            s_lastFreeMouseKnown = false;
         }
 
         // The frame of the claim and the one after it; never a frame count from before the claim.
@@ -103,7 +114,8 @@ namespace Phazeless.Core
         {
             var f = devices;
             int frame = Time.frameCount;
-            if (ClaimHolds(s_keyboardClaimFrame, frame))
+            bool all = ClaimHolds(s_allClaimFrame, frame);
+            if (all || ClaimHolds(s_keyboardClaimFrame, frame))
             {
                 f.Move = Vector2.zero;
                 f.Orbit = 0f;
@@ -114,12 +126,46 @@ namespace Phazeless.Core
                 f.ToggleLimpPressed = false;
                 f.ShoveDebugPressed = false;
             }
-            bool pointer = ClaimHolds(s_pointerClaimFrame, frame);
+            bool pointer = all || ClaimHolds(s_pointerClaimFrame, frame);
             if (pointer) f.Zoom = 0f;
             f.AttackHeld = s_attack.Filter(devices.AttackHeld, pointer, frame);
             f.BlockHeld = s_block.Filter(devices.BlockHeld, pointer, frame);
+            if (all)
+            {
+                if (s_lastFreeMouseKnown) f.MouseScreen = s_lastFreeMouse;
+                f.MouseDelta = Vector2.zero;
+                f.AttackHeld = f.BlockHeld = false;
+            }
+            else
+            {
+                s_lastFreeMouse = devices.MouseScreen;
+                s_lastFreeMouseKnown = true;
+            }
             return f;
         }
+
+        /// <summary>
+        /// The keys and buttons <see cref="ReadDevices"/> reads, in words, for the controls page of
+        /// the menu: keep it in step with ReadDevices (and Esc with the menu's own key). Russian:
+        /// the menu is.
+        /// </summary>
+        public static readonly (string Keys, string Action)[] Bindings =
+        {
+            ("W A S D", "ходьба (относительно камеры)"),
+            ("Shift", "бег"),
+            ("Мышь", "куда смотрит и ведёт оружие"),
+            ("Левая кнопка мыши", "удар (держать и вести мышью)"),
+            ("Правая кнопка мыши", "блок"),
+            ("Левый Alt", "укол (режим Committed)"),
+            ("Q / E", "повернуть камеру"),
+            ("Колесо мыши", "приблизить / отдалить камеру"),
+            ("G", "поднять отмеченный предмет (подземелье)"),
+            ("X", "положить щит (подземелье)"),
+            ("1 ... 9, 0", "взять оружие по номеру (на арене)"),
+            ("R", "отладка: обмякнуть / встать"),
+            ("F", "отладка: толкнуть себя"),
+            ("Esc", "пауза и меню; в меню — назад"),
+        };
 
         static PlayerInputFrame ReadDevices()
         {
