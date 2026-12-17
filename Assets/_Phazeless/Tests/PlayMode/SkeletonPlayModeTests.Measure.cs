@@ -1,5 +1,6 @@
 using System.Collections;
 using NUnit.Framework;
+using Phazeless.AI;
 using Phazeless.Combat;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -61,9 +62,10 @@ namespace Phazeless.Tests
         /// repeat kick pushes fully or a third; the skeleton's mind does not swing at a kicker standing this close. Run by name.
         /// </summary>
         [UnityTest, Explicit("open: fails, see the summary and STATUS"), InCombatMode(CombatMode.Committed), Timeout(120000)]
-        public IEnumerator Measure_KickingNonStop_DoesNotKeepASkeletonFromStriking()
+        public IEnumerator Measure_KickingNonStop_DoesNotKeepASkeletonFromStriking([Values(Difficulty.Calm, Difficulty.Normal, Difficulty.Brutal)] Difficulty difficulty, [Values(4, 5)] int seed)
         {
-            var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0f, 1.6f), 180f, seed: 4);
+            var skeleton = MakeSkeleton("Skeleton", new Vector3(0f, 0f, 1.6f), 180f, seed: seed);
+            DifficultyTable.Apply(skeleton.Brain, DifficultyTable.Row(difficulty, 2));
             skeleton.Health.MaxHealth = 1000f;
             var p = MakeCharacter("Kicker", Vector3.zero, 0f, Faction.Players);
             p.Health.MaxHealth = 1000f;
@@ -89,7 +91,7 @@ namespace Phazeless.Tests
             }
             var moves = p.Go.GetComponent<PlayerMoves>();
             kicks = moves != null ? moves.KicksLanded : 0;
-            Debug.Log($"[Moves] kicking non-stop for 20 s: {kicks} kicks landed, the skeleton struck {struck} times, player lost {N(1000f - p.Health.Current)}, skeleton lost {N(1000f - skeleton.Health.Current)}");
+            Debug.Log($"[Moves] kicking non-stop for 20 s at {difficulty}, seed {seed}: {kicks} kicks landed, the skeleton struck {struck} times, player lost {N(1000f - p.Health.Current)}, skeleton lost {N(1000f - skeleton.Health.Current)}");
             Assert.That(kicks, Is.GreaterThan(5), "the kicker hardly kicked");
             Assert.That(struck, Is.GreaterThan(0), "kicks every 1.1 s keep the skeleton from ever striking");
         }
