@@ -203,7 +203,13 @@ namespace Phazeless.Net
         CharacterIntentAccumulator _pending;
         BotScript.State _state;
 
+        bool _dash, _kick;
+
         void Awake() => _ragdoll = GetComponent<ActiveRagdoll>();
+
+        /// <summary>The next frame's intent has a dash press (Space) / a kick press (RMB) in it.</summary>
+        public void PressDash() => _dash = true;
+        public void PressKick() => _kick = true;
 
         /// <summary>As PlayerController.ConsumeIntent: what was collected since the previous call.</summary>
         public CharacterIntent ConsumeIntent() => _pending.Consume();
@@ -213,6 +219,9 @@ namespace Phazeless.Net
             float dt = Time.deltaTime;
             Elapsed += dt;
             var intent = Script.Evaluate(Elapsed, dt, _ragdoll.Pelvis.position, ref _state);
+            intent.Dash = _dash;
+            intent.Kick = _kick;
+            _dash = _kick = false;
             LastIntent = intent;
             _pending.Add(intent);
             if (!ApplyLocally) return;

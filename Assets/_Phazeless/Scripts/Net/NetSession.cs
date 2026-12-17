@@ -230,6 +230,7 @@ namespace Phazeless.Net
             session.Transport = transport;
             session._restoreRunInBackground = runInBackground;
             s_sessions[manager] = session;
+            Phazeless.Feedback.HitStop.Forbidden = () => s_sessions.Count > 0; // co-op keeps in step: no hit-stop
             return session;
         }
 

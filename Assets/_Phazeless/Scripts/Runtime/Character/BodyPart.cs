@@ -52,7 +52,9 @@ namespace Phazeless.Character
         // one of its bones is pressed on from below (see ActiveRagdoll.IsGrounded).
         void OnCollisionEnter(Collision collision)
         {
-            if (Owner != null) Owner.ReportContact(collision);
+            if (Owner == null) return;
+            Owner.ReportContact(collision);
+            Owner.ReportCollisionEnter(this, collision);
         }
 
         void OnCollisionStay(Collision collision)

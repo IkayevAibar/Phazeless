@@ -186,6 +186,13 @@ namespace Phazeless.Dungeon
             if (Modules == null) Modules = new PrimitiveDungeonModules();
             World = DungeonBuilder.Build(Layout, Modules, transform);
             Nav = new DungeonNavGrid(Layout, doorsClosed: true);
+            // The enemies walk round hazards (they can still be shoved onto them).
+            var hazardAreas = new List<Box2>();
+            foreach (var h in World.Hazards) if (h != null) hazardAreas.Add(h.Layout.Area);
+            Nav.SetHazards(hazardAreas);
+            World.Simulates = !FollowsHost;
+            double began = Time.timeAsDouble;
+            if (World.Clock == null) World.Clock = () => Time.timeAsDouble - began;
             MakeItems();
             _loot = new LootRules.FloorState();
             int rooms = Layout.Rooms.Count;
@@ -695,6 +702,10 @@ namespace Phazeless.Dungeon
         static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
         /// <summary>One line in the log for each thing that happens in the dungeon (the build's scripts read them).</summary>
+        // Kicks and slams say what they did in the same log (the moves live in Combat, which knows no dungeon).
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void LogMoves() => Phazeless.Combat.PlayerMoves.DungeonLog = Log;
+
         public static void Log(string message) =>
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[PhazelessDungeon] " + message);
     }

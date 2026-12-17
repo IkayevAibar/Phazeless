@@ -448,6 +448,44 @@ namespace Phazeless.Character
         const float ShovedFooting = 0.2f;
         float _shovedUntil;
 
+        /// <summary>m/s^2 the legs may push with during a burst and the brake after it (walking: <see cref="MaxMoveAcceleration"/>).</summary>
+        public const float BurstAcceleration = 140f;
+        /// <summary>How hard the legs chase a burst's velocity (walking: <see cref="MoveResponsiveness"/>).</summary>
+        const float BurstResponsiveness = 28f;
+        /// <summary>Share of a burst's speed the body has at once, the moment it is asked for (the rest the legs give it).</summary>
+        public const float BurstFirstShare = 0.55f;
+        float _burstUntil = float.NegativeInfinity, _brakeUntil = float.NegativeInfinity;
+        Vector3 _burstVelocity;
+
+        /// <summary>A burst (<see cref="Burst"/>) is under way.</summary>
+        public bool Bursting => Time.fixedTime < _burstUntil;
+        /// <summary>The way of the burst under way, or of the last one (level, length = its speed).</summary>
+        public Vector3 BurstVelocity => _burstVelocity;
+
+        /// <summary>
+        /// A dash: for <paramref name="seconds"/> the legs drive the body at <paramref name="velocity"/>
+        /// (level) with far more grip than walking has, then for <paramref name="brakeSeconds"/> as hard
+        /// back to what it is asked to walk at. Nothing is moved by hand: walls, crates and bodies stop it
+        /// as they stop a walk, and a body that has no footing (in the air, limp) gets only the first
+        /// push, which is given at once (<see cref="BurstFirstShare"/> of the speed, along the way only).
+        /// </summary>
+        public void Burst(Vector3 velocity, float seconds, float brakeSeconds)
+        {
+            if (IsPuppet || Parts == null) return;
+            velocity.y = 0f;
+            float speed = velocity.magnitude;
+            if (speed < 1e-3f) return;
+            var dir = velocity / speed;
+            _burstVelocity = velocity;
+            _burstUntil = Time.fixedTime + seconds;
+            _brakeUntil = _burstUntil + brakeSeconds;
+            _shovedUntil = 0f; // it chose to go: its feet hold
+            float along = Mathf.Max(0f, speed * BurstFirstShare - Vector3.Dot(HorizontalVelocity, dir));
+            if (along <= 0f) return;
+            foreach (var p in Parts) p.Body.AddForce(dir * along, ForceMode.VelocityChange);
+            foreach (var held in _attachments) held.AddForce(dir * along, ForceMode.VelocityChange);
+        }
+
         /// <summary>Instant velocity kick to one bone, e.g. a shove. Strong kicks may knock down.</summary>
         public void ApplyImpact(BodyPartId id, Vector3 velocityChange, float knockdownThreshold = 6f)
         {
@@ -460,6 +498,11 @@ namespace Phazeless.Character
         /// Called by the bones for every collision they are in after a physics step. A contact
         /// that presses on a bone from below is what makes the body "resting on something".
         /// </summary>
+        /// <summary>A bone of this body began touching something (the bone, the collision). Raised from within the physics step.</summary>
+        public event System.Action<BodyPart, Collision> Collided;
+
+        internal void ReportCollisionEnter(BodyPart part, Collision collision) => Collided?.Invoke(part, collision);
+
         internal void ReportContact(Collision collision)
         {
             if (_lastContactTime == Time.fixedTime) return; // one is enough
@@ -794,7 +837,8 @@ namespace Phazeless.Character
         /// </summary>
         Vector3 ApplyLocomotion()
         {
-            var desired = DesiredVelocity;
+            bool burst = Time.fixedTime < _burstUntil, brake = !burst && Time.fixedTime < _brakeUntil;
+            var desired = burst ? _burstVelocity : DesiredVelocity;
             desired.y = 0f;
             if (GroundBody != null)
             {
@@ -802,8 +846,8 @@ namespace Phazeless.Character
                 ground.y = 0f;
                 desired += ground;
             }
-            var accel = (desired - HorizontalVelocity) * MoveResponsiveness;
-            accel = Vector3.ClampMagnitude(accel, MaxMoveAcceleration);
+            var accel = (desired - HorizontalVelocity) * (burst || brake ? BurstResponsiveness : MoveResponsiveness);
+            accel = Vector3.ClampMagnitude(accel, burst || brake ? BurstAcceleration : MaxMoveAcceleration);
             if (Time.fixedTime < _shovedUntil) accel *= ShovedFooting;
             // The trunk is driven, the limbs are carried along. The chest gets the share for what hangs
             // from it (itself, head, arms): pushed through the pelvis alone, a hard stop or reversal

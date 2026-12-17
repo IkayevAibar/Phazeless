@@ -86,6 +86,8 @@ namespace Phazeless.Dungeon
             public readonly List<ItemKind> Gear = new List<ItemKind>();
             /// <summary>The offers of the present floor.</summary>
             public readonly List<Offer> Offers = new List<Offer>();
+            /// <summary>Cards offered so far in this run (the host's: offers avoid them while there are others).</summary>
+            public readonly HashSet<int> Seen = new HashSet<int>();
 
             public Offer In(int room)
             {
@@ -99,6 +101,7 @@ namespace Phazeless.Dungeon
                 Heals = 0;
                 Gear.Clear();
                 Offers.Clear();
+                Seen.Clear();
             }
 
             public void CopyFrom(PlayerRewards o)
@@ -109,6 +112,8 @@ namespace Phazeless.Dungeon
                 Gear.AddRange(o.Gear);
                 Offers.Clear();
                 Offers.AddRange(o.Offers);
+                Seen.Clear();
+                Seen.UnionWith(o.Seen);
             }
 
             public List<string> TakenLines() => RewardText.TakenLines(Have, Heals, Gear);
@@ -238,14 +243,11 @@ namespace Phazeless.Dungeon
             }
         }
 
-        /// <summary>Does this room of the present floor have a reward when it is cleared? (Enemies stood in it; not the boss's.)</summary>
-        public bool HasReward(int room)
-        {
-            var layout = Run != null ? Run.Layout : null;
-            if (layout == null || room < 0 || room >= layout.Rooms.Count) return false;
-            if (room == layout.BossRoom && !RewardDefaults.RewardAfterBoss) return false;
-            return layout.Rooms[room].EnemySpawns.Count > 0;
-        }
+        /// <summary>Does this room of the present floor have a reward when it is cleared? (RewardDefaults.IsRewardRoom: about two a floor.)</summary>
+        public bool HasReward(int room) => RewardDefaults.IsRewardRoom(Run != null ? Run.Layout : null, room);
+
+        /// <summary>Rooms cleared that gave the small heal instead of a reward.</summary>
+        public int SmallHeals { get; private set; }
 
         bool IsPlayer(Health h) =>
             h != null && h.isActiveAndEnabled && !h.IsReplica && h.Faction == Faction.Players && h.gameObject.scene == gameObject.scene &&
@@ -264,10 +266,24 @@ namespace Phazeless.Dungeon
 
         void OnRoomCleared(int room)
         {
-            if (!Authority || !RewardsOn || !HasReward(room) || (Rules != null && Rules.IsOver)) return;
+            if (!Authority || !RewardsOn || (Rules != null && Rules.IsOver)) return;
             _scratch.Clear();
             var all = CharacterRegistry.All;
             for (int i = 0; i < all.Count; i++) if (IsPlayer(all[i])) _scratch.Add(all[i]);
+            if (!HasReward(room))
+            {
+                // A room with enemies but no altar: a breath, a little health back for everybody standing.
+                var layout = Run.Layout;
+                if (layout == null || room < 0 || room >= layout.Rooms.Count || layout.Rooms[room].EnemySpawns.Count == 0 || room == layout.BossRoom) return;
+                SmallHeals++;
+                foreach (var h in _scratch)
+                {
+                    if (h.IsDead) continue;
+                    float got = h.Heal(RewardDefaults.SmallHealFraction * h.MaxHealth);
+                    DungeonRun.Log(Inv($"small heal slot={SlotOf(h)} room={room} floor={Run.Floor + 1} healed={got:F1} hp={h.Current:F1}"));
+                }
+                return;
+            }
             foreach (var h in _scratch)
             {
                 int slot = SlotOf(h);
@@ -276,6 +292,7 @@ namespace Phazeless.Dungeon
                 var offer = new Offer { Room = room };
                 offer.Cards.AddRange(RewardOffers.Make(ContextFor(h, slot, room)));
                 if (offer.Cards.Count == 0) continue;
+                foreach (var c in offer.Cards) mine.Seen.Add(c.GetHashCode());
                 mine.Offers.Add(offer);
                 OffersMade++;
                 DungeonRun.Log(Inv($"reward offered slot={slot} room={room} floor={Run.Floor + 1} cards={string.Join(",", offer.Cards)} hp={(h.IsDead ? 0f : h.Current):F1}"));
@@ -299,6 +316,7 @@ namespace Phazeless.Dungeon
                 Coop = Rules != null && Rules.Coop,
                 Committed = CombatSettings.CurrentMode == CombatMode.Committed,
                 Armour = ArmourSettings.InUse,
+                Seen = _slots[slot].Seen,
             };
         }
 

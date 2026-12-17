@@ -26,6 +26,7 @@ namespace Phazeless.Core
         public bool RaiseHeld;        // V: raise a friend who is down (co-op dungeon)
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
+        public bool DashPressed;      // Space — dash (Committed combat mode)
         public bool EscapePressed;    // Esc — read by whoever needs it raw (ReadRaw): no claim takes it away
     }
 
@@ -143,6 +144,7 @@ namespace Phazeless.Core
                 f.RaiseHeld = false;
                 f.ToggleLimpPressed = false;
                 f.ShoveDebugPressed = false;
+                f.DashPressed = false;
             }
             bool pointer = all || ClaimHolds(s_pointerClaimFrame, frame);
             if (ClaimHolds(s_takeClaimFrame, frame)) f.TakePressed = false;
@@ -179,7 +181,8 @@ namespace Phazeless.Core
             ("Курсор правее тела", "в миг нажатия — удар слева направо", ""),
             ("Двойной щелчок", "второй раз держать — тяжёлый удар сверху", ""),
             ("Левый Alt + ЛКМ", "укол", ""),
-            ("Правая кнопка мыши", "ничего: защищается сам, пока ЛКМ отпущена", "блок"),
+            ("Пробел", "рывок туда, куда идёте (стоя — назад); в начале рывка удары почти не ранят", ""),
+            ("Правая кнопка мыши", "пинок: толкает, сбивает защиту и замах; защищается сам, пока ЛКМ отпущена", "блок"),
             ("Q / E", "повернуть камеру", null),
             ("Колесо мыши", "приблизить / отдалить камеру", null),
             ("G", "поднять подсвеченное оружие, щит или доспех; у алтаря — выбрать награду", null),
@@ -213,6 +216,7 @@ namespace Phazeless.Core
                 f.RaiseHeld = kb.vKey.isPressed;
                 f.ToggleLimpPressed = kb.rKey.wasPressedThisFrame;
                 f.ShoveDebugPressed = kb.fKey.wasPressedThisFrame;
+                f.DashPressed = kb.spaceKey.wasPressedThisFrame;
                 f.EscapePressed = kb.escapeKey.wasPressedThisFrame;
             }
             if (mouse != null)
@@ -237,6 +241,7 @@ namespace Phazeless.Core
             f.RaiseHeld = Input.GetKey(KeyCode.V);
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
+            f.DashPressed = Input.GetKeyDown(KeyCode.Space);
             f.EscapePressed = Input.GetKeyDown(KeyCode.Escape);
             f.MouseScreen = Input.mousePosition;
             // Pixels, like the Input System path. (The "Mouse X/Y" axes are scaled by their sensitivity setting.)

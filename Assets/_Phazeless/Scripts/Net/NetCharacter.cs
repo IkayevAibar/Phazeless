@@ -116,7 +116,7 @@ namespace Phazeless.Net
         };
         public static readonly Color DummyColor = new Color(0.55f, 0.18f, 0.16f);
 
-        const int IntentBytes = 30;
+        const int IntentBytes = 32;
 
         NetworkVariable<NetCharacterInfo> _info = new NetworkVariable<NetCharacterInfo>();
         readonly NetworkVariable<NetHealthState> _health = new NetworkVariable<NetHealthState>();
@@ -188,17 +188,17 @@ namespace Phazeless.Net
         double _nextIntentSend;
         ushort _sendSeq;
         double _sentSwingX, _sentSwingY;
-        byte _sentLimpCount, _sentShoveCount;
+        byte _sentLimpCount, _sentShoveCount, _sentDashCount, _sentKickCount;
 
         // Host: what has been received from the owner.
         bool _intentAny;
         ushort _lastSeq;
         double _lastIntentTime = double.NegativeInfinity;
         int _lastSwingX, _lastSwingY;
-        byte _lastLimpCount, _lastShoveCount;
+        byte _lastLimpCount, _lastShoveCount, _lastDashCount, _lastKickCount;
         CharacterIntent _held;
         Vector2 _pendingSwing;
-        bool _pendingToggleLimp, _pendingShove;
+        bool _pendingToggleLimp, _pendingShove, _pendingDash, _pendingKick;
         bool _wantKnown; // the owner has said what it starts with
         byte _lastWant;  // the loadout byte of its last packet
         bool _carryingSwing; // Attack is held on for swing that came with its release (see ApplyRemoteIntent)
@@ -215,21 +215,21 @@ namespace Phazeless.Net
         {
             public ushort SendSeq;
             public double SentSwingX, SentSwingY;
-            public byte SentLimp, SentShove;
+            public byte SentLimp, SentShove, SentDash, SentKick;
             public bool Any;
             public ushort LastSeq;
             public double LastTime;
             public int LastSwingX, LastSwingY;
-            public byte LastLimp, LastShove;
+            public byte LastLimp, LastShove, LastDash, LastKick;
             public bool WantKnown;
             public byte LastWant;
         }
 
         internal IntentCounters SaveIntentCounters() => new IntentCounters
         {
-            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount,
+            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount, SentDash = _sentDashCount, SentKick = _sentKickCount,
             Any = _intentAny, LastSeq = _lastSeq, LastTime = _lastIntentTime, LastSwingX = _lastSwingX, LastSwingY = _lastSwingY,
-            LastLimp = _lastLimpCount, LastShove = _lastShoveCount, WantKnown = _wantKnown, LastWant = _lastWant,
+            LastLimp = _lastLimpCount, LastShove = _lastShoveCount, LastDash = _lastDashCount, LastKick = _lastKickCount, WantKnown = _wantKnown, LastWant = _lastWant,
         };
 
         internal void RestoreIntentCounters(in IntentCounters c)
@@ -239,6 +239,8 @@ namespace Phazeless.Net
             _sentSwingY = c.SentSwingY;
             _sentLimpCount = c.SentLimp;
             _sentShoveCount = c.SentShove;
+            _sentDashCount = c.SentDash;
+            _sentKickCount = c.SentKick;
             _intentAny = c.Any;
             _lastSeq = c.LastSeq;
             _lastIntentTime = c.LastTime;
@@ -246,6 +248,8 @@ namespace Phazeless.Net
             _lastSwingY = c.LastSwingY;
             _lastLimpCount = c.LastLimp;
             _lastShoveCount = c.LastShove;
+            _lastDashCount = c.LastDash;
+            _lastKickCount = c.LastKick;
             _wantKnown = c.WantKnown;
             _lastWant = c.LastWant;
         }
@@ -761,6 +765,8 @@ namespace Phazeless.Net
             _sentSwingY += intent.SwingDelta.y;
             if (intent.ToggleLimp) _sentLimpCount++;
             if (intent.Shove) _sentShoveCount++;
+            if (intent.Dash) _sentDashCount++;
+            if (intent.Kick) _sentKickCount++;
             _sendSeq++;
 
             byte flags = 0;
@@ -786,6 +792,8 @@ namespace Phazeless.Net
                 writer.WriteValueSafe(_sentLimpCount);
                 writer.WriteValueSafe(_sentShoveCount);
                 writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | ((Loadouts.Presses & 1) != 0 ? NetProtocol.LoadoutPressed : 0)));
+                writer.WriteValueSafe(_sentDashCount);
+                writer.WriteValueSafe(_sentKickCount);
                 if (Session.SendIntent(writer)) IntentsSent++;
             }
         }
@@ -814,6 +822,8 @@ namespace Phazeless.Net
             reader.ReadValueSafe(out byte limpCount);
             reader.ReadValueSafe(out byte shoveCount);
             reader.ReadValueSafe(out byte loadout);
+            reader.ReadValueSafe(out byte dashCount);
+            reader.ReadValueSafe(out byte kickCount);
 
             if (_intentAny && unchecked((short)(seq - _lastSeq)) <= 0)
             {
@@ -844,6 +854,11 @@ namespace Phazeless.Net
             if (shoveCount != _lastShoveCount) _pendingShove = true;
             _lastLimpCount = limpCount;
             _lastShoveCount = shoveCount;
+            // As a shove: any number of presses since the last packet is one (the body buffers no more than one anyway).
+            if (dashCount != _lastDashCount) _pendingDash = true;
+            if (kickCount != _lastKickCount) _pendingKick = true;
+            _lastDashCount = dashCount;
+            _lastKickCount = kickCount;
             // It goes on saying the same, so that no lost packet matters: only a change of it is a
             // key pressed. (Taken for a wish every time, it would undo every weapon picked up.)
             if (Loadouts.IsKnown((byte)(loadout & ~NetProtocol.LoadoutPressed)))
@@ -887,6 +902,8 @@ namespace Phazeless.Net
                 intent.SwingDelta = _pendingSwing;
                 intent.ToggleLimp = _pendingToggleLimp;
                 intent.Shove = _pendingShove;
+                intent.Dash = _pendingDash;
+                intent.Kick = _pendingKick;
 
                 // The owner only counts swing in frames with Attack held, so swing that arrives
                 // was made under Attack, whatever the packet that brought it says Attack is now:
@@ -920,6 +937,8 @@ namespace Phazeless.Net
             _pendingSwing = Vector2.zero;
             _pendingToggleLimp = false;
             _pendingShove = false;
+            _pendingDash = false;
+            _pendingKick = false;
             Driver.Apply(in intent, Time.deltaTime);
         }
     }

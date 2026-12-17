@@ -87,6 +87,58 @@ namespace Phazeless.Dungeon
 
         SwordArmController _arm;
 
+        /// <summary>
+        /// It kicks and dashes now and then (the Committed mode): a kick at an enemy winding up or with
+        /// a wall or a hazard behind it, a dash back from a live blow when it is hurt. Off: as before 18 December.
+        /// </summary>
+        public bool UseMoves = MovesByDefault;
+        /// <summary>
+        /// The game's -phazelessAutopilot (alone or in co-op) kicks and dashes; tests and the AI duels do not unless they
+        /// say so, so the duels and the blade-only checks measure what they always did.
+        /// </summary>
+        public static bool MovesByDefault;
+        /// <summary>Kicks and dashes it asked for.</summary>
+        public int KicksAsked { get; private set; }
+        public int DashesAsked { get; private set; }
+        float _nextMove;
+
+        void TryMoves(ref CharacterIntent intent, Health enemy, Vector3 self, Vector3 to)
+        {
+            if (!UseMoves || CombatSettings.CurrentMode != CombatMode.Committed || Time.time < _nextMove || enemy == null) return;
+            float d = to.magnitude;
+            var arm = enemy.GetComponent<SwordArmController>();
+            bool windup = arm != null && arm.Swing != null && arm.Swing.WindingUp;
+            bool live = arm != null && arm.Swing != null && arm.Swing.IsLive;
+            if (d < MoveTuning.KickReach - 0.1f && (windup || SomethingBehind(enemy, to)))
+            {
+                intent.Kick = true;
+                KicksAsked++;
+                _nextMove = Time.time + MoveTuning.KickCooldown;
+                return;
+            }
+            if (live && d < 1.7f && _health != null && _health.Current < _health.MaxHealth * 0.5f)
+            {
+                intent.Dash = true;
+                intent.Move = Vector2.zero; // standing: backwards
+                intent.Attack = false;
+                DashesAsked++;
+                _nextMove = Time.time + 1f;
+            }
+        }
+
+        /// <summary>A wall, a pillar or a hazard within 2.2 m behind the enemy, the way a kick would drive it.</summary>
+        bool SomethingBehind(Health enemy, Vector3 to)
+        {
+            var from = enemy.Ragdoll.Pelvis.position;
+            var dir = to.normalized;
+            if (Physics.Raycast(from, dir, out var hit, 2.2f, ~0, QueryTriggerInteraction.Ignore) && !Health.TryFind(hit.collider, out _, out _)
+                && (hit.rigidbody == null || hit.rigidbody.isKinematic) && hit.collider.GetComponentInParent<ActiveRagdoll>() == null) return true;
+            if (Run == null || Run.Nav == null) return false;
+            for (float s = 0.6f; s <= 2.2f; s += 0.4f)
+                if (Run.Nav.IsHazardAt(new Vector2(from.x + dir.x * s, from.z + dir.z * s))) return true;
+            return false;
+        }
+
         void Update()
         {
             var intent = Decide(Time.deltaTime);
@@ -124,6 +176,7 @@ namespace Phazeless.Dungeon
                 intent.AimPoint = new Vector3(at.x, self.y, at.z);
                 if (Careful && _arm != null && _arm.Swing != null) Fence(ref intent, enemy, self, dt);
                 else Cut(ref intent, dt);
+                TryMoves(ref intent, enemy, self, to);
                 return intent;
             }
             _cutting = false;
@@ -271,7 +324,9 @@ namespace Phazeless.Dungeon
         /// <summary>The upgrades it likes, best first.</summary>
         static readonly UpgradeId[] Liked =
         {
-            UpgradeId.Vigour, UpgradeId.ToughSkin, UpgradeId.HeavyHand, UpgradeId.Bloodthirst, UpgradeId.SureFeet, UpgradeId.QuickHands,
+            UpgradeId.Vigour, UpgradeId.ToughSkin, UpgradeId.HeavyBoot, UpgradeId.Shards, UpgradeId.HeavyHand, UpgradeId.ThirdDash, UpgradeId.Bloodthirst,
+            UpgradeId.SpikeMaster, UpgradeId.BloodOnStone, UpgradeId.Ram, UpgradeId.ShockWave, UpgradeId.Riposte, UpgradeId.SureFeet, UpgradeId.QuickHands,
+            UpgradeId.LastPush, UpgradeId.RattleCrates, UpgradeId.Sweep, UpgradeId.Fury,
             UpgradeId.SecondWind, UpgradeId.NoRespite, UpgradeId.SteadyGuard, UpgradeId.Breaker, UpgradeId.HelpingHand, UpgradeId.LightStep,
         };
 
@@ -285,18 +340,18 @@ namespace Phazeless.Dungeon
                 var c = offer.Cards[i];
                 if (Rewards.Mine.Have.AtLimit(c)) continue;
                 float score;
-                if (c.Kind == RewardKind.Heal) score = (1f - hp) * 32f; // below 60 % of its health: above every upgrade
+                if (c.Kind == RewardKind.Heal) score = (1f - hp) * 52.5f; // below 60 % of its health: above every upgrade
                 else if (c.Kind == RewardKind.Upgrade)
                 {
                     int at = System.Array.IndexOf(Liked, c.Upgrade);
-                    score = at < 0 ? 1f : 12f - at;
+                    score = at < 0 ? 1f : 21f - at;
                 }
                 else
                 {
                     var k = c.Item;
-                    score = k == ItemKind.Mail || k == ItemKind.Breastplate || k == ItemKind.Helmet ? 10.5f
+                    score = 1.75f * (k == ItemKind.Mail || k == ItemKind.Breastplate || k == ItemKind.Helmet ? 10.5f
                         : k == ItemKind.Mace || k == ItemKind.Axe ? 9.5f
-                        : k == ItemKind.Shield ? 8.5f : k == ItemKind.PaddedCoat ? 7.5f : 0.5f;
+                        : k == ItemKind.Shield ? 8.5f : k == ItemKind.PaddedCoat ? 7.5f : 0.5f); // (the list above grew: the same places among it)
                 }
                 if (score > bestScore) { bestScore = score; best = i; }
             }

@@ -497,6 +497,8 @@ namespace Phazeless.Net
                 // The time of the last physics step: the old floor's last crate snapshot may carry
                 // this very stamp, so a client takes only snapshots stamped after it.
                 _floorStartStamp = NetProtocol.PackStamp(Time.fixedTimeAsDouble);
+                double began = Time.fixedTimeAsDouble;
+                run.World.Clock = () => Time.timeAsDouble - began; // the hazards' cycles: the clock the clients are told
                 SetSpawns(session.World);
                 session.SetLooseBodies(run.World.Crates, Time.fixedTimeAsDouble);
                 session.RespawnPlayers(_freshGear); // none yet when hosting begins: the session spawns the host's next
@@ -847,6 +849,10 @@ namespace Phazeless.Net
                 // Snapshots of the old floor's crates still on their way are older than this.
                 // Snapshots stamped at the floor's start or before are the old floor's.
                 session.SetLooseBodies(run.World.Crates, floorStart * NetProtocol.StampUnit);
+                // The hazards' cycles on the host's clock, as far behind as the world is shown.
+                double hostBegan = floorStart * NetProtocol.StampUnit;
+                var clockOf = session;
+                run.World.Clock = () => clockOf != null && clockOf.Clock.HasSync ? clockOf.Clock.HostTime(Time.timeAsDouble) - NetProtocol.InterpolationDelay - hostBegan : 0.0;
                 session.ShownEpoch = epoch; // its characters may be shown now
                 SendReady(epoch, ours);
                 Log($"built floor epoch={epoch} floor={floor + 1} seed={run.Layout.Seed} signature={ours:X8} host={signature:X8} crates={run.World.Crates.Count}");

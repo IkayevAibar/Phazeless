@@ -81,6 +81,7 @@ namespace Phazeless.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            RewardDefaults.EveryEnemyRoom = true; // as DungeonPlayModeTests: the tests of the altar keep the rule they were written for
             _savedFixedDt = Time.fixedDeltaTime;
             _savedCaptureDt = Time.captureDeltaTime;
             _savedSolverIterations = Physics.defaultSolverIterations;
@@ -98,6 +99,7 @@ namespace Phazeless.Tests
         {
             LootRules.DropAllForTests = false;
             RunLogSettings.DirectoryForTests = null;
+            RewardDefaults.EveryEnemyRoom = false;
             LogAssert.ignoreFailingMessages = false;
             Application.logMessageReceived -= OnLog;
             foreach (var peer in _peers)

@@ -448,9 +448,11 @@ namespace Phazeless.Tests
                 writer.WriteValueSafe((byte)1);
                 writer.WriteValueSafe((byte)1);
                 writer.WriteValueSafe((byte)Loadout.Mace);
+                writer.WriteValueSafe((byte)0); // dash presses (protocol 14)
+                writer.WriteValueSafe((byte)0); // kick presses
                 intent = writer.ToArray();
             }
-            Assert.AreEqual(30, intent.Length);
+            Assert.AreEqual(32, intent.Length);
             int intentsDropped = body.IntentsDropped;
             for (int length = 0; length < intent.Length; length++) SendBytes(client.Session, NetProtocol.IntentMessage, NetworkManager.ServerClientId, intent, length);
             yield return RunUntil(() => body.IntentsDropped >= intentsDropped + intent.Length, 3f);

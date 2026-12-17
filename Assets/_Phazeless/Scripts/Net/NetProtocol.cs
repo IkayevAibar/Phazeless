@@ -30,7 +30,7 @@ namespace Phazeless.Net
     ///               per body:     Vector3 position, uint rotation
     ///
     ///  phz.intent client -> host, the sender's own character, every <see cref="IntentSendInterval"/>
-    ///             seconds (60 Hz; once per frame below 60 fps), 30 bytes:
+    ///             seconds (60 Hz; once per frame below 60 fps), 32 bytes:
     ///               ushort        sequence number (older or repeated ones are dropped)
     ///               byte          flags (<see cref="IntentRun"/> ...)
     ///               2 x short     Move x, z * 32767
@@ -43,6 +43,8 @@ namespace Phazeless.Net
     ///                             turns over with every press of a key for one. It goes on saying so;
     ///                             the host takes the first as what it starts with and a change as
     ///                             a key pressed (where keys change weapons: NetWorld.WeaponKeys)
+    ///               byte          number of dash presses so far, wrapping (protocol 14)
+    ///               byte          number of kick presses so far, wrapping (protocol 14)
     ///             The host takes differences of the cumulative values, so a lost packet loses
     ///             nothing: the next one carries it. The swing total only grows in frames with
     ///             Attack held, so growth that arrives in a packet whose Attack flag is already
@@ -135,6 +137,8 @@ namespace Phazeless.Net
     /// (EnemyKind.Warden in NetCharacterInfo.Enemy), the raise flag in the intent (IntentRaise), and
     /// players that never get up by themselves. 13 - rewards between rooms: phz.reward, phz.choose.
     /// 14 - rare loot: a flags byte for every item in phz.items and phz.imove (the remains of the dead, not to be taken).
+    /// 14 - the dash and the kick: two more counters in phz.intent (32 bytes); hazards in the rooms
+    /// (built by both ends from the layout, the braziers among the loose bodies of phz.world).
     /// </summary>
     public static class NetProtocol
     {
