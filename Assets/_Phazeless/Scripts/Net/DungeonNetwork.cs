@@ -34,6 +34,14 @@ namespace Phazeless.Net
     /// the others are on: the first room is always clear and every door behind the others is
     /// open, so the way to them is safe, whereas next to them may be the middle of a fight.
     ///
+    /// The run (<see cref="RunRules"/>) is the host's too: who is down, who raises whom, the end and
+    /// the numbers. Its rules run on the host as offline; the players count under their slots; a
+    /// client is told the run in phz.run (when it joins, at once when the run ends or begins anew,
+    /// and every <see cref="RunMessageEvery"/> seconds while a number or a raise changes) and asks
+    /// for nothing but with its intents (the raise key). A new run (the host's end screen) is a new
+    /// first floor for everybody, every player made anew with what it begins with
+    /// (<see cref="NewRun"/>).
+    ///
     /// When the session ends (Disconnect, the host leaving, a failed Join) the peer is in a
     /// working offline dungeon again: the floor it was on, from its start (a client keeps the
     /// host's seed and floor), with its own offline player and skeletons.

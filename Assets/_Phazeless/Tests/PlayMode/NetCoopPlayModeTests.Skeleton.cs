@@ -93,7 +93,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(Faction.Undead, NetCharacter.FactionOf(NetCharacterKind.Skeleton));
             Assert.AreEqual(2, (int)NetCharacterKind.Skeleton);
             // 2: the skeleton, a new kind of character on the wire; 3: the dungeon's messages (step 5); 4: the second health pool and the intents of the Committed combat mode; 5: loadouts; 6: the type of a hit; 7: items on the floor; 8: the dagger and the ghoul; 9: four more weapons and bare hands.
-            Assert.AreEqual(11, NetProtocol.Version, "a change on the wire needs a new protocol version");
+            Assert.AreEqual(12, NetProtocol.Version, "a change on the wire needs a new protocol version");
         }
 
         static void AssertShows(NetCharacter character, Loadout loadout, string who)

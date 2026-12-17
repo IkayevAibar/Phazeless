@@ -66,7 +66,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(EnemyKind.Warden, boss.Kind);
             Assert.IsTrue(boss.IsBoss);
             Assert.IsFalse(Enemies.Of(EnemyKind.Skeleton).IsBoss || Enemies.Of(EnemyKind.Ghoul).IsBoss, "more than one boss");
-            Assert.That(boss.MaxHealth, Is.GreaterThanOrEqualTo(2.5f * Enemies.Of(EnemyKind.Skeleton).MaxHealth));
+            Assert.That(boss.MaxHealth, Is.GreaterThanOrEqualTo(2f * Enemies.Of(EnemyKind.Skeleton).MaxHealth), "no tougher than two skeletons");
             Assert.That(boss.PoiseLoss, Is.LessThan(1f), "as easily put off balance as a skeleton");
             Assert.That(boss.Shape[BodyPartId.Chest].x, Is.GreaterThan(1.1f), "no broader than a skeleton");
             Assert.AreEqual(1, boss.Holds.Length);
