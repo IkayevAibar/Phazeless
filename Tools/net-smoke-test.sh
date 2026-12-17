@@ -110,6 +110,18 @@ wait_for() { # wait_for <file> <regex> <seconds> <what>
   return 0
 }
 
+wait_after() { # wait_after <file> <regex to start after> <regex> <seconds> <what>: a line matching <regex> after the first that matches the other
+  local deadline=$(( $(date +%s) + $4 ))
+  while [ -z "$(facts_after "$1" "$2" "$3" 2>/dev/null | head -1)" ]; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      fail "timed out after $4 s waiting for: $5"
+      return 1
+    fi
+    sleep 0.5
+  done
+  return 0
+}
+
 wait_exit() { # wait_exit <pid> <seconds> <name>
   local deadline=$(( $(date +%s) + $2 ))
   while kill -0 "$1" 2>/dev/null; do
@@ -641,9 +653,10 @@ if wait_for "$RH" "\[PhazelessNet\] floor epoch=1 " 90 "the seventh round's host
     RK_PID=$LAST_PID
     wait_for "$RK" "\[PhazelessNet\] run told phase=lost seed=30 " 25 "client K (joining on the end screen) to be told the run is over" && pass "client K: joined on the end screen and was told the run is over"
     wait_for "$RH" "\[PhazelessNet\] new run seed=30 floor=1 run=2" 40 "the host to begin the next run" && pass "run host: began the next run (same seed: it was given)"
-    wait_for "$RJ" "\[PhazelessNet\] built floor epoch=2 floor=1 seed=30 " 20 "client J to build the next run's floor" && pass "client J: built the next run's first floor"
+    # (Its floor's epoch depends on how far the lost run went: the first floor built after the end.)
+    wait_after "$RJ" "\[PhazelessDungeon\] run over \(as the host says\)" "\[PhazelessNet\] built floor epoch=[0-9]+ floor=1 seed=30 " 20 "client J to build the next run's floor" && pass "client J: built the next run's first floor"
     wait_for "$RJ" "\[PhazelessNet\] run told phase=playing seed=30 floor=1 .*seconds=0" 20 "client J to be told the next run plays" && pass "client J: told the next run is on"
-    [ -f "$RK" ] && wait_for "$RK" "\[PhazelessNet\] built floor epoch=2 floor=1 seed=30 " 20 "client K to build the next run's floor" && pass "client K: built the next run's first floor"
+    [ -f "$RK" ] && wait_after "$RK" "\[PhazelessDungeon\] run over \(as the host says\)" "\[PhazelessNet\] built floor epoch=[0-9]+ floor=1 seed=30 " 20 "client K to build the next run's floor" && pass "client K: built the next run's first floor"
   fi
 fi
 [ -n "$RK_PID" ] && wait_exit "$RK_PID" 90 "run client K"
