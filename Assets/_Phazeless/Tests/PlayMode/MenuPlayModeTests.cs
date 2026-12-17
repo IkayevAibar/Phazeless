@@ -85,6 +85,8 @@ namespace Phazeless.Tests
             LogAssert.ignoreFailingMessages = false;
             Application.logMessageReceived -= OnLog;
             GameShell.DestroyForTests();
+            // A run begun from the menu sets the difficulty the menu remembers: the next test is at «Спокойно» again.
+            Phazeless.AI.DifficultyTable.Current = Phazeless.AI.Difficulty.Calm;
             // Whatever a failed test left stopped goes again, or every test after it would hang.
             Time.timeScale = 1f;
             AudioListener.pause = false;
@@ -350,6 +352,8 @@ namespace Phazeless.Tests
             yield return OpenMenuScene();
             Shell.SelectRow("Новый забег");
             Shell.ActivateSelected();
+            Shell.SelectRow("Спокойно");
+            Shell.ActivateSelected();
             yield return InDungeon();
             yield return Frames(10);
             var boot = Object.FindAnyObjectByType<DungeonBootstrap>();
@@ -416,6 +420,10 @@ namespace Phazeless.Tests
             {
                 string test = "offline round " + round;
                 Shell.SelectRow("Новый забег");
+                Shell.ActivateSelected();
+                // (Then the difficulty: the page opens on the one chosen last; «Спокойно», as these tests were written for.)
+                Assert.AreEqual(MenuPage.NewRun, Shell.Page, test + ": «Новый забег» did not ask for the difficulty");
+                Shell.SelectRow("Спокойно");
                 Shell.ActivateSelected();
                 Assert.IsTrue(PlayerInputReader.PointerClaimed, test + ": the click that started the run is not the menu's");
                 yield return InDungeon();

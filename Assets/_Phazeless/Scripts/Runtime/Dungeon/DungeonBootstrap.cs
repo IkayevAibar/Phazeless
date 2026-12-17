@@ -190,6 +190,11 @@ namespace Phazeless.Dungeon
             Rules.Run = Run;
             Rules.Floors = p.Floors;
             Rules.NewRunAsked += OnNewRunAsked;
+            // What a new floor gives back of the health lost (the difficulty's; «Спокойно»: all of it, as before).
+            var heal = gameObject.AddComponent<FloorHeal>();
+            heal.Run = Run;
+            heal.Rules = Rules;
+            heal.Hook();
             Run.FloorStarted += OnFloorStarted;
             Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
             if (CommandLine.Enemies.HasValue)

@@ -110,6 +110,7 @@ namespace Phazeless.Dungeon
             var me = Me?.Invoke();
             int mine = SlotOf(me);
             lines.Add($"Этаж: {r.FloorReached} из {r.Floors}");
+            if (Rules.Run != null && CombatSettings.CurrentMode == CombatMode.Committed) lines.Add("Сложность: " + DifficultyTable.Title(Rules.Run.Level));
             lines.Add("Время: " + Clock(r.Seconds));
             if (Rules.Coop) lines.Add($"Убито врагов: {r.TotalKills} (вами — {r.Players[mine].Kills})");
             else lines.Add($"Убито врагов: {r.Players[mine].Kills}");

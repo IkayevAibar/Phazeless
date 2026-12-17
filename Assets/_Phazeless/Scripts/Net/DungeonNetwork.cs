@@ -702,7 +702,8 @@ namespace Phazeless.Net
                 writer.WriteValueSafe((byte)p.RoomCount);
                 writer.WriteValueSafe((byte)p.MinRoomSize);
                 writer.WriteValueSafe((byte)p.MaxRoomSize);
-                writer.WriteValueSafe((byte)(p.NoEnemies ? 1 : 0));
+                // flags: 1 no enemies; 2 and 4 the run's difficulty (protocol 14)
+                writer.WriteValueSafe((byte)((p.NoEnemies ? 1 : 0) | ((int)run.Level & 3) << 1));
                 writer.WriteValueSafe((byte)p.Floors);
                 writer.WriteValueSafe(_floorStartStamp);
                 writer.WriteValueSafe(state.DoorsOpen);
@@ -820,6 +821,7 @@ namespace Phazeless.Net
             if (newFloor)
             {
                 var p = new DungeonParameters { RoomCount = rooms, MinRoomSize = minSize, MaxRoomSize = maxSize, NoEnemies = (flags & 1) != 0, Floors = floors };
+                run.Level = (Difficulty)Mathf.Min(2, (flags >> 1) & 3); // the host's (protocol 14)
                 if (ClientParametersForTests != null) p = ClientParametersForTests(p);
                 p = p.Clamped(); // whatever a host sends, the generator works within its bounds
                 int previousSeed = run.Seed;

@@ -34,6 +34,10 @@ namespace Phazeless.Dungeon
     ///   -phazelessWeaponKeys             keys 1 to 4 change weapons in the dungeon too (read by
     ///                                    CombatSettings; the host's counts in co-op)
     ///   -phazelessPlayerHealth N         the players' health (default 100; a co-op host's counts for all)
+    ///   -phazelessDifficulty calm|normal|brutal  the run's difficulty (AI.DifficultyTable; a co-op
+    ///                                    host's counts for all). Without it: the menu's choice, «Обычно»;
+    ///                                    with -phazelessAutopilot «Спокойно». In a duel: its enemies are
+    ///                                    made by that difficulty's last row (the boss's moves)
     ///   -phazelessFloors N               floors in a run, the last the boss's (default 5; 1 to 99)
     ///   -phazelessStartFloor N           begin every run on floor N (1 = the first; for trying the
     ///                                    boss: N = the number of floors)
