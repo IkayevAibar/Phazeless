@@ -692,6 +692,54 @@ namespace Phazeless.Tests
             AssertNoErrors("builder");
         }
 
+        /// <summary>
+        /// Two surfaces in one plane, facing the same way, flicker against each other (reported by a
+        /// player: the floor, the walls and the posts in every doorway). Every pair of boxes on
+        /// several floors, with the walls at full height and with all of them cut away.
+        /// </summary>
+        [Test]
+        public void Builder_NoTwoSurfacesLieInOnePlane()
+        {
+            const float together = 0.004f, sliver = 0.004f;
+            var found = new List<string>();
+            int boxes = 0, shortest = 0;
+            for (int seed = 1; seed <= 12; seed++)
+            {
+                var layout = DungeonGenerator.Generate(seed, DungeonParameters.Default);
+                foreach (var d in layout.Doors)
+                    if (Mathf.Min(d.Corridor.Width, d.Corridor.Depth) < 1.01f) shortest++;
+                var world = DungeonBuilder.Build(layout, new PrimitiveDungeonModules(), null);
+                foreach (bool cut in new[] { false, true })
+                {
+                    if (cut)
+                        foreach (var c in world.GetComponentsInChildren<CutawayVisual>())
+                            c.transform.localScale = new Vector3(1f, c.CutHeight / c.FullHeight, 1f);
+                    var all = new List<(string Name, Bounds Box)>();
+                    foreach (var r in world.GetComponentsInChildren<MeshRenderer>())
+                        if (r.name != "Crate Look") all.Add(($"{r.transform.parent.name}/{r.name}", r.bounds)); // (crates lie anyhow, on the floor)
+                    boxes += all.Count;
+                    for (int i = 0; i < all.Count; i++)
+                        for (int j = i + 1; j < all.Count; j++)
+                        {
+                            var a = all[i].Box;
+                            var b = all[j].Box;
+                            var shared = Vector3.Min(a.max, b.max) - Vector3.Max(a.min, b.min);
+                            for (int axis = 0; axis < 3; axis++)
+                            {
+                                if (shared[(axis + 1) % 3] < sliver || shared[(axis + 2) % 3] < sliver) continue;
+                                bool far = Mathf.Abs(a.max[axis] - b.max[axis]) < together;
+                                bool near = axis != 1 && Mathf.Abs(a.min[axis] - b.min[axis]) < together; // (nobody sees them from below)
+                                if (far || near) found.Add($"seed {seed}{(cut ? ", cut away" : "")}: {all[i].Name} and {all[j].Name}, {"xyz"[axis]} = {N(far ? a.max[axis] : a.min[axis])}");
+                            }
+                        }
+                }
+                Object.DestroyImmediate(world.gameObject);
+            }
+            Debug.Log($"[TEST] surfaces in one plane: {found.Count} among {boxes} boxes ({shortest} corridors no longer than the walls are thick)");
+            Assert.That(boxes, Is.GreaterThan(1000), "nothing was built");
+            Assert.IsEmpty(found, $"{found.Count} pairs of surfaces flicker, e.g.\n" + string.Join("\n", found.GetRange(0, Mathf.Min(12, found.Count))));
+        }
+
         static string RuntimeMaterialsName() => Phazeless.Core.RuntimeMaterials.Base.name;
 
         static void AssertBox(BoxCollider col, Box2 area, float bottom, float top, string what)

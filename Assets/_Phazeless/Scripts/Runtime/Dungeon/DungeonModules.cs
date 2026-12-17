@@ -91,8 +91,9 @@ namespace Phazeless.Dungeon
             var pivot = Pivot(parent, wall.Kind == SolidKind.InnerWall ? "Inner Wall" : "Wall", wall.Area.Center);
             var a = wall.Area;
             Cube(pivot.transform, "Body", new Vector3(0f, height * 0.5f, 0f), new Vector3(a.Width, height, a.Depth), M(ref _wall, WallColor));
+            // (Exactly as wide as the wall: caps that stuck out lay over each other where two walls meet, and flickered.)
             // A light cap: from above, the walls read as lines around the dark floor... and a cut-away wall still shows where it is.
-            Cube(pivot.transform, "Cap", new Vector3(0f, height + 0.02f, 0f), new Vector3(a.Width + 0.02f, 0.04f, a.Depth + 0.02f), M(ref _wallTop, WallTopColor));
+            Cube(pivot.transform, "Cap", new Vector3(0f, height + 0.02f, 0f), new Vector3(a.Width, 0.04f, a.Depth), M(ref _wallTop, WallTopColor));
             return pivot;
         }
 
@@ -111,12 +112,13 @@ namespace Phazeless.Dungeon
             root.transform.SetParent(parent, false);
             var leaf = door.Leaf;
             bool spansX = Directions.AlongZ(door.Direction);
-            float post = 0.6f;
+            // It stands a little into the doorway: flush with the end of the wall, the two would flicker.
+            const float post = 0.6f, proud = 0.02f, off = post * 0.5f - proud;
             for (int side = -1; side <= 1; side += 2)
             {
                 Vector2 at = spansX
-                    ? new Vector2(side < 0 ? leaf.MinX - post * 0.5f : leaf.MaxX + post * 0.5f, leaf.Center.y)
-                    : new Vector2(leaf.Center.x, side < 0 ? leaf.MinZ - post * 0.5f : leaf.MaxZ + post * 0.5f);
+                    ? new Vector2(side < 0 ? leaf.MinX - off : leaf.MaxX + off, leaf.Center.y)
+                    : new Vector2(leaf.Center.x, side < 0 ? leaf.MinZ - off : leaf.MaxZ + off);
                 var p = Pivot(root.transform, "Post", at);
                 Cube(p.transform, "Body", new Vector3(0f, (height + 0.2f) * 0.5f, 0f), new Vector3(post, height + 0.2f, post), M(ref _frame, FrameColor));
                 var cut = p.AddComponent<CutawayVisual>();
@@ -138,7 +140,7 @@ namespace Phazeless.Dungeon
                 var size = spansX ? new Vector3(a.Width - 0.1f, 0.15f, a.Depth + 0.04f) : new Vector3(a.Width + 0.04f, 0.15f, a.Depth - 0.1f);
                 Cube(pivot.transform, "Band", new Vector3(0f, y, 0f), size, M(ref _frame, FrameColor));
             }
-            Cube(pivot.transform, "Cap", new Vector3(0f, height + 0.02f, 0f), new Vector3(a.Width + 0.02f, 0.04f, a.Depth + 0.02f), M(ref _door, DoorColor));
+            Cube(pivot.transform, "Cap", new Vector3(0f, height + 0.02f, 0f), new Vector3(a.Width, 0.04f, a.Depth), M(ref _door, DoorColor));
             return pivot;
         }
 
