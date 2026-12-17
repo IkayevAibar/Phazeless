@@ -75,6 +75,8 @@ namespace Phazeless.AI
             public const float RoarAt = 0.5f, RoarSeconds = 1.1f, RoarReach = 4.5f, RoarPush = 4.5f, PhaseTwoSpeed = 1.25f;
             /// <summary>How many it calls, once.</summary>
             public const int Calls = 2;
+            /// <summary>Times what a blow takes of its poise while a move is under way: a light cut does not break a slam off.</summary>
+            public const float SteadyInAMove = 0.35f;
         }
 
         float _moveTime;
@@ -85,8 +87,31 @@ namespace Phazeless.AI
         bool _shocked, _landed, _hitHooked;
         Sword _hookedSword;
 
+        float _blunt = -1f, _penetrating;
+
+        /// <summary>Set in its footing while a move goes on (<see cref="MoveTuning.SteadyInAMove"/>), and as it was after.</summary>
+        void Steady(bool steady)
+        {
+            if (_health == null) return;
+            var rules = _health.PoiseRules;
+            if (steady && _blunt < 0f)
+            {
+                _blunt = rules.LossPerBlunt;
+                _penetrating = rules.LossPerPenetrating;
+                rules.LossPerBlunt *= MoveTuning.SteadyInAMove;
+                rules.LossPerPenetrating *= MoveTuning.SteadyInAMove;
+            }
+            else if (!steady && _blunt >= 0f)
+            {
+                rules.LossPerBlunt = _blunt;
+                rules.LossPerPenetrating = _penetrating;
+                _blunt = -1f;
+            }
+        }
+
         void ForgetMoves()
         {
+            Steady(false);
             CurrentMove = EnemyMove.None;
             _stuck = 0f;
             if (_arm != null && HasMoves) _arm.AutoParry = true;
@@ -160,6 +185,7 @@ namespace Phazeless.AI
         bool BeginMove(EnemyMove move, ref CharacterIntent intent)
         {
             CurrentMove = move;
+            Steady(true);
             _moveTime = 0f;
             _moveStage = 0;
             _shocked = _landed = false;
@@ -206,6 +232,7 @@ namespace Phazeless.AI
 
         void EndMove(float breath)
         {
+            Steady(false);
             CurrentMove = EnemyMove.None;
             Phase = SkeletonPhase.Recover;
             EndAttack(breath);

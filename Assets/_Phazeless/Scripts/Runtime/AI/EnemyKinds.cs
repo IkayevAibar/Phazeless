@@ -230,9 +230,15 @@ namespace Phazeless.AI
             public const float SwingSpeed = 0.5f;
         }
 
-        static readonly Color BruteBone = new Color(0.66f, 0.6f, 0.5f), BruteRot = new Color(0.36f, 0.33f, 0.26f), BruteIron = new Color(0.28f, 0.26f, 0.24f);
+        // (Properties, not fields: All above is made before any field declared after it has its value, and was black.)
+        static Color BruteBone => new Color(0.66f, 0.6f, 0.5f);
+        static Color BruteRot => new Color(0.36f, 0.33f, 0.26f);
+        static Color BruteIron => new Color(0.28f, 0.26f, 0.24f);
 
-        static readonly Color WardenBone = new Color(0.58f, 0.53f, 0.44f), Iron = new Color(0.22f, 0.21f, 0.2f), WardenHorn = new Color(0.3f, 0.26f, 0.2f), WardenEyes = new Color(1f, 0.32f, 0.12f);
+        static Color WardenBone => new Color(0.58f, 0.53f, 0.44f);
+        static Color Iron => new Color(0.22f, 0.21f, 0.2f);
+        static Color WardenHorn => new Color(0.3f, 0.26f, 0.2f);
+        static Color WardenEyes => new Color(1f, 0.32f, 0.12f);
 
         /// <summary>The boss of the run, in one place.</summary>
         public static EnemySpec Boss => Of(EnemyKind.Warden);
