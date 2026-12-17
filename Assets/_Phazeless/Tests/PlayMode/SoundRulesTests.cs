@@ -546,14 +546,14 @@ namespace Phazeless.Tests
             layout.Solids.Add(new Solid { Kind = SolidKind.Wall, Area = new Box2(-0.25f, -5f, 0.25f, 5f), Room = 0 });
             layout.Doors.Add(new DoorLayout { Index = 0, Leaf = new Box2(4.8f, -1.5f, 5.2f, 1.5f) });
             var ear = new Vector3(-2f, 1f, 0f);
-            Assert.IsTrue(SoundRules.WallBetween(layout, null, ear, new Vector3(2f, 1f, 0f)), "through a wall");
-            Assert.IsFalse(SoundRules.WallBetween(layout, null, ear, new Vector3(-2f, 1f, 4f)), "the same side");
-            Assert.IsFalse(SoundRules.WallBetween(layout, null, ear, new Vector3(-6f, 1f, 7f)), "round the end of it");
-            Assert.IsTrue(SoundRules.WallBetween(layout, null, new Vector3(3f, 1f, 0f), new Vector3(7f, 1f, 0f)), "through a closed door");
-            Assert.IsFalse(SoundRules.WallBetween(layout, null, new Vector3(3f, 1f, 2f), new Vector3(7f, 1f, 2f)), "beside the door");
-            Assert.IsFalse(SoundRules.WallBetween((DungeonLayout)null, null, ear, new Vector3(2f, 1f, 0f)), "no floor, no walls");
+            Assert.IsTrue(SoundRules.WallBetween(layout, (DungeonWorld)null, ear, new Vector3(2f, 1f, 0f)), "through a wall");
+            Assert.IsFalse(SoundRules.WallBetween(layout, (DungeonWorld)null, ear, new Vector3(-2f, 1f, 4f)), "the same side");
+            Assert.IsFalse(SoundRules.WallBetween(layout, (DungeonWorld)null, ear, new Vector3(-6f, 1f, 7f)), "round the end of it");
+            Assert.IsTrue(SoundRules.WallBetween(layout, (DungeonWorld)null, new Vector3(3f, 1f, 0f), new Vector3(7f, 1f, 0f)), "through a closed door");
+            Assert.IsFalse(SoundRules.WallBetween(layout, (DungeonWorld)null, new Vector3(3f, 1f, 2f), new Vector3(7f, 1f, 2f)), "beside the door");
+            Assert.IsFalse(SoundRules.WallBetween((DungeonLayout)null, (DungeonWorld)null, ear, new Vector3(2f, 1f, 0f)), "no floor, no walls");
             layout.Solids.Add(new Solid { Kind = SolidKind.Pillar, Area = new Box2(-4.5f, 2.5f, -3.5f, 3.5f), Room = 0 });
-            Assert.IsFalse(SoundRules.WallBetween(layout, null, new Vector3(-4f, 1f, 1f), new Vector3(-4f, 1f, 5f)), "a fight round a pillar is in the same room");
+            Assert.IsFalse(SoundRules.WallBetween(layout, (DungeonWorld)null, new Vector3(-4f, 1f, 1f), new Vector3(-4f, 1f, 5f)), "a fight round a pillar is in the same room");
         }
 
         [DefaultExecutionOrder(10000)]
@@ -628,6 +628,118 @@ namespace Phazeless.Tests
                 foreach (var scene in scenes) if (scene.isLoaded) SceneManager.UnloadSceneAsync(scene);
                 Time.fixedDeltaTime = savedFixed;
                 Time.captureDeltaTime = savedCapture;
+            }
+        }
+
+        /// <summary>
+        /// On real floors: wherever a body could walk straight to, nothing is between (no false
+        /// muffling inside a room, round a pillar or along a corridor); through every doorway, the
+        /// closed door is between and the open one is not.
+        /// </summary>
+        [Test]
+        public void Sounds_OnRealFloors_WhatOneCanWalkStraightTo_IsNotMuffled_AndADoorwayIsWhileTheDoorIsShut()
+        {
+            int clear = 0, doors = 0;
+            string wrong = "";
+            for (int seed = 1; seed <= 6; seed++)
+            {
+                var layout = DungeonGenerator.Generate(seed, DungeonParameters.Default);
+                var nav = new DungeonNavGrid(layout, doorsClosed: true);
+                var dice = new Dice((uint)seed);
+                foreach (var room in layout.Rooms)
+                    for (int k = 0; k < 120; k++)
+                    {
+                        var box = room.Interior;
+                        var a = new Vector2(Mathf.Lerp(box.MinX, box.MaxX, dice.Unit()), Mathf.Lerp(box.MinZ, box.MaxZ, dice.Unit()));
+                        var other = layout.Rooms[dice.Below(layout.Rooms.Count)].Interior;
+                        var b = new Vector2(Mathf.Lerp(other.MinX, other.MaxX, dice.Unit()), Mathf.Lerp(other.MinZ, other.MaxZ, dice.Unit()));
+                        if (!nav.LineClear(a, b)) continue;
+                        clear++;
+                        if (SoundRules.WallBetween(layout, (DungeonWorld)null, new Vector3(a.x, 1f, a.y), new Vector3(b.x, 1f, b.y)))
+                            wrong += $" seed {seed}: {a} to {b} can be walked, and is muffled;";
+                    }
+                foreach (var door in layout.Doors)
+                {
+                    doors++;
+                    var from = new Vector3(door.InFrontOf.x, 1f, door.InFrontOf.y);
+                    var to = new Vector3(door.Beyond.x, 1f, door.Beyond.y);
+                    if (!SoundRules.WallBetween(layout, i => i != door.Index, from, to)) wrong += $" seed {seed}: door {door.Index} shut, and not muffled;";
+                    if (SoundRules.WallBetween(layout, i => true, from, to)) wrong += $" seed {seed}: door {door.Index} open, and muffled;";
+                }
+            }
+            Debug.Log($"[TEST] sounds, walls on six floors: {clear} straight walks, {doors} doorways");
+            Assert.That(clear, Is.GreaterThan(300), "the test does not hold: hardly any straight walks");
+            Assert.IsEmpty(wrong);
+        }
+
+        /// <summary>The hub: a blow in the next room is muffled for the player while the door between is shut, not once it is open.</summary>
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Sounds_InTheHub_ABlowBehindAShutDoor_IsMuffled_ThroughAnOpenOne_Not()
+        {
+            FeedbackHub.PresentInBatchMode = true;
+            var made = new List<Object>();
+            try
+            {
+                // Two rooms by hand, one skeleton in the first; the player stands just beyond the door.
+                var layout = new DungeonLayout { Seed = 0, Parameters = DungeonParameters.Default };
+                layout.Rooms.Add(new RoomLayout { Index = 0, Interior = new Box2(0f, 0f, 14f, 12f) });
+                layout.Rooms.Add(new RoomLayout { Index = 1, Interior = new Box2(0f, 13f, 14f, 23f) });
+                DungeonGenerator.Join(layout, 0, 1, Direction.North, 11);
+                DungeonGenerator.AddWalls(layout);
+                layout.Rooms[0].EnemySpawns.Add(new Vector2(11f, 5f));
+                layout.Rooms[0].EnemiesFace = new Vector2(11f, 10f);
+                layout.PlayerStarts.Add(new Vector2(2.5f, 17f));
+                layout.PlayersFace = Vector2.down;
+                layout.Exit = new Vector2(11.5f, 20.5f);
+                layout.Signature = layout.ComputeSignature();
+                var go = new GameObject("Sound Floor");
+                made.Add(go);
+                var run = go.AddComponent<DungeonRun>();
+                run.StartOnItsOwn = false;
+                run.StartWithLayout(layout);
+                var victim = run.Skeletons[0][0].GetComponent<Health>();
+                var beyond = layout.Doors[0].Beyond;
+                var player = new GameObject("Sound Listener");
+                made.Add(player);
+                player.transform.position = new Vector3(beyond.x, 0f, beyond.y + 1f);
+                player.AddComponent<Phazeless.Character.ActiveRagdoll>();
+                var listener = player.AddComponent<Health>();
+                listener.MaxHealth = 1e6f;
+                var cameraGo = new GameObject("Sound Camera");
+                made.Add(cameraGo);
+                cameraGo.AddComponent<Camera>();
+                var follow = cameraGo.AddComponent<Phazeless.CameraRig.FollowCamera>();
+                follow.Target = listener.Ragdoll != null ? listener.Ragdoll.Pelvis.transform : player.transform;
+                var hub = FeedbackHub.Make(SceneManager.GetActiveScene(), follow, run);
+                made.Add(hub.gameObject);
+                hub.Settings = ScriptableObject.CreateInstance<FeedbackSettings>();
+                made.Add(hub.Settings);
+                var told = new List<FeedbackEvent>();
+                hub.Happened += told.Add;
+                for (int i = 0; i < 10; i++) yield return null;
+                follow.Target = listener.Ragdoll.Pelvis.transform;
+                string log = "";
+                foreach (bool open in new[] { false, true })
+                {
+                    run.World.Doors[0].SetOpen(open, immediately: true);
+                    for (int i = 0; i < 3; i++) yield return null;
+                    told.Clear();
+                    // A blow on the skeleton, where it stands now, seen from the doorway.
+                    var at = victim.Ragdoll.Part(Phazeless.Character.BodyPartId.Chest).transform.position;
+                    var hit = new HitInfo { Part = Phazeless.Character.BodyPartId.Chest, Point = at, Damage = 20f, Cutting = 20f };
+                    victim.ApplyHit(in hit);
+                    for (int i = 0; i < 3; i++) yield return null;
+                    var e = told.First(x => x.Sound == SoundKind.BoneCut);
+                    log += $"\n    door {(open ? "open" : "shut")}: the blow at {at} heard muffled {e.Muffled}";
+                    Assert.AreEqual(!open, e.Muffled, open ? "muffled through an open door" : "not muffled behind a shut one");
+                    Assert.IsTrue(e.Heard);
+                }
+                Debug.Log("[TEST] sounds in the hub, through a door:" + log);
+            }
+            finally
+            {
+                FeedbackHub.PresentInBatchMode = false;
+                foreach (var o in made) if (o != null) Object.Destroy(o);
             }
         }
 

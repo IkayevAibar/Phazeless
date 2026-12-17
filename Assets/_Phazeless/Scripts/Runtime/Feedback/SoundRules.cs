@@ -74,7 +74,11 @@ namespace Phazeless.Feedback
         public static bool WallBetween(DungeonRun run, Vector3 ear, Vector3 point) => run != null && WallBetween(run.Layout, run.World, ear, point);
 
         /// <summary>The same, on a layout and the doors built from it (no world: every door closed).</summary>
-        public static bool WallBetween(DungeonLayout layout, DungeonWorld world, Vector3 ear, Vector3 point)
+        public static bool WallBetween(DungeonLayout layout, DungeonWorld world, Vector3 ear, Vector3 point) =>
+            WallBetween(layout, i => world != null && i < world.Doors.Count && world.Doors[i] != null && world.Doors[i].IsPassable, ear, point);
+
+        /// <summary>The same, with which doors are all the way open (by index).</summary>
+        public static bool WallBetween(DungeonLayout layout, System.Func<int, bool> open, Vector3 ear, Vector3 point)
         {
             if (layout == null) return false;
             var a = new Vector2(ear.x, ear.z);
@@ -84,8 +88,7 @@ namespace Phazeless.Feedback
                 if (solid.Kind != SolidKind.Pillar && Crosses(a, b, solid.Area)) return true;
             for (int i = 0; i < layout.Doors.Count; i++)
             {
-                bool open = world != null && i < world.Doors.Count && world.Doors[i] != null && world.Doors[i].IsPassable;
-                if (!open && Crosses(a, b, layout.Doors[i].Leaf)) return true;
+                if (!open(i) && Crosses(a, b, layout.Doors[i].Leaf)) return true;
             }
             return false;
         }
@@ -133,8 +136,9 @@ namespace Phazeless.Feedback
     /// runs here) only a real attack is heard, once, as its blade goes live: never a wind-up, a parry
     /// or a guard; a slow mace too. A client only sees poses, so it goes by the tip: fast for long
     /// enough (an arc of <see cref="ArcFor"/>) and not rising (a wind-up lifts the weapon, a blow
-    /// comes down or across). Measured in seeded duels: 84 % of what it hears so are real blows, no
-    /// wind-up among them; it misses some blows (known flaw).
+    /// comes down or across). Fitted on the tips of six seeded duels as the host sees them (where it
+    /// is known what each was): 84 % of what the rule hears there are real blows, no wind-up among
+    /// them, and it misses some blows. Not measured on a client's copies (known flaw).
     /// </summary>
     public sealed class SwingEar
     {
