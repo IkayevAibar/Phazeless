@@ -22,7 +22,7 @@ namespace Phazeless.Tests
             keys.FaceTo = b;
             yield return RunUntil(() => b.Brain.CurrentMove == EnemyMove.Slam && b.Arm.Swing.WindingUp, 15f);
             Assert.AreEqual(EnemyMove.Slam, b.Brain.CurrentMove, "it never began a slam");
-            var moves = k.Go.GetComponent<PlayerMoves>(); // (the driver adds it with the first intent)
+            var moves = k.Go.AddComponent<PlayerMoves>(); // (the driver adds it with the first dash or kick: too late to count from)
             Assert.IsTrue(b.Health.Braced, "not set in its footing in a slam");
             float before = b.Health.Poise;
             int landed = moves.KicksLanded;
