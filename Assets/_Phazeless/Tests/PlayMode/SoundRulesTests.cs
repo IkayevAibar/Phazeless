@@ -496,6 +496,8 @@ namespace Phazeless.Tests
                     Assert.AreEqual(2, told.Count);
                     Assert.AreEqual(1, told.Count(e => e.Heard), "heard twice");
                     Assert.AreEqual(1, told.Count(e => e.Merged));
+                    Assert.That(told.Single(e => e.Heard).Emitted, Is.GreaterThan(0), "no sparks where they met");
+                    Assert.AreEqual(0, told.Single(e => e.Merged).Emitted, "the other blade's word for it threw sparks of its own");
                     Assert.IsTrue(told.All(e => e.Force == (weapon == Loadout.Mace ? Force.Heavy : Force.Hard)), "a blade against a mace is a heavy clash, for both blades");
 
                     // On mail, a full cut is a hard blow, though little gets through.
