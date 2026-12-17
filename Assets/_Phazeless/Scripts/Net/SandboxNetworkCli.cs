@@ -435,6 +435,7 @@ namespace Phazeless.Net
             health.Damaged += onDamaged;
             health.Died += () => Log($"died net={id}");
             health.Revived += () => Log($"revived net={id}");
+            if (!character.Armour.Worn.Nothing) Log($"wears net={id} worn={character.Armour.Worn.Name.Replace(' ', '-')}");
             // Host: whose blade it was (a client's copies of the blades do no damage and report nothing).
             var arm = character.SwordArm;
             if (arm != null)
