@@ -67,6 +67,8 @@ namespace Phazeless.Combat
             {
                 Ripostes++;
                 _riposteUntil = float.NegativeInfinity; // the next blow had it
+                // At once, not at the end of the frame: another contact in this frame's later physics steps must not have it too.
+                if (Arm != null) Arm.MomentBonus = Furious ? 1f + Perks.Fury : 1f;
                 DungeonLog?.Invoke($"riposte by={name.Replace(' ', '_')} damage={final:F1}");
             }
             var arm = Arm;
