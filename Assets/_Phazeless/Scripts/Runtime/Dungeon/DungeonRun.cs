@@ -634,6 +634,10 @@ namespace Phazeless.Dungeon
         static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
         /// <summary>One line in the log for each thing that happens in the dungeon (the build's scripts read them).</summary>
+        // Kicks and slams say what they did in the same log (the moves live in Combat, which knows no dungeon).
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void LogMoves() => Phazeless.Combat.PlayerMoves.DungeonLog = Log;
+
         public static void Log(string message) =>
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[PhazelessDungeon] " + message);
     }

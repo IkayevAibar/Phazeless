@@ -498,6 +498,11 @@ namespace Phazeless.Character
         /// Called by the bones for every collision they are in after a physics step. A contact
         /// that presses on a bone from below is what makes the body "resting on something".
         /// </summary>
+        /// <summary>A bone of this body began touching something (the bone, the collision). Raised from within the physics step.</summary>
+        public event System.Action<BodyPart, Collision> Collided;
+
+        internal void ReportCollisionEnter(BodyPart part, Collision collision) => Collided?.Invoke(part, collision);
+
         internal void ReportContact(Collision collision)
         {
             if (_lastContactTime == Time.fixedTime) return; // one is enough

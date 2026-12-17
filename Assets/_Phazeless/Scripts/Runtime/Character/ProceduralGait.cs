@@ -62,6 +62,8 @@ namespace Phazeless.Character
         public float ArmSwing = 16f;
         [Tooltip("Degrees the chest leans into a run at RunSpeed.")]
         public float ChestLean = 8f;
+        /// <summary>0..1: the right leg kicks forward this far (PlayerMoves), over whatever the stride asks of it.</summary>
+        [System.NonSerialized] public float KickPose;
         [Tooltip("Degrees more the chest leans the way of a dash (ActiveRagdoll.Burst), forward or back.")]
         public float DashLean = 14f;
 
@@ -146,7 +148,13 @@ namespace Phazeless.Character
             float alongL = FootPath(_phase, out float liftL);
             float alongR = FootPath(Mathf.Repeat(_phase + 0.5f, 1f), out float liftR);
             _ragdoll.PoseLeg(true, stepDir * (alongL * halfStep * stepScale), reach - liftL * lift * stepScale, MaxLegStretch);
-            _ragdoll.PoseLeg(false, stepDir * (alongR * halfStep * stepScale), reach - liftR * lift * stepScale, MaxLegStretch);
+            if (KickPose > 0.001f)
+            {
+                // A kick: the right foot up and out in front, about knee height; the left one stands.
+                var strideR = stepDir * (alongR * halfStep * stepScale);
+                _ragdoll.PoseLeg(false, Vector3.Lerp(strideR, new Vector3(0.05f, 0f, 0.7f), KickPose), Mathf.Lerp(reach - liftR * lift * stepScale, reach * 0.35f, KickPose), MaxLegStretch);
+            }
+            else _ragdoll.PoseLeg(false, stepDir * (alongR * halfStep * stepScale), reach - liftR * lift * stepScale, MaxLegStretch);
 
             // Upper body: lean into a run, twist against the legs.
             float swingL = alongL * _gaitWeight * fwd; // + = left foot in front
@@ -154,6 +162,7 @@ namespace Phazeless.Character
             float lean = ChestLean * speed01 * Mathf.Max(0f, fwd);
             // A dash leans into its way: forward over the hips, back when it goes backwards.
             if (_ragdoll.Bursting) lean += DashLean * fwd;
+            lean -= 10f * KickPose; // leaning back against the kick
             float twist = swingL * 6f * speed01;
             _ragdoll.SetTargetPose(BodyPartId.Chest, Quaternion.Euler(lean + Stoop, twist, 0f));
             _ragdoll.SetTargetPose(BodyPartId.Head, Quaternion.Euler(-lean - 0.9f * Stoop, -twist, 0f));

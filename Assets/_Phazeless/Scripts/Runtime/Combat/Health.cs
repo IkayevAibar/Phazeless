@@ -277,6 +277,26 @@ namespace Phazeless.Combat
             Shove(shove);
         }
 
+        /// <summary>
+        /// Lose this share of the poise there is (a kick, a slam, a body knocked into this one): it
+        /// staggers, and if too little is left it goes down as a blow would put it down. The
+        /// Committed mode only; less while protected (a dash).
+        /// </summary>
+        public void TakePoise(float share)
+        {
+            if (Mode != CombatMode.Committed || IsDead || IsReplica || !isActiveAndEnabled || _ragdoll == null || _ragdoll.IsPuppet) return;
+            if (IsProtected) share *= Mathf.Clamp01(ProtectedTakes);
+            if (!(share > 0f)) return;
+            Poise = Mathf.Max(0f, Poise * (1f - Mathf.Clamp01(share)));
+            _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
+            if (Poise <= PoiseRules.CollapsePoise)
+            {
+                PoiseCollapses++;
+                _collapsed = true;
+                _ragdoll.SetLimp(true, Mathf.Max(0.1f, (PoiseRules.GetUpPoise - Poise) / Mathf.Max(PoiseRules.RegenPerSecond * (Wears != null ? Wears.Recovery : 1f), 1e-3f)));
+            }
+        }
+
         void Shove(Vector3 velocity)
         {
             velocity.y = 0f;

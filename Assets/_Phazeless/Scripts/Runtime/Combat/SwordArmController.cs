@@ -529,6 +529,21 @@ namespace Phazeless.Combat
             if (GuardStability <= Sword.GuardRules.BrokenAt) GuardBroken = true;
         }
 
+        /// <summary>
+        /// A kick on whoever holds this: its guard is broken at once, as if worn through (it comes back
+        /// as a worn guard does). The Committed mode only. True if it was whole before.
+        /// </summary>
+        public bool BreakGuard()
+        {
+            if (!Committed || Sword == null) return false;
+            bool was = !GuardBroken;
+            GuardStability = 0f;
+            GuardBroken = true;
+            _parryHold = 0f;
+            Parrying = SwingKind.None;
+            return was;
+        }
+
         /// <summary>Back to life with everything whole: the guard too.</summary>
         void OnRevived()
         {
