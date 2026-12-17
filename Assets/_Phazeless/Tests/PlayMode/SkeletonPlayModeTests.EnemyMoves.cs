@@ -107,11 +107,13 @@ namespace Phazeless.Tests
         public IEnumerator Warden_AtNormal_LungesAtOneThatKeepsAway_AtCalm_ItDoesNot()
         {
             int[] lunges = new int[2];
+            float[] lost = new float[2];
             for (int i = 0; i < 2; i++)
             {
                 var world = new OpenWorld();
                 var w = MakeWardenAt(i == 0 ? Difficulty.Calm : Difficulty.Normal, Vector3.zero, 2, world);
                 var t = Target(new Vector3(0f, 0f, 4f));
+                t.Arm.AutoParry = false; // (does the lunge reach it at all; a parry is another question)
                 // Keeps 3.5 m away, as one who pokes with a spear and steps back.
                 t.Feed.Source = _ =>
                 {
@@ -124,6 +126,7 @@ namespace Phazeless.Tests
                 float nearest = 99f;
                 yield return Run(12f, () => nearest = Mathf.Min(nearest, Flat(w.Position, t.Position)));
                 lunges[i] = w.Brain.Lunges;
+                lost[i] = t.Health.MaxHealth - t.Health.Current;
                 Debug.Log($"[TEST] warden at {(i == 0 ? "calm" : "normal")}: {w.Brain.Lunges} lunges in 12 s at one that keeps 3.5 m away, came as near as {nearest:F1} m; target lost {t.Health.MaxHealth - t.Health.Current:F0}");
                 Object.Destroy(w.Go);
                 Object.Destroy(t.Go);
@@ -131,6 +134,7 @@ namespace Phazeless.Tests
             }
             Assert.AreEqual(0, lunges[0], "at «Спокойно» the boss is what it was");
             Assert.That(lunges[1], Is.GreaterThan(0));
+            Assert.That(lost[1], Is.GreaterThan(0f), "no lunge landed");
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(600000)]
@@ -275,10 +279,12 @@ namespace Phazeless.Tests
                 var round = Vector3.Cross(Vector3.up, dir) * side;
                 turnIn -= dt;
                 if (turnIn <= 0f) { side = -side; turnIn = 3f; }
-                var move = round * 0.8f + (d > 3.1f ? dir : d < 2.6f ? -dir : Vector3.zero);
+                // Its own reach: the spear's length past a stretched arm.
+                float reach = CombatSettings.Active.Skeletons.ArmReach + who.Arm.Sword.Length;
+                var move = round * 0.6f + (d > reach - 0.15f ? dir : d < reach - 0.6f ? -dir : Vector3.zero);
                 var intent = new CharacterIntent { HasAim = true, AimPoint = foe.Position, Move = new Vector2(move.x, move.z) };
                 bool busy = foe.Brain.Phase == SkeletonPhase.WindUp || foe.Brain.Phase == SkeletonPhase.Cut;
-                if (d < 3.2f && !busy && who.Health.PoiseAllowsAttack) { var t = SwingAt(who, foe.Position, SwingKind.Thrust); t.Move = intent.Move; return t; }
+                if (d < reach && !busy && who.Health.PoiseAllowsAttack) { var t = SwingAt(who, foe.Position, SwingKind.Thrust); t.Move = intent.Move; return t; }
                 return intent;
             };
         }

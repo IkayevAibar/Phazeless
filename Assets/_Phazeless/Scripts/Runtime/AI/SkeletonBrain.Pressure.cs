@@ -106,7 +106,7 @@ namespace Phazeless.AI
         // Worth of being behind the target, for one that waits.
         const float BehindWorth = 0.35f;
         // The close shove: metres at which a body-to-body target is shoved, the push, the blow, and seconds between two.
-        const float BodyToBody = 0.8f, ShovePush = 3.5f, ShoveDamage = 4f, ShoveEvery = 1.5f;
+        const float BodyToBody = 0.8f, ShovePush = 5f, ShoveDamage = 4f, ShoveEvery = 0.8f;
         // Seconds after a swing within which a lead of the target's movement is aimed for.
         const float MostLead = 0.6f;
 
@@ -179,9 +179,26 @@ namespace Phazeless.AI
         {
             if (_turnOf == null) return;
             if (s_turns.TryGetValue(_turnOf, out var holders)) holders.Remove(this);
+            var whose = _turnOf;
             _turnOf = null;
             _turnEnds = -1f;
-            _turnAgainAt = Time.time + TurnAgainAfter;
+            // Its turn again only after the others had theirs: only if others are after the same one.
+            _turnAgainAt = MoreAfter(whose) ? Time.time + TurnAgainAfter : 0f;
+        }
+
+        /// <summary>Are more enemies after this one than there are turns at it?</summary>
+        bool MoreAfter(Health whom)
+        {
+            if (whom == null) return false;
+            int after = 0;
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h == null || h.IsDead || h == _health || !h.TryGetComponent<SkeletonBrain>(out var b) || !b.isActiveAndEnabled) continue;
+                if (b.Target == whom) after++;
+            }
+            return after >= Mathf.Max(1, Pressure.Attackers);
         }
 
         /// <summary>Each frame of the Tactical mind: the turn runs out a moment after its swing, or when its target is another.</summary>
@@ -261,6 +278,8 @@ namespace Phazeless.AI
             bool ghoulish = Tuning.WaitFurther > 0f;
             if (!ghoulish && d < TooCloseFor() && !(_health != null && !_health.PoiseAllowsAttack))
             {
+                // No wide cut in here: it would pass behind the target. Only the shove, or a thrust.
+                if (_strike && !_shoving && _swing != SwingKind.Thrust) _strike = false;
                 if (_closeShoveIn <= 0f && ArmReady() && _arm.Swing.LockLeft <= 0f && _arm.Sword.Stats.CanThrust && !IsDown(Target.Ragdoll) &&
                     Vector3.Angle(Forward(), to) < AttackFacingAngle + 20f && TakeTurn())
                 {
@@ -368,8 +387,12 @@ namespace Phazeless.AI
             if (to.magnitude > TooCloseFor() + 0.35f || Target.Ragdoll.IsPuppet) return;
             var dir = to.normalized;
             // The whole body is pushed off (its feet find little hold for a moment), and shaken.
-            Target.Ragdoll.Shove(dir * ShovePush, 0.35f);
+            Target.Ragdoll.Shove(dir * ShovePush, 0.5f);
             Target.Ragdoll.Stagger(0.5f);
+            // ... and the room it made is used at once: the next blow follows as soon as the arm can.
+            _cooldown = 0f;
+            Drive = 1f;
+            Pressing = true;
             var chest = Target.Ragdoll.Part(BodyPartId.Chest).transform.position;
             float damage = ShoveDamage * (_arm.StrikeBonus > 0f ? _arm.StrikeBonus : 1f);
             Target.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = chest, Velocity = dir * ShovePush, Damage = damage, Blunt = damage, Source = HitSource.Shove, Attacker = gameObject });

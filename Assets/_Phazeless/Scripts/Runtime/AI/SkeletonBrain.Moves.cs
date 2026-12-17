@@ -306,16 +306,22 @@ namespace Phazeless.AI
                         if (_moveTime < MoveTuning.LungeCrouch) return;
                         _moveStage = 1;
                         _moveTime = 0f;
-                        StartSwing(SwingKind.Thrust, ref intent);
-                        AttacksStarted--; // (StartSwing counted it; the lunge is one attack, counted once)
+                        _swingCount = _arm.Swing.Count;
                         AttacksStarted++;
                     }
                     if (_moveStage == 1)
                     {
+                        // It runs first, and thrusts when the target is nearly in reach (a thrust begun at once was over before it arrived).
+                        ReachOf(_arm, out _, out float reach);
+                        if (!begun && _arm.Swing.Count == _swingCount && (distance <= reach + 0.6f || _moveTime > 0.6f) && ArmReady())
+                        {
+                            _swing = SwingKind.Thrust;
+                            HoldSwing(ref intent);
+                        }
                         if (swinging && progress >= _arm.Swing.ActiveFrom(SwingKind.Thrust)) Phase = SkeletonPhase.Cut;
-                        if (progress < _arm.SwingRules.FeintUntil) HoldSwing(ref intent);
+                        if (begun && progress < _arm.SwingRules.FeintUntil) HoldSwing(ref intent);
                         // Runs at where the target will be, until it is there or the run is over.
-                        if (_moveTime < MoveTuning.LungeRun && distance > best - 0.1f && GroundThatWay(dir, StepBackProbe))
+                        if (_moveTime < MoveTuning.LungeRun + 0.4f && distance > best - 0.1f && GroundThatWay(dir, StepBackProbe))
                         {
                             intent.Move = new Vector2(dir.x, dir.z);
                             intent.Run = true;
