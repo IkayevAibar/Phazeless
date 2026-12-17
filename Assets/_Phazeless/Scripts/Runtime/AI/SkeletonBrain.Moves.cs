@@ -249,6 +249,14 @@ namespace Phazeless.AI
         void ContinueMove(ref CharacterIntent intent, Vector3 dir, float distance, float best, float dt)
         {
             _moveTime += dt;
+            // In a move it keeps its eyes on its target. (Nothing else looks while a move has the body: it
+            // aimed at where it had last seen the target before the move, and thrust a lunge at that place.)
+            if (Target != null && Target.Ragdoll != null)
+            {
+                _targetSeenAt = Target.Ragdoll.Pelvis.position;
+                _targetSeen = Target;
+                if (Presses) SeeMovement();
+            }
             var aim = AimAt();
             intent.HasAim = true;
             intent.AimPoint = new Vector3(aim.x, _ragdoll.Pelvis.position.y, aim.z);
