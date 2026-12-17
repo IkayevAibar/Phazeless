@@ -1,35 +1,36 @@
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Phazeless.Feedback
 {
     /// <summary>
     /// The sounds at once: so many sources, made beforehand and used over and over. When all are
-    /// busy a new sound takes the place of the faintest, or is not heard if it is fainter still.
+    /// busy a new sound takes the place of the faintest, or is not heard if it is fainter still;
+    /// when together they would pass full scale, all are turned down alike (<see cref="VoicePool"/>).
+    /// A sound behind a wall is quieter and duller.
     /// </summary>
     public sealed class FeedbackVoices
     {
         /// <summary>Metres from the ear (it is on the camera, 4 to 16 m up) within which nothing gets fainter: zoom does not change the sound.</summary>
         public const float FullWithin = 14f;
         public const float Furthest = 45f;
+        /// <summary>Behind a wall: this share of the volume, and nothing above this many hertz.</summary>
+        public const float MuffledVolume = 0.5f;
+        public const float MuffledHertz = 900f;
 
-        struct Voice
-        {
-            public AudioSource Source;
-            public float Loud;
-            public double From, Until;
-            public float Left(double now) => now >= Until ? 0f : Loud * (float)((Until - now) / (Until - From));
-        }
-
-        readonly Voice[] _voices;
-        public int Count => _voices.Length;
-        public int Played { get; private set; }
-        public int Refused { get; private set; }
+        readonly AudioSource[] _sources;
+        readonly AudioLowPassFilter[] _dull;
+        readonly VoicePool _pool;
+        public int Count => _sources.Length;
+        public int Played => _pool.Played;
+        public int Refused => _pool.Refused;
+        public VoicePool Pool => _pool;
 
         public FeedbackVoices(Transform parent, int count)
         {
-            _voices = new Voice[Mathf.Clamp(count, 1, 32)];
-            for (int i = 0; i < _voices.Length; i++)
+            _pool = new VoicePool(count);
+            _sources = new AudioSource[_pool.Count];
+            _dull = new AudioLowPassFilter[_pool.Count];
+            for (int i = 0; i < _sources.Length; i++)
             {
                 var go = new GameObject("Voice");
                 go.transform.SetParent(parent, false);
@@ -40,81 +41,41 @@ namespace Phazeless.Feedback
                 s.rolloffMode = AudioRolloffMode.Linear;
                 s.minDistance = FullWithin;
                 s.maxDistance = Furthest;
-                _voices[i].Source = s;
+                _sources[i] = s;
+                _dull[i] = go.AddComponent<AudioLowPassFilter>();
+                _dull[i].cutoffFrequency = 22000f;
             }
         }
 
-        public int Busy
-        {
-            get
-            {
-                int n = 0;
-                double now = Time.timeAsDouble;
-                foreach (var v in _voices) if (now < v.Until) n++;
-                return n;
-            }
-        }
+        public int Busy => _pool.Busy(Time.timeAsDouble);
+
+        /// <summary>The volume voice <paramref name="i"/> was last given (for tests).</summary>
+        public float VolumeOf(int i) => _sources[i].volume;
+        public float CutoffOf(int i) => _dull[i].cutoffFrequency;
 
         /// <summary>False if there was no room for it.</summary>
-        public bool Play(SoundKind kind, int variant, Vector3 at, float loud, float pitch)
+        public bool Play(SoundKind kind, int variant, Vector3 at, float loud, float pitch) => Play(kind, variant, Force.Firm, at, loud, pitch, false, out _);
+
+        /// <summary>False if there was no room for it. <paramref name="voice"/>: which voice it got.</summary>
+        public bool Play(SoundKind kind, int variant, Force force, Vector3 at, float loud, float pitch, bool muffled, out int voice)
         {
             double now = Time.timeAsDouble;
-            int best = 0;
-            float least = float.MaxValue;
-            for (int i = 0; i < _voices.Length; i++)
-            {
-                float left = _voices[i].Left(now);
-                if (left < least) { least = left; best = i; }
-            }
-            if (least > 0f && least >= loud) { Refused++; return false; }
-            var clip = SoundBank.Clip(kind, variant);
-            ref var v = ref _voices[best];
-            v.Source.Stop();
-            v.Source.transform.position = at;
-            v.Source.clip = clip;
-            v.Source.volume = loud;
-            v.Source.pitch = pitch;
-            v.Source.Play();
-            v.Loud = loud;
-            v.From = now;
-            v.Until = now + clip.length / pitch;
-            Played++;
+            var sound = SoundBank.Get(kind, force, variant);
+            if (muffled) loud *= MuffledVolume;
+            voice = _pool.Take(now, sound.Envelope, pitch, ref loud, out float squeeze);
+            if (voice < 0) return false;
+            if (squeeze < 1f)
+                for (int i = 0; i < _sources.Length; i++)
+                    if (i != voice) _sources[i].volume = _pool.Loud(i);
+            var s = _sources[voice];
+            s.Stop();
+            s.transform.position = at;
+            s.clip = sound.Clip;
+            s.volume = loud;
+            s.pitch = pitch;
+            _dull[voice].cutoffFrequency = muffled ? MuffledHertz : 22000f;
+            s.Play();
             return true;
-        }
-    }
-
-    /// <summary>The clips, made once for the whole process; the samples are worked out on another thread beforehand.</summary>
-    public static class SoundBank
-    {
-        static readonly int s_kinds = System.Enum.GetValues(typeof(SoundKind)).Length;
-        static AudioClip[] s_clips;
-        static Task<float[][]> s_samples;
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => s_clips = null;
-
-        /// <summary>Begin working them out, if nobody has.</summary>
-        public static void Prepare()
-        {
-            if (s_samples != null) return;
-            s_samples = Task.Run(() =>
-            {
-                var all = new float[s_kinds * SoundSynth.Variants][];
-                for (int i = 0; i < all.Length; i++) all[i] = SoundSynth.Make((SoundKind)(i / SoundSynth.Variants), i % SoundSynth.Variants);
-                return all;
-            });
-        }
-
-        public static AudioClip Clip(SoundKind kind, int variant)
-        {
-            if (s_clips == null) s_clips = new AudioClip[s_kinds * SoundSynth.Variants];
-            int i = (int)kind * SoundSynth.Variants + variant;
-            if (s_clips[i] != null) return s_clips[i];
-            var samples = s_samples != null && s_samples.Status == TaskStatus.RanToCompletion ? s_samples.Result[i] : SoundSynth.Make(kind, variant);
-            var clip = AudioClip.Create($"{kind} {variant}", samples.Length, 1, SoundSynth.Rate, false);
-            clip.hideFlags = HideFlags.DontSave;
-            clip.SetData(samples, 0);
-            return s_clips[i] = clip;
         }
     }
 }

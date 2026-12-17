@@ -1,0 +1,6 @@
+# Credits for recorded sounds
+
+One line per file under Resources/Sounds: `Kind/file name` - author - licence - where it came from.
+A test checks that every recording is named here.
+
+(None yet: every sound is made by SoundSynth.)

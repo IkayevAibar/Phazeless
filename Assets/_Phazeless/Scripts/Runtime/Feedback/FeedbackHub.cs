@@ -19,6 +19,15 @@ namespace Phazeless.Feedback
         public float Strength;
         /// <summary>It got a voice (not: muted, or no room).</summary>
         public bool Heard;
+        public Force Force;
+        public int Variant;
+        /// <summary>The volume it was given, before the voices are turned down together (<see cref="VoicePool"/>).</summary>
+        public float Loud;
+        public float Pitch;
+        /// <summary>A wall or a closed door is between it and the local player: quieter and duller.</summary>
+        public bool Muffled;
+        /// <summary>A clash that is part of one already heard (the other blade's word for it, or blades that keep grinding): no sound of its own.</summary>
+        public bool Merged;
         public ParticleKind Particles;
         public int Emitted;
     }
@@ -49,13 +58,6 @@ namespace Phazeless.Feedback
         public const float FullDamage = 35f;
         /// <summary>Damage from which a blow kicks the camera.</summary>
         public const float HardDamage = 10f;
-        /// <summary>Tip speed relative to the body (m/s) below which a weapon is done swinging.</summary>
-        public const float WhooshDone = 3.5f;
-        /// <summary>
-        /// And from which it is heard in the air: above most of what a guard, a parry or a wind-up
-        /// does, below most cuts (measured: half of all cuts pass 8 to 18 m/s). A fist never gets to 9, a ghoul's stab hardly.
-        /// </summary>
-        public static float WhooshFrom(float mass) => mass < 0.8f ? 7f : mass < 1.8f ? 8.5f : 7.5f;
 
         /// <summary>Make sounds and particles in batch mode too, where nobody hears or sees them (tests).</summary>
         public static bool PresentInBatchMode;
@@ -101,8 +103,9 @@ namespace Phazeless.Feedback
             public readonly Vector3[] Foot = new Vector3[2];
             public readonly bool[] Stepping = new bool[2];
             public readonly float[] SinceStep = new float[2];
-            public bool SwingHeard, SwingReady = true, Up;
-            public float SwingFastest, SwingFor, DownSpeed;
+            public readonly SwingEar Ear = new SwingEar();
+            public bool Up;
+            public float DownSpeed;
         }
 
         sealed class Falling
@@ -120,6 +123,9 @@ namespace Phazeless.Feedback
             /// <summary>It sounds where this is by then (instead of at Point).</summary>
             public Transform On;
             public float Strength;
+            public Force Force;
+            /// <summary>Weapon met weapon: goes through <see cref="ClashChain"/>.</summary>
+            public bool Clash;
             public ParticleKind Particles;
             public float KickStrength;
             /// <summary>Whose ground the particles fall on.</summary>
@@ -135,6 +141,7 @@ namespace Phazeless.Feedback
         ItemField _field;
         DungeonWorld _floor;
         Dice _dice = new Dice(20260101);
+        readonly ClashChain _clashes = new ClashChain();
         int _toldOf, _heard, _seen;
 
         void Start()
@@ -244,12 +251,14 @@ namespace Phazeless.Feedback
             var attacker = hit.Attacker != null ? hit.Attacker.GetComponent<Health>() : null;
             var from = attacker != null && attacker.Ragdoll != null ? hit.Point - attacker.Ragdoll.Pelvis.transform.position : Vector3.zero;
             from.y = 0f;
-            // On steel it rings, whatever is under it; a fist does not make it ring.
-            bool rings = armour != null && armour.Metal && !IsBareHanded(attacker);
-            if (rings) sound = SoundKind.BladeOnBlade;
+            // On armour it is the armour that is heard, whatever is under it; steel rings, but not under a fist.
+            bool bare = IsBareHanded(attacker), rings = armour != null && armour.Metal && !bare;
+            if (armour != null) sound = SoundRules.OnArmour(armour, bare);
+            float strength = Mathf.Clamp01(final / FullDamage);
             Tell(w.Health, new Told
             {
-                Sound = sound, Point = hit.Point, Way = from.normalized, Strength = Mathf.Clamp01(final / FullDamage),
+                Sound = sound, Point = hit.Point, Way = from.normalized, Strength = strength,
+                Force = SoundSynth.ForceOf(strength, SoundRules.IsHeavy(WeaponOf(attacker))),
                 Particles = rings ? ParticleKind.Sparks : bone ? ParticleKind.Chips : ParticleKind.Drops,
                 KickStrength = final < HardDamage ? 0f : Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(HardDamage, FullDamage, final)),
                 KickIf = w.Health, OrIf = attacker,
@@ -257,6 +266,25 @@ namespace Phazeless.Feedback
         }
 
         static bool IsBareHanded(Health who) => who != null && who.TryGetComponent<SwordArmController>(out var arm) && Weapons.Of(arm.Loadout.Weapon()).Nothing;
+
+        static WeaponSpec WeaponOf(Health who) => who != null && who.TryGetComponent<SwordArmController>(out var arm) && arm.Sword != null ? arm.Sword.Spec : null;
+
+        /// <summary>The weapon of somebody else's that is nearest this point: what the blade met.</summary>
+        WeaponSpec OtherWeaponAt(Watched w, Vector3 point)
+        {
+            WeaponSpec best = null;
+            float nearest = 1f;
+            foreach (var o in _watched)
+            {
+                if (o == w || o.Sword == null) continue;
+                var grip = o.Sword.transform.position;
+                var along = o.Sword.TipPosition - grip;
+                float t = Mathf.Clamp01(Vector3.Dot(point - grip, along) / Mathf.Max(1e-6f, along.sqrMagnitude));
+                float far = Vector3.Distance(point, grip + t * along);
+                if (far < nearest) { nearest = far; best = o.Sword.Spec; }
+            }
+            return best;
+        }
 
         void Died(Watched w)
         {
@@ -272,10 +300,12 @@ namespace Phazeless.Feedback
         void Clash(Watched w, in ClashInfo clash)
         {
             float strength = Mathf.InverseLerp(3f, 16f, clash.Speed);
+            bool heavy = SoundRules.IsHeavy(w.Sword != null ? w.Sword.Spec : null) || (!clash.OnShield && SoundRules.IsHeavy(OtherWeaponAt(w, clash.Point)));
             Tell(w.Health, new Told
             {
                 Sound = clash.OnShield ? SoundKind.OnShield : clash.Bare ? SoundKind.FleshBlunt : clash.Wood ? SoundKind.Wood : SoundKind.BladeOnBlade,
-                Point = clash.Point, Strength = strength, Particles = clash.Bare || clash.Wood ? ParticleKind.None : ParticleKind.Sparks,
+                Point = clash.Point, Strength = strength, Force = SoundSynth.ForceOf(strength, heavy), Clash = true,
+                Particles = clash.Bare || clash.Wood ? ParticleKind.None : ParticleKind.Sparks,
             });
             if (clash.BrokeGuard) Tell(w.Health, new Told { Sound = SoundKind.GuardBroken, Point = clash.Point, Strength = 1f }, 0.05f);
         }
@@ -326,8 +356,8 @@ namespace Phazeless.Feedback
             // Just here, or put somewhere else: nothing can be told from that.
             if (w.Placed && moved.magnitude < 25f * dt + 0.2f)
             {
-                if (sword != null && !w.Arm.EmptyHanded && !body.IsLimp) Swing(w, ((tip - w.Tip) - moved).magnitude / dt, tip, dt);
-                else w.SwingReady = false;
+                if (sword != null && !w.Arm.EmptyHanded && !body.IsLimp) Swing(w, ((tip - w.Tip) - moved) / dt, tip, dt);
+                else w.Ear.Hear(null, Vector3.zero, 1f, dt, out _);
                 Fall(w, body, -moved.y / dt, dt);
                 moved.y = 0f;
                 float pace = moved.magnitude / dt;
@@ -344,18 +374,12 @@ namespace Phazeless.Feedback
         static bool TookSomething(Loadout before, Loadout after) =>
             (before.Weapon() != after.Weapon() && !Weapons.Of(after.Weapon()).Nothing) || (after.HasShield() && !before.HasShield());
 
-        // A whoosh begins once the tip has been fast for a moment, and the next only after it has been slow.
-        void Swing(Watched w, float speed, Vector3 tip, float dt)
+        // Only real attacks are heard in the air (SwingEar).
+        void Swing(Watched w, Vector3 velocity, Vector3 tip, float dt)
         {
-            if (speed < WhooshDone) { w.SwingReady = true; w.SwingFor = 0f; w.SwingFastest = 0f; return; }
-            float mass = w.Sword.Spec != null ? w.Sword.Spec.Mass : 1.2f, from = WhooshFrom(mass);
-            if (!w.SwingReady || speed < from) return;
-            w.SwingFor += dt;
-            w.SwingFastest = Mathf.Max(w.SwingFastest, speed);
-            if (w.SwingFor < 0.03f) return;
-            w.SwingReady = false;
-            Now(mass < 0.8f ? SoundKind.SwingLight : mass < 1.8f ? SoundKind.SwingMedium : SoundKind.SwingHeavy,
-                tip, Mathf.InverseLerp(from - 3f, 16f, w.SwingFastest));
+            float mass = w.Sword.Spec != null ? w.Sword.Spec.Mass : 1.2f;
+            if (!w.Ear.Hear(w.Arm, velocity, mass, dt, out float strength)) return;
+            Now(mass < 0.8f ? SoundKind.SwingLight : mass < 1.8f ? SoundKind.SwingMedium : SoundKind.SwingHeavy, tip, strength);
         }
 
         void Fall(Watched w, ActiveRagdoll body, float down, float dt)
@@ -418,7 +442,7 @@ namespace Phazeless.Feedback
                 if (!item.AtRest && !(f.Fastest > 0.8f && down < 0.4f * f.Fastest)) continue;
                 f.Landed = true;
                 if (item.Kind == ItemKind.Shield) Now(SoundKind.OnShield, item.Center, 0.25f);
-                else if (Armours.Of(item.Kind) is ArmourSpec soft && !soft.Metal) Now(SoundKind.FleshBlunt, item.Center, 0f); // cloth: a dull thud
+                else if (Armours.Of(item.Kind) is ArmourSpec piece) Now(SoundRules.OnArmour(piece, false), item.Center, 0f); // cloth thuds, mail jingles, plate knocks
                 else Now(SoundKind.ItemDrop, item.Center, Mathf.InverseLerp(0.5f, 5f, f.Fastest));
             }
             _goneItems.Clear();
@@ -454,9 +478,13 @@ namespace Phazeless.Feedback
             switch (kind)
             {
                 case SoundKind.Footstep: return 0.07f;
-                case SoundKind.SwingLight: return 0.16f;
-                case SoundKind.SwingMedium: return 0.22f;
-                case SoundKind.SwingHeavy: return 0.32f;
+                case SoundKind.SwingLight: return 0.1f;
+                case SoundKind.SwingMedium: return 0.13f;
+                case SoundKind.SwingHeavy: return 0.2f;
+                case SoundKind.Scrape: return 0.45f;
+                case SoundKind.OnPadding: return 0.75f;
+                case SoundKind.OnMail: return 0.85f;
+                case SoundKind.OnPlate: return 0.9f;
                 case SoundKind.PickUp: return 0.3f;
                 case SoundKind.ItemDrop: return 0.55f;
                 case SoundKind.Door: return 0.5f;
@@ -475,16 +503,28 @@ namespace Phazeless.Feedback
         void Show(in Told t)
         {
             var rules = Rules;
-            var e = new FeedbackEvent { Sound = t.Sound, Point = t.Point, Strength = t.Strength, Particles = t.Particles };
+            var sound = t.Sound;
+            bool merged = false;
+            if (t.Clash)
+            {
+                var chained = _clashes.Next(t.Due, t.Point);
+                merged = chained == ClashChain.Outcome.Merged;
+                if (chained == ClashChain.Outcome.Scrape) sound = SoundKind.Scrape;
+            }
+            var force = SoundSynth.IsStruck(sound) ? t.Force : Force.Firm;
+            var e = new FeedbackEvent { Sound = sound, Point = t.Point, Strength = t.Strength, Particles = t.Particles, Force = force, Merged = merged };
             // (Drawn whether they are used or not: the switches do not change the variants.)
-            int variant = _dice.Below(SoundSynth.Variants);
-            float pitch = _dice.Around(1f, 0.06f);
+            e.Variant = _dice.Below(SoundSynth.Variants);
+            e.Pitch = _dice.Around(1f, 0.06f);
+            e.Loud = LoudnessOf(sound) * rules.MasterVolume * Mathf.Lerp(0.35f, 1f, t.Strength);
             if (Presenting)
             {
-                if (rules.MasterVolume > 0f)
+                if (rules.MasterVolume > 0f && !merged)
                 {
+                    var me = LocalPlayer;
+                    e.Muffled = me != null && me.Ragdoll != null && SoundRules.WallBetween(Run, me.Ragdoll.Pelvis.transform.position, t.Point);
                     if (Voices == null) Voices = new FeedbackVoices(transform, rules.Voices);
-                    e.Heard = Voices.Play(t.Sound, variant, t.Point, LoudnessOf(t.Sound) * rules.MasterVolume * Mathf.Lerp(0.35f, 1f, t.Strength), pitch);
+                    e.Heard = Voices.Play(sound, e.Variant, force, t.Point, e.Loud, e.Pitch, e.Muffled, out _);
                 }
                 if (rules.Effects)
                 {

@@ -405,7 +405,7 @@ namespace Phazeless.Tests
             floor.transform.position = new Vector3(0f, -0.5f, 0f);
             floor.transform.localScale = new Vector3(60f, 1f, 60f);
             Physics.SyncTransforms();
-            int onBlades = 0, onShields = 0, onWood = 0;
+            int onBlades = 0, onShields = 0, onWood = 0, merged = 0, scrapes = 0;
             foreach (var (seed, left, right) in new[] { (1, Loadout.SwordShield, Loadout.Sword), (2, Loadout.Halberd, Loadout.Greatsword), (3, Loadout.Mace, Loadout.Axe) })
             {
                 var duels = new List<AiDuel>();
@@ -425,8 +425,10 @@ namespace Phazeless.Tests
                         hub.Happened += e =>
                         {
                             if (e.Heard || e.Emitted > 0) effects++;
-                            if (e.Sound != SoundKind.BladeOnBlade && e.Sound != SoundKind.OnShield && e.Sound != SoundKind.Wood) return;
-                            clashes++;
+                            if (e.Sound != SoundKind.BladeOnBlade && e.Sound != SoundKind.OnShield && e.Sound != SoundKind.Wood && e.Sound != SoundKind.Scrape) return;
+                            clashes++; // (a clash merged into another, or heard as grinding, is still told of)
+                            if (e.Merged) merged++;
+                            if (e.Sound == SoundKind.Scrape) scrapes++;
                             if (e.Sound == SoundKind.Wood) { onWood++; Assert.AreEqual(0, e.Emitted, "sparks off a shaft"); return; }
                             if (e.Sound == SoundKind.OnShield) onShields++;
                             else onBlades++;
@@ -471,7 +473,7 @@ namespace Phazeless.Tests
                 foreach (var s in _scenes) yield return SceneManager.UnloadSceneAsync(s);
                 _scenes.Clear();
             }
-            Debug.Log($"[TEST] feedback, {mode}: {onBlades} blows stopped by steel, {onWood} by or with a shaft, {onShields} by shields");
+            Debug.Log($"[TEST] feedback, {mode}: {onBlades} blows stopped by steel, {onWood} by or with a shaft, {onShields} by shields; {merged} merged into another, {scrapes} heard as grinding");
             if (mode != CombatMode.Committed) yield break; // (in FreeAim no blade is stopped so)
             Assert.That(onBlades, Is.GreaterThan(0));
             Assert.That(onShields, Is.GreaterThan(0));

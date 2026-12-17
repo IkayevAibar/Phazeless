@@ -32,7 +32,8 @@ namespace Phazeless.Tests
             public override string ToString() => string.Join(" ", All.GroupBy(e => e.What.Sound).OrderBy(g => g.Key).Select(g => $"{g.Key}={g.Count()}"));
         }
 
-        static readonly SoundKind[] EverySound = (SoundKind[])System.Enum.GetValues(typeof(SoundKind));
+        // (Blows on armour are heard on both peers in DungeonCoopPlayModeTests.Armour and told apart in SoundRulesTests: nobody here wears any.)
+        static readonly SoundKind[] EverySound = ((SoundKind[])System.Enum.GetValues(typeof(SoundKind))).Where(k => k != SoundKind.OnMail && k != SoundKind.OnPlate && k != SoundKind.OnPadding).ToArray();
 
         /// <summary>
         /// Everything that makes an effect, done for real where it can be ordered: the player walks,
@@ -89,8 +90,13 @@ namespace Phazeless.Tests
                 }
             var blade = skeleton.GetComponent<SwordArmController>().Sword;
             var point = blade.transform.position;
+            // (Apart in time: a clash at the same moment and place is the same one, ClashChain; one soon after it grinds.)
             blade.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 9f });
+            yield return RunFor(0.2f);
+            blade.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 6f });
+            yield return RunFor(0.6f);
             blade.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 9f, Wood = true });
+            yield return RunFor(0.6f);
             blade.NotifyReplicaClash(new ClashInfo { Point = point, Speed = 9f, OnShield = true, BrokeGuard = true });
             yield return RunFor(0.3f);
 
@@ -117,8 +123,9 @@ namespace Phazeless.Tests
                 Assert.That(heard.Of(kind).Count, Is.GreaterThan(0), $"{who}: no {kind}");
             foreach (var (e, _) in heard.All)
             {
-                if (e.Sound != SoundKind.Footstep) Assert.IsTrue(e.Heard, $"{who}: {e.Sound} got no voice");
-                var expected = e.Sound == SoundKind.BladeOnBlade ? ParticleKind.Sparks
+                if (e.Sound != SoundKind.Footstep && !e.Merged) Assert.IsTrue(e.Heard, $"{who}: {e.Sound} got no voice");
+                Assert.IsFalse(e.Merged, $"{who}: {e.Sound} merged into another (nothing here comes together)");
+                var expected = e.Sound == SoundKind.BladeOnBlade || e.Sound == SoundKind.Scrape ? ParticleKind.Sparks
                     : e.Sound == SoundKind.OnShield ? e.Particles // (a shield that is struck, or one that falls)
                     : e.Sound >= SoundKind.BoneBlunt && e.Sound <= SoundKind.BonePierce ? ParticleKind.Chips
                     : e.Sound >= SoundKind.FleshBlunt && e.Sound <= SoundKind.FleshPierce ? ParticleKind.Drops

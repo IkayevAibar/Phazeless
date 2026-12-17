@@ -174,8 +174,8 @@ namespace Phazeless.Tests
                 }
                 foreach (var heard in new[] { onHost, onClient })
                 {
-                    Assert.AreEqual(1, heard.Of(SoundKind.BladeOnBlade).Count, heard.ToString());
-                    Assert.AreEqual(ParticleKind.Sparks, heard.Of(SoundKind.BladeOnBlade)[0].What.Particles);
+                    Assert.AreEqual(1, heard.Of(SoundKind.OnPlate).Count, heard.ToString());
+                    Assert.AreEqual(ParticleKind.Sparks, heard.Of(SoundKind.OnPlate)[0].What.Particles);
                     Assert.AreEqual(1, heard.Of(SoundKind.BoneCut).Count, heard.ToString());
                 }
                 AssertNoErrors("the host's switch");

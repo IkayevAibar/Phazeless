@@ -447,16 +447,17 @@ namespace Phazeless.Tests
             hub.Happened += told.Add;
             for (int i = 0; i < 30; i++) yield return null;
             var armour = Armour.On(victim.gameObject);
-            foreach (var (wears, part, loadout, rings) in new[]
+            // (What is heard is the armour that was struck: mail, plate, or cloth; bare skin where nothing covers it.)
+            foreach (var (wears, part, loadout, heard) in new[]
             {
-                (Outfit.Of(ItemKind.Mail), BodyPartId.Chest, Loadout.Sword, true),
-                (Outfit.Of(ItemKind.Breastplate), BodyPartId.Pelvis, Loadout.Sword, true),
-                (Outfit.Of(ItemKind.Breastplate), BodyPartId.LowerArmL, Loadout.Sword, false),
-                (Outfit.Of(ItemKind.Helmet), BodyPartId.Head, Loadout.Sword, true),
-                (Outfit.Of(ItemKind.Helmet), BodyPartId.Chest, Loadout.Sword, false),
-                (Outfit.Of(ItemKind.PaddedCoat), BodyPartId.Chest, Loadout.Sword, false),
-                (Outfit.Of(ItemKind.Mail), BodyPartId.Chest, Loadout.FistsShield, false),
-                (new Outfit(), BodyPartId.Chest, Loadout.Sword, false),
+                (Outfit.Of(ItemKind.Mail), BodyPartId.Chest, Loadout.Sword, SoundKind.OnMail),
+                (Outfit.Of(ItemKind.Breastplate), BodyPartId.Pelvis, Loadout.Sword, SoundKind.OnPlate),
+                (Outfit.Of(ItemKind.Breastplate), BodyPartId.LowerArmL, Loadout.Sword, SoundKind.FleshCut),
+                (Outfit.Of(ItemKind.Helmet), BodyPartId.Head, Loadout.Sword, SoundKind.OnPlate),
+                (Outfit.Of(ItemKind.Helmet), BodyPartId.Chest, Loadout.Sword, SoundKind.FleshCut),
+                (Outfit.Of(ItemKind.PaddedCoat), BodyPartId.Chest, Loadout.Sword, SoundKind.OnPadding),
+                (Outfit.Of(ItemKind.Mail), BodyPartId.Chest, Loadout.FistsShield, SoundKind.OnPadding),
+                (new Outfit(), BodyPartId.Chest, Loadout.Sword, SoundKind.FleshCut),
             })
             {
                 string what = $"{loadout.Name()} on the {part} in {wears}";
@@ -469,8 +470,9 @@ namespace Phazeless.Tests
                 hit.Point = victim.Ragdoll.Part(part).transform.position;
                 victim.ApplyHit(in hit);
                 for (int i = 0; i < 3; i++) yield return null;
-                var e = told.Single(x => x.Sound == SoundKind.BladeOnBlade || x.Sound == SoundKind.FleshCut);
-                Assert.AreEqual(rings ? SoundKind.BladeOnBlade : SoundKind.FleshCut, e.Sound, what);
+                bool rings = heard == SoundKind.OnMail || heard == SoundKind.OnPlate;
+                var e = told.Single(x => x.Sound == SoundKind.OnMail || x.Sound == SoundKind.OnPlate || x.Sound == SoundKind.OnPadding || x.Sound == SoundKind.FleshCut);
+                Assert.AreEqual(heard, e.Sound, what);
                 Assert.AreEqual(rings ? ParticleKind.Sparks : ParticleKind.Drops, e.Particles, what);
                 Assert.That(e.Emitted, Is.GreaterThan(0), what);
             }
