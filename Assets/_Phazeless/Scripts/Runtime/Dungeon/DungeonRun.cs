@@ -33,8 +33,9 @@ namespace Phazeless.Dungeon
     ///    lagging or away, and the whole party is put at the next floor's start anyway.)
     ///  - Skeletons find their way round walls and through open doors on a
     ///    <see cref="DungeonNavGrid"/> (<see cref="TryGetWaypoint"/>).
-    ///  - A skeleton that dies lets go of what it fought with (Committed combat mode): it lies on
-    ///    the floor for the players to take (<see cref="Items"/>), and goes with the floor.
+    ///  - A skeleton that dies seldom lets go of anything (Committed combat mode): what
+    ///    <see cref="LootRules"/> says it drops lies on the floor for the players to take
+    ///    (<see cref="Items"/>) and goes with the floor; the rest stays on its body.
     /// Who the players are is not its business: it reads them from <see cref="CharacterRegistry"/>
     /// (living characters of the players' side in this scene), and whoever made them moves them
     /// when a floor starts (<see cref="FloorStarted"/>).
@@ -74,6 +75,8 @@ namespace Phazeless.Dungeon
         public event System.Action<int> RoomCleared;
         public event System.Action<int, bool> DoorChanged;
         public event System.Action<SkeletonBrain> SkeletonDied;
+        /// <summary>What a dead enemy dropped (null: nothing) and why (<see cref="LootRules"/>). Decided here only (offline, the host).</summary>
+        public event System.Action<SkeletonBrain, ItemKind?, LootReason> LootDecided;
         /// <summary>A floor's <see cref="Items"/> have been made, empty, before anything else can happen on it.</summary>
         public event System.Action<ItemField> ItemsMade;
         /// <summary>
@@ -184,6 +187,7 @@ namespace Phazeless.Dungeon
             World = DungeonBuilder.Build(Layout, Modules, transform);
             Nav = new DungeonNavGrid(Layout, doorsClosed: true);
             MakeItems();
+            _loot = new LootRules.FloorState();
             int rooms = Layout.Rooms.Count;
             _awake = new bool[rooms];
             _cleared = new bool[rooms];
@@ -340,11 +344,68 @@ namespace Phazeless.Dungeon
         {
             if (Layout == null || room >= _skeletons.Count || !_skeletons[room].Contains(brain)) return;
             Log($"died skeleton={NameOf(brain)} room={room}");
-            if (Items != null) Items.DropAll(brain.GetComponent<SwordArmController>());
+            if (Items != null) DropLoot(brain, room);
             SkeletonDied?.Invoke(brain);
             foreach (var s in _skeletons[room])
                 if (s != null && !s.GetComponent<Health>().IsDead) return;
             Clear(room, immediately: false);
+        }
+
+        LootRules.FloorState _loot = new LootRules.FloorState();
+        readonly List<LootRules.Thing> _things = new List<LootRules.Thing>();
+
+        /// <summary>What this dead enemy leaves on the floor (<see cref="LootRules"/>): one thing at most, now and then; the boss everything.</summary>
+        void DropLoot(SkeletonBrain brain, int room)
+        {
+            var arm = brain.GetComponent<SwordArmController>();
+            var health = brain.GetComponent<Health>();
+            var kind = health != null && health.Ragdoll != null && health.Ragdoll.Enemy.HasValue ? health.Ragdoll.Enemy.Value : EnemyKind.Skeleton;
+            if (LootRules.DropAll || Enemies.Of(kind).IsBoss)
+            {
+                Items.DropAll(arm);
+                LootDecided?.Invoke(brain, null, LootReason.Everything);
+                return;
+            }
+            _things.Clear();
+            if (arm != null && arm.Mode == CombatMode.Committed && !arm.EmptyHanded && arm.EnsureInitialized())
+            {
+                var weapon = arm.Loadout.Weapon();
+                if (!Weapons.Of(weapon).Nothing) AddThing(weapon);
+                if (arm.Shield != null) AddThing(ItemKind.Shield);
+                var worn = Armour.WornBy(arm);
+                if (worn.Body is ItemKind body) AddThing(body);
+                if (worn.Head is ItemKind head) AddThing(head);
+            }
+            bool last = true;
+            foreach (var list in _skeletons)
+                foreach (var s in list)
+                {
+                    if (s == null || s == brain) continue;
+                    var h = s.GetComponent<Health>();
+                    if (h != null && !h.IsDead && !(h.Ragdoll != null && h.Ragdoll.Enemy.HasValue && Enemies.Of(h.Ragdoll.Enemy.Value).IsBoss)) last = false;
+                }
+            var pick = LootRules.Decide(brain.Seed, kind, _things, room, last, _loot, out var why);
+            var item = pick.HasValue ? Items.DropOne(arm, pick.Value) : null;
+            Log($"loot skeleton={NameOf(brain)} reason={why} drops={(pick.HasValue ? pick.Value.LogName() : "nothing")}{(item != null ? " id=" + item.Id : "")} had={_things.Count} floor_drops={_loot.Drops}");
+            LootDecided?.Invoke(brain, pick, why);
+        }
+
+        void AddThing(ItemKind kind) => _things.Add(new LootRules.Thing { Kind = kind, Unheld = !PlayersHave(kind) });
+
+        /// <summary>Does anybody of the players' side (living or down) hold or wear one of these?</summary>
+        bool PlayersHave(ItemKind kind)
+        {
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h == null || h.Faction != Faction.Players || h.gameObject.scene != gameObject.scene) continue;
+                if (Armour.WornBy(h).Has(kind)) return true;
+                if (!h.TryGetComponent<SwordArmController>(out var arm)) continue;
+                var held = arm.Wanted;
+                if (kind == ItemKind.Shield ? held.HasShield() : held.Weapon() == kind) return true;
+            }
+            return false;
         }
 
         void Clear(int room, bool immediately)

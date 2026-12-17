@@ -95,10 +95,10 @@ namespace Phazeless.Tests
                 }
                 else if (ev == "hit")
                 {
-                    float final = Field(l, "final");
+                    float final = Field(l, "final"), lost = Field(l, "lost");
                     if (Text(l, "to_kind") == "player")
                     {
-                        taken += final;
+                        taken += lost;
                         var to = Text(l, "to");
                         var hp = Regex.Match(l, "\"hp\":\\{\"wounds\":(-?[0-9.]+),\"daze\":(-?[0-9.]+)");
                         float w = float.Parse(hp.Groups[1].Value, CultureInfo.InvariantCulture), d = float.Parse(hp.Groups[2].Value, CultureInfo.InvariantCulture);
@@ -112,7 +112,7 @@ namespace Phazeless.Tests
                         }
                         pools[to] = (w, d);
                     }
-                    else if ((Text(l, "by") ?? "").StartsWith("P")) dealt += final;
+                    else if ((Text(l, "by") ?? "").StartsWith("P")) dealt += lost;
                 }
             }
             Assert.AreEqual(Field(end, "taken"), taken, 0.5f + 0.001f * taken, "the last line's damage taken is not the sum of the blows");
@@ -261,10 +261,12 @@ namespace Phazeless.Tests
                 var pilot = boot.Player.AddComponent<DungeonAutopilot>();
                 pilot.Run = boot.Run;
                 pilot.Rewards = boot.Rewards;
-                var me = boot.Player.GetComponent<Health>();
-                yield return RunUntil(() => boot.Rules.Record.TotalKills >= 2 && me.Current < me.MaxHealth - 5f || me.IsDead, 150f);
-                Debug.Log($"[TEST] solo run: kills {boot.Rules.Record.TotalKills}, health {me.Current:F0}/{me.MaxHealth:F0}");
-                if (!me.IsDead) Kill(me);
+                // (The player's body is made anew on every floor: always the present one.)
+                System.Func<Health> me = () => boot.Player != null ? boot.Player.GetComponent<Health>() : null;
+                yield return RunUntil(() => me() == null || boot.Rules.Record.TotalKills >= 2 && me().Current < me().MaxHealth - 5f || me().IsDead, 150f);
+                yield return RunUntil(() => me() != null, 2f);
+                Debug.Log($"[TEST] solo run: kills {boot.Rules.Record.TotalKills}, floor {boot.Run.Floor + 1}, health {me().Current:F0}/{me().MaxHealth:F0}");
+                if (!me().IsDead) Kill(me());
                 yield return RunUntil(() => boot.Rules.IsOver, 5f);
                 Assert.IsTrue(boot.Rules.IsOver);
                 yield return null;

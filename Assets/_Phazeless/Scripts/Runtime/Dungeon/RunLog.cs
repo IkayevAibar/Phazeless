@@ -118,6 +118,7 @@ namespace Phazeless.Dungeon
             Rules.Restarted += OnRestarted;
             Run.FloorStarted += OnFloorStarted;
             Run.ItemsMade += OnItemsMade;
+            Run.LootDecided += OnLoot;
             if (Rewards != null) Rewards.Changed += OnRewardsChanged;
         }
 
@@ -130,6 +131,7 @@ namespace Phazeless.Dungeon
             {
                 Run.FloorStarted -= OnFloorStarted;
                 Run.ItemsMade -= OnItemsMade;
+                Run.LootDecided -= OnLoot;
             }
             if (Rewards != null) Rewards.Changed -= OnRewardsChanged;
             WatchItems(null);
@@ -624,9 +626,12 @@ namespace Phazeless.Dungeon
             }
             l.Num("final", final).Num("wound", wound).Num("daze", daze)
              .Obj("hp").Num("wounds", h.Wounds, 1).Num("daze", h.Daze, 1).Num("max", h.MaxHealth, 1).EndObj()
-             .Num("poise", h.Poise, 2).Bool("kills", h.Current <= 0f);
+             .Num("poise", h.Poise, 2).Bool("kills", h.Current <= 0f).Num("lost", wound + daze > 0f || !h.IsReplica ? wound + daze : final);
             Write();
 
+            // What the health lost, not the blow's nominal damage (a killing blow takes only what was left).
+            // A client may be told of a blow before the new health: then the blow's number.
+            float lost = wound + daze > 0f || !h.IsReplica ? wound + daze : final;
             if (victim.FirstWound < 0f) victim.FirstWound = _t;
             victim.LastBy = by;
             victim.LastByAt = _t;
@@ -634,18 +639,18 @@ namespace Phazeless.Dungeon
             var f = Totals.Current;
             if (victim.Player)
             {
-                Totals.Taken += final;
+                Totals.Taken += lost;
                 Totals.HitsTaken++;
-                if (f != null) f.Taken += final;
-                RunLogTotals.Add(Totals.TakenByKind, by?.Kind, final);
-                RunLogTotals.Add(Totals.TakenByWeapon, weapon ?? "—", final);
+                if (f != null) f.Taken += lost;
+                RunLogTotals.Add(Totals.TakenByKind, by?.Kind, lost);
+                RunLogTotals.Add(Totals.TakenByWeapon, weapon ?? "—", lost);
             }
             if (by != null && by.Player && !victim.Player)
             {
-                Totals.Dealt += final;
+                Totals.Dealt += lost;
                 Totals.HitsDealt++;
-                if (f != null) f.Dealt += final;
-                RunLogTotals.Add(Totals.DealtByWeapon, weapon, final);
+                if (f != null) f.Dealt += lost;
+                RunLogTotals.Add(Totals.DealtByWeapon, weapon, lost);
                 if (by.Swing.Active) by.Swing.Hit = true;
             }
         }
@@ -808,6 +813,15 @@ namespace Phazeless.Dungeon
             Line("pickup").Int("id", id).Str("item", kind.LogName()).Str("who", who?.Id).Str("holds", who != null ? Holds(who) : null).Str("wears", Wears(arm));
             Write();
             if (who != null && who.Player) Totals.Pickups++;
+        });
+
+        void OnLoot(SkeletonBrain brain, ItemKind? item, LootReason why) => Safe(() =>
+        {
+            if (!_open || brain == null) return;
+            var h = brain.GetComponent<Health>();
+            var who = h != null && _who.TryGetValue(h, out var w) ? w : null;
+            Line("loot").Str("who", who?.Id).Str("kind", who?.Kind).Str("item", item.HasValue ? item.Value.LogName() : null).Str("reason", why.ToString());
+            Write();
         });
 
         static string CardName(RewardCard c) =>

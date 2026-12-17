@@ -68,10 +68,11 @@ def summarize(events):
         elif ev == "floor_begin":
             r["floor"] = max(r["floor"], e.get("floor", 0))
         elif ev == "hit":
+            lost = e.get("lost", e.get("final")) or 0  # what the health lost (a killing blow: what was left)
             if e.get("to_kind") == "player":
-                r["taken"] += e.get("final") or 0
+                r["taken"] += lost
             elif e.get("by_kind") == "player":
-                r["dealt"] += e.get("final") or 0
+                r["dealt"] += lost
         elif ev == "swing":
             r["swings"] += 1
             if e.get("result") == "hit":

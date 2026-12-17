@@ -35,6 +35,12 @@ namespace Phazeless.Combat
         /// <summary>Times it came to rest where nobody could get it and was put somewhere else.</summary>
         public int Rescues { get; internal set; }
         public bool Marked { get; private set; }
+        /// <summary>
+        /// Part of the dead it fell from, not loot (the other hand's piece of one that dropped a
+        /// single thing, see Dungeon.LootRules): it lies there to be seen, and nobody can take it
+        /// (no prompt, no light, a request for it is told it is gone).
+        /// </summary>
+        public bool Remains { get; internal set; }
 
         const float QuietSpeed = 0.08f, QuietSpin = 0.4f, QuietSeconds = 0.3f, LongestFall = 6f;
 

@@ -40,6 +40,8 @@ namespace Phazeless.Dungeon
     ///   -phazelessAutoRestart [seconds]  a run that is over begins anew by itself after so many
     ///                                    seconds (default 6), as if the end screen's button were
     ///                                    pressed (alone or as the host; for unattended runs)
+    ///   -phazelessDropAll                every dead enemy drops everything it held and wore (the
+    ///                                    old rule; LootRules: the host's counts in co-op)
     ///   -phazelessNoRewards              no rewards between rooms (to compare with the game
     ///                                    without them; the host's counts in co-op)
     ///   -phazelessCareful                with the autopilot: it fights as the careful script of the

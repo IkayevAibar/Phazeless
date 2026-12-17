@@ -108,6 +108,7 @@ namespace Phazeless.Dungeon
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             yield return new System.Collections.Generic.KeyValuePair<string, string>("player_health", PlayerHealth.ToString(inv));
             yield return new System.Collections.Generic.KeyValuePair<string, string>("starts_with", StartHeld.Name().Replace(' ', '-'));
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("drop_all", LootRules.DropAll ? "yes" : "no");
             yield return new System.Collections.Generic.KeyValuePair<string, string>("autopilot", CommandLine != null && CommandLine.Autopilot ? "yes" : "no");
         }
 
