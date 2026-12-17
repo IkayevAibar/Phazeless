@@ -31,6 +31,8 @@ namespace Phazeless.Menu
                 GameShell.Log((skip ? "menu skipped: " : "menu shown: ") + why);
                 if (skip)
                 {
+                    string rewardTour = MenuStart.ValueOf(args, MenuStart.RewardTourOption);
+                    if (rewardTour != null) shell.StartRewardTour(rewardTour);
                     SceneManager.LoadScene(MenuStart.DungeonScenePath, LoadSceneMode.Single);
                     return;
                 }

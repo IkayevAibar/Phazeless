@@ -466,10 +466,11 @@ namespace Phazeless.Combat
             if (Mode == CombatMode.Committed && other.Arm != null)
             {
                 float impact = DamageRules.Impact(speed) * StrikeMultiplier;
-                other.Arm.AbsorbBlow(impact * Stats.GuardDamage, onShield);
+                float breaks = Arm != null ? Arm.GuardBreakBonus : 1f; // a run's upgrade of the one who struck
+                other.Arm.AbsorbBlow(impact * Stats.GuardDamage * breaks, onShield);
                 var behind = other.Wielder != null ? other.Wielder.GetComponent<Health>() : null;
                 if (behind != null)
-                    behind.TakeThroughGuard(behind.DrivenTowards(Wielder != null ? Wielder.gameObject : null, _stepVelocity) * (impact * Stats.GuardShove), impact * Stats.GuardShake);
+                    behind.TakeThroughGuard(behind.DrivenTowards(Wielder != null ? Wielder.gameObject : null, _stepVelocity) * (impact * Stats.GuardShove), impact * Stats.GuardShake * breaks);
             }
             Rebounded?.Invoke(other, speed, seconds);
             Clashed?.Invoke(new ClashInfo

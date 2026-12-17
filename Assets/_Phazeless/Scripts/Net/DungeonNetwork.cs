@@ -98,6 +98,10 @@ namespace Phazeless.Net
         /// <summary>Host: the networked skeletons of the present floor.</summary>
         public IReadOnlyList<NetCharacter> Skeletons => _skeletons;
 
+        /// <summary>The session's rewards between rooms, as messages.</summary>
+        public NetRewards Rewards => _rewards ?? (_rewards = new NetRewards(this));
+        NetRewards _rewards;
+
         /// <summary>The session's weapons and shields on the floor, as messages.</summary>
         public NetItems Items => _items ?? (_items = new NetItems(this));
         NetItems _items;
@@ -307,6 +311,8 @@ namespace Phazeless.Net
             pilot.Run = Run;
             pilot.ApplyLocally = applyLocally;
             pilot.TakesItems = Bootstrap.CommandLine != null && Bootstrap.CommandLine.AutoTake;
+            pilot.Careful = Bootstrap.CommandLine != null && Bootstrap.CommandLine.Careful;
+            pilot.Rewards = Bootstrap.Rewards;
             return pilot;
         }
 
@@ -329,6 +335,7 @@ namespace Phazeless.Net
             messaging.RegisterNamedMessageHandler(NetProtocol.DungeonStateMessage, OnForgedState);
             messaging.RegisterNamedMessageHandler(NetProtocol.RunMessage, OnForgedRun);
             Items.Begin(session);
+            Rewards.Begin(session);
             session.ClientJoined += OnClientJoined;
             session.ClientLeft += OnClientLeft;
             session.WorldSnapshotFilter = id => _readyEpoch.TryGetValue(id, out uint e) && e == Epoch;
@@ -357,6 +364,7 @@ namespace Phazeless.Net
             session.Manager.CustomMessagingManager.RegisterNamedMessageHandler(NetProtocol.DungeonStateMessage, OnStateMessage);
             session.Manager.CustomMessagingManager.RegisterNamedMessageHandler(NetProtocol.RunMessage, OnRunMessage);
             Items.Begin(session);
+            Rewards.Begin(session);
             return true;
         }
 
@@ -369,6 +377,7 @@ namespace Phazeless.Net
         {
             _online = true;
             Bootstrap.Online = true; // the offline player goes; the session's come
+            Rewards.Started(session);
             var rules = Rules;
             if (rules != null)
             {
@@ -411,6 +420,7 @@ namespace Phazeless.Net
             session.CharacterSpawned -= OnCharacterSpawned;
             session.CharacterDespawned -= OnCharacterDespawned;
             Items.End();
+            Rewards.End(_mySlot);
             bool wasOnline = _online;
             _online = false;
             if (Session == session) Session = null;
@@ -504,17 +514,21 @@ namespace Phazeless.Net
         {
             Send(clientId);
             SendRun(clientId); // a late joiner: who is down, the end screen if the run is over
+            Rewards.Send(clientId); // (nothing of the rooms cleared before it came)
         }
 
         void OnClientLeft(NetSession session, ulong clientId)
         {
             _readyEpoch.Remove(clientId);
             Items.DropWhatItHeld(clientId);
+            Rewards.OnClientLeft(clientId);
         }
 
         /// <summary>This peer's own player can reach for what lies about.</summary>
         void OnCharacterSpawned(NetCharacter character)
         {
+            // Host: a player's new body has its upgrades of the run.
+            if (character.IsServer && character.Info.Kind == NetCharacterKind.Player) Rewards.OnPlayerSpawned(character);
             if (!character.IsLocalCharacter || character.Body == null) return;
             var hands = character.Body.AddComponent<ItemHands>();
             hands.Field = () => character.IsServer || character.HasPose ? Run.Items : null;
@@ -722,6 +736,7 @@ namespace Phazeless.Net
             if (_readyEpoch.TryGetValue(sender, out uint known) && known == epoch) return;
             _readyEpoch[sender] = epoch;
             Items.SendAll(sender);
+            Rewards.Send(sender);
             Log($"client id={sender} built floor epoch={epoch} signature={signature:X8}");
         }
 

@@ -337,6 +337,74 @@ namespace Phazeless.Tests
             AssertNoErrors("settings page");
         }
 
+        // ------------------------------------------------------------------ the rewards' cards and the pause menu
+
+        /// <summary>
+        /// With a reward's cards open Esc is theirs (it closes them: the pause menu does not open
+        /// over them); the pause menu lists what was taken in the run; leaving with the cards open
+        /// leaves nothing stopped.
+        /// </summary>
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Rewards_EscWithTheCardsOpen_IsNotThePause_ThePauseListsWhatWasTaken()
+        {
+            yield return OpenMenuScene();
+            Shell.SelectRow("Новый забег");
+            Shell.ActivateSelected();
+            yield return InDungeon();
+            yield return Frames(10);
+            var boot = Object.FindAnyObjectByType<DungeonBootstrap>();
+            var rewards = boot.Rewards;
+            int room = -1;
+            for (int r = 0; r < boot.Run.Layout.Rooms.Count && room < 0; r++) if (rewards.HasReward(r)) room = r;
+            Assert.That(room, Is.GreaterThan(0));
+            foreach (var s in boot.Run.Skeletons[room])
+            {
+                var h = s.GetComponent<Health>();
+                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 1e5f, Attacker = boot.Player });
+            }
+            yield return Frames(3);
+            var offer = rewards.Mine.In(room);
+            Assert.IsNotNull(offer);
+            offer.Cards[0] = RewardCard.Of(UpgradeId.QuickHands);
+            boot.RewardScreen.ReadKeys = false;
+            Assert.IsTrue(boot.RewardScreen.Open(room));
+            yield return Frames(2);
+            Assert.IsFalse(Shell.HandleEscape(), "Esc under the cards went to the pause menu");
+            Assert.IsFalse(Shell.PauseOpen);
+            Assert.AreEqual(0f, Time.timeScale, "the cards do not stop the game alone");
+            boot.RewardScreen.Close();
+            Assert.AreEqual(1f, Time.timeScale);
+            Assert.AreEqual(RewardRefusal.None, rewards.Choose(0, room, 0, boot.Player.GetComponent<Health>(), 100f));
+            yield return Frames(4);
+            var taken = GameShell.TakenThisRun();
+            Assert.AreEqual(1, taken.Count, string.Join("|", taken));
+            StringAssert.StartsWith("Быстрые руки", taken[0]);
+            StringAssert.Contains("10\u00A0%", taken[0]);
+            Assert.IsTrue(Shell.HandleEscape(), "Esc did not open the pause menu");
+            Assert.IsTrue(Shell.PauseOpen);
+            yield return Frames(2);
+            Shell.Resume();
+            yield return Frames(4);
+
+            // Leaving to the menu with the cards open (from the pause there is no way, but the end of a co-op session can):
+            // nothing stays stopped.
+            int next = room + 1;
+            while (next < boot.Run.Layout.Rooms.Count && !rewards.HasReward(next)) next++;
+            if (next < boot.Run.Layout.Rooms.Count)
+            {
+                foreach (var s in boot.Run.Skeletons[next])
+                {
+                    var h = s.GetComponent<Health>();
+                    h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 1e5f, Attacker = boot.Player });
+                }
+                yield return Frames(3);
+                Assert.IsTrue(boot.RewardScreen.Open(next));
+            }
+            yield return LeaveAndCheck("cards");
+            Assert.IsEmpty(GameShell.TakenThisRun(), "a list outside a run");
+            AssertNoErrors("cards and pause");
+        }
+
         // ------------------------------------------------------------------ offline: start, pause, leave, start again
 
         [UnityTest]

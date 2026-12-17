@@ -31,6 +31,8 @@ namespace Phazeless.Dungeon
         static void ResetStatics() => LeaveToMenu = null;
 
         public RunRules Rules;
+        /// <summary>The run's rewards: the end screen lists what this player took. Null: no list.</summary>
+        public RunRewards Rewards;
         /// <summary>This screen's own character (the one the camera follows), alive or down.</summary>
         public System.Func<Health> Me;
         /// <summary>True on a co-op client: the host begins the next run, this one waits (and may leave).</summary>
@@ -114,6 +116,27 @@ namespace Phazeless.Dungeon
             if (r.Phase == RunPhase.Lost && r.Players[mine].Cause != DownCause.None) lines.Add("Что вас убило: " + CauseText(r.Players[mine]));
             lines.Add("Зерно: " + r.Seed.ToString(CultureInfo.InvariantCulture));
             return lines;
+        }
+
+        /// <summary>
+        /// What this player took in the run, as the end screen says it ("Взято: Крепость ×2,
+        /// Перевязка; снаряжение: булава"); empty if nothing (or no rewards).
+        /// </summary>
+        public string TakenText()
+        {
+            if (Rewards == null || !Rewards.RewardsOn) return "";
+            var mine = Rewards.Mine;
+            var parts = new List<string>();
+            foreach (var (spec, n) in mine.Have.Taken()) parts.Add(spec.Name + (n > 1 ? " ×" + n.ToString(CultureInfo.InvariantCulture) : ""));
+            if (mine.Heals > 0) parts.Add("Перевязка" + (mine.Heals > 1 ? " ×" + mine.Heals.ToString(CultureInfo.InvariantCulture) : ""));
+            string text = parts.Count > 0 ? string.Join(", ", parts) : "";
+            if (mine.Gear.Count > 0)
+            {
+                var gear = new List<string>();
+                foreach (var g in mine.Gear) gear.Add(ItemWords.Of(g));
+                text += (text.Length > 0 ? "; снаряжение: " : "Снаряжение: ") + string.Join(", ", gear);
+            }
+            return text.Length > 0 ? "Взято: " + text : "Наград не взято.";
         }
 
         // ------------------------------------------------------------------ drawing
@@ -304,6 +327,15 @@ namespace Phazeless.Dungeon
                     Row(x, y, PlayerName(s) + (s == 0 ? " (хост)" : "") + (s == mine && me != null ? " — вы" : ""), p.Kills.ToString(CultureInfo.InvariantCulture), p.Raises.ToString(CultureInfo.InvariantCulture), p.Downs.ToString(CultureInfo.InvariantCulture), false);
                     y += 28f;
                 }
+            }
+            string taken = TakenText();
+            if (taken.Length > 0)
+            {
+                y += 6f;
+                float th = _small.CalcHeight(new GUIContent(taken), panelW);
+                Fill(new Rect(x - 12f, y - 4f, panelW + 24f, th + 8f), new Color(0.09f, 0.085f, 0.09f, 0.92f));
+                GUI.Label(new Rect(x, y, panelW, th), taken, _small);
+                y += th + 4f;
             }
             y = Mathf.Max(y + 30f, 470f);
 

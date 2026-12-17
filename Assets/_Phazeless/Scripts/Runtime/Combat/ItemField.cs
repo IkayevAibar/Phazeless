@@ -70,6 +70,9 @@ namespace Phazeless.Combat
             public SwordArmController Arm;
             public bool PutDown;
             public ushort Id;
+            /// <summary>Not an item of the field: this, from nowhere (a reward).</summary>
+            public bool Gives;
+            public ItemKind Kind;
             public float Slack, Until;
             public System.Action<ItemRefusal> Answer;
         }
@@ -145,6 +148,14 @@ namespace Phazeless.Combat
         public void AskToTake(SwordArmController arm, ushort id, float slack = 0f, System.Action<ItemRefusal> answer = null) =>
             Ask(new Request { Arm = arm, Id = id, Slack = slack, Answer = answer });
 
+        /// <summary>
+        /// This character is given a new item of this kind (a reward chosen at an altar): as if it
+        /// took one lying at its feet. What it held or wore in that place falls there, as with
+        /// <see cref="AskToTake"/>; it waits for a swing's end in the same way.
+        /// </summary>
+        public void AskToGive(SwordArmController arm, ItemKind kind, System.Action<ItemRefusal> answer = null) =>
+            Ask(new Request { Arm = arm, Gives = true, Kind = kind, Answer = answer });
+
         public void AskToPutDown(SwordArmController arm, System.Action<ItemRefusal> answer = null) =>
             Ask(new Request { Arm = arm, PutDown = true, Answer = answer });
 
@@ -161,7 +172,7 @@ namespace Phazeless.Combat
                 if (_requests[i].Arm != request.Arm) continue;
                 var old = _requests[i];
                 // The same again (the key was hit twice): the first keeps its turn.
-                if (old.PutDown == request.PutDown && old.Id == request.Id) return;
+                if (old.PutDown == request.PutDown && old.Id == request.Id && old.Gives == request.Gives && old.Kind == request.Kind) return;
                 _requests.RemoveAt(i);
                 old.Answer?.Invoke(ItemRefusal.Busy);
                 break;
@@ -174,7 +185,7 @@ namespace Phazeless.Combat
             for (int i = 0; i < _requests.Count; i++)
             {
                 var r = _requests[i];
-                var why = r.PutDown ? PutDownShield(r.Arm) : Take(r.Arm, r.Id, r.Slack);
+                var why = r.PutDown ? PutDownShield(r.Arm) : r.Gives ? Give(r.Arm, r.Kind) : Take(r.Arm, r.Id, r.Slack);
                 if (why == ItemRefusal.Busy && Time.fixedTime < r.Until) continue;
                 _requests.RemoveAt(i--);
                 r.Answer?.Invoke(why);
@@ -201,8 +212,21 @@ namespace Phazeless.Combat
             if (!InReach(from, item, slack)) return ItemRefusal.TooFar;
             if (!InTheOpen(from, item)) return ItemRefusal.Blocked;
             if (why != ItemRefusal.None) return why;
+            return Hand(arm, item, item.Kind, id);
+        }
 
-            var kind = item.Kind;
+        ItemRefusal Give(SwordArmController arm, ItemKind kind)
+        {
+            var why = MayUseHands(arm);
+            if (why == ItemRefusal.Down) return why;
+            if (!IsUseful(arm, arm.Loadout, kind) || (Armours.IsArmour(kind) && !ArmourSettings.InUse)) return ItemRefusal.Useless;
+            if (why != ItemRefusal.None) return why;
+            return Hand(arm, null, kind, 0);
+        }
+
+        /// <summary>Into the hands, or on: <paramref name="item"/> (null: one from nowhere) of this kind. What was there falls.</summary>
+        ItemRefusal Hand(SwordArmController arm, DroppedItem item, ItemKind kind, ushort id)
+        {
             if (Armours.Of(kind) is ArmourSpec spec)
             {
                 if (!ArmourSettings.InUse) return ItemRefusal.Useless;
@@ -211,7 +235,7 @@ namespace Phazeless.Combat
                 var old = armour.Worn.In(spec.Slot);
                 var falls = old.HasValue ? armour.PoseOf(old.Value) : default;
                 falls.Velocity *= 0.5f;
-                Remove(item);
+                if (item != null) Remove(item);
                 armour.Wear(armour.Worn.With(kind));
                 if (old.HasValue) Drop(old.Value, falls);
                 Taken?.Invoke(arm, kind, id);
@@ -222,7 +246,7 @@ namespace Phazeless.Combat
             var after = before.With(kind);
             Loadouts.LeftOver(before, after, out bool weapon, out bool shield);
             ItemPose pose = arm.WeaponPose, board = arm.ShieldPose;
-            Remove(item);
+            if (item != null) Remove(item);
             arm.Equip(after);
             // Let go of beside the body, not thrown: half the hand's speed.
             pose.Velocity *= 0.5f;

@@ -1,3 +1,4 @@
+using Phazeless.AI;
 using Phazeless.Character;
 using Phazeless.Combat;
 using UnityEngine;
@@ -18,6 +19,11 @@ namespace Phazeless.Dungeon
     /// living enemy it finds, walking straight at it, and otherwise stands.
     /// With nobody to fight, a friend who is down comes first: it walks up to it and holds the
     /// raise key (<see cref="CharacterIntent.Raise"/>) until it is up (co-op).
+    /// Then, with a reward to take in a room it can reach (<see cref="Rewards"/>), it walks to the
+    /// altar and takes a card through the same request a person's cards make (it never opens them,
+    /// so the game is never stopped for it): healing when low, else the upgrade it likes best, else gear.
+    /// <see cref="Careful"/>: it fights as the careful script of the boss's tests does instead of
+    /// holding attack.
     /// </summary>
     [RequireComponent(typeof(ActiveRagdoll))]
     public sealed class DungeonAutopilot : MonoBehaviour, ICharacterIntentSource
@@ -34,6 +40,23 @@ namespace Phazeless.Dungeon
         public bool TakesItems;
         [Tooltip("Seconds it stands before the item first.")]
         public float LooksFor = 1.5f;
+
+        [Tooltip("The run's rewards: it takes one at every altar it can. Null: it takes none.")]
+        public RunRewards Rewards;
+        [Tooltip("Off: it walks to the altar and waits there, and somebody else chooses (the screenshot tour opens the cards).")]
+        public bool AsksForRewards = true;
+        [Tooltip("Fight carefully: keep the distance, let the automatic guard work, swing when the enemy has just spent its attack or after a while (the boss tests' careful script). Off: hold attack.")]
+        public bool Careful;
+        [Tooltip("Careful: seconds it waits for an opening before it swings anyway.")]
+        public float Patience = 1.5f;
+        [Tooltip("Careful: metres within which it keeps fencing (moving to its own distance) instead of walking up.")]
+        public float FenceFrom = 4f;
+
+        /// <summary>Rewards it asked for, and offers it gave up on (could not reach).</summary>
+        public int RewardsAsked { get; private set; }
+        readonly System.Collections.Generic.HashSet<int> _skipRooms = new System.Collections.Generic.HashSet<int>();
+        int _rewardFloor = -1, _rewardRoom = -1;
+        float _rewardFor, _rewardStood;
 
         ItemHands _hands;
         Loadout? _began;
@@ -59,7 +82,10 @@ namespace Phazeless.Dungeon
             _ragdoll = GetComponent<ActiveRagdoll>();
             _health = GetComponent<Health>();
             _driver = GetComponent<CharacterIntentDriver>();
+            _arm = GetComponent<SwordArmController>();
         }
+
+        SwordArmController _arm;
 
         void Update()
         {
@@ -85,18 +111,23 @@ namespace Phazeless.Dungeon
                 var to = at - self;
                 to.y = 0f;
                 bool roundAWall = !OpenField && Run.Nav.TryGetNextWaypoint(Flat(self), Flat(at), out _);
-                if (roundAWall || to.magnitude > (_cutting ? Reach + ReachSlack : Reach))
+                // (Careful: it keeps its own distance once it fences, as the boss tests' script does; it walks only round walls or from afar.)
+                float reach = Careful && _fencing ? FenceFrom : _cutting ? Reach + ReachSlack : Reach;
+                if (roundAWall || to.magnitude > reach)
                 {
                     _cutting = false;
+                    _fencing = false;
                     WalkTowards(ref intent, self, at);
                     return intent;
                 }
                 intent.HasAim = true;
                 intent.AimPoint = new Vector3(at.x, self.y, at.z);
-                Cut(ref intent, dt);
+                if (Careful && _arm != null && _arm.Swing != null) Fence(ref intent, enemy, self, dt);
+                else Cut(ref intent, dt);
                 return intent;
             }
             _cutting = false;
+            _fencing = false;
             if (OpenField) return intent;
 
             var friend = NearestFriendDown(self);
@@ -116,6 +147,7 @@ namespace Phazeless.Dungeon
                 return intent;
             }
 
+            if (Rewards != null && GoesForAReward(ref intent, self, dt)) return intent;
             if (TakesItems && GoesForAnItem(ref intent, self, dt)) return intent;
 
             var layout = Run.Layout;
@@ -175,6 +207,156 @@ namespace Phazeless.Dungeon
                 _looked = LooksFor - 0.5f; // again in half a second, if it was not given
             }
             return true;
+        }
+
+        // ------------------------------------------------------------------ rewards
+
+        /// <summary>True while it is on its way to an altar with a reward for it, or takes one there.</summary>
+        bool GoesForAReward(ref CharacterIntent intent, Vector3 self, float dt)
+        {
+            if (!Rewards.RewardsOn || Run.Floor != _rewardFloor)
+            {
+                _rewardFloor = Run.Floor;
+                _skipRooms.Clear();
+                _rewardRoom = -1;
+            }
+            if (!Rewards.RewardsOn) return false;
+            RunRewards.Offer offer = null;
+            foreach (var o in Rewards.Mine.Offers)
+            {
+                if (!o.Open || o.Pending || _skipRooms.Contains(o.Room) || !Run.IsCleared(o.Room)) continue;
+                var at = Rewards.AltarAt(o.Room);
+                if (!Run.SamePart(at, self)) continue;
+                offer = o;
+                break;
+            }
+            if (offer == null) return false;
+            if (offer.Room != _rewardRoom)
+            {
+                _rewardRoom = offer.Room;
+                _rewardFor = _rewardStood = 0f;
+            }
+            _rewardFor += dt;
+            if (_rewardFor > 25f && AsksForRewards)
+            {
+                // Could not get there: on without it.
+                _skipRooms.Add(offer.Room);
+                DungeonRun.Log($"autopilot gives up the reward of room={offer.Room}");
+                return false;
+            }
+            var altar = Rewards.AltarAt(offer.Room);
+            if (!Rewards.AtAltar(_health, offer.Room, -0.5f))
+            {
+                _rewardStood = 0f;
+                WalkTowards(ref intent, self, altar);
+                return true;
+            }
+            intent.HasAim = true;
+            intent.AimPoint = new Vector3(altar.x, self.y, altar.z);
+            _rewardStood += dt;
+            if (_rewardStood < 0.4f || !AsksForRewards) return true; // it looks at the cards for a moment
+            _rewardStood = 0f;
+            int card = BestCard(offer);
+            if (card < 0)
+            {
+                _skipRooms.Add(offer.Room); // nothing in it that it may still take
+                return false;
+            }
+            RewardsAsked++;
+            var why = Rewards.Ask(offer.Room, card);
+            if (why != RewardRefusal.None && why != RewardRefusal.TooFar && why != RewardRefusal.Busy) _skipRooms.Add(offer.Room);
+            return true;
+        }
+
+        /// <summary>The upgrades it likes, best first.</summary>
+        static readonly UpgradeId[] Liked =
+        {
+            UpgradeId.Vigour, UpgradeId.ToughSkin, UpgradeId.HeavyHand, UpgradeId.Bloodthirst, UpgradeId.SureFeet, UpgradeId.QuickHands,
+            UpgradeId.SecondWind, UpgradeId.NoRespite, UpgradeId.SteadyGuard, UpgradeId.Breaker, UpgradeId.HelpingHand, UpgradeId.LightStep,
+        };
+
+        int BestCard(RunRewards.Offer offer)
+        {
+            float hp = _health != null && _health.MaxHealth > 0f ? _health.Current / _health.MaxHealth : 1f;
+            int best = -1;
+            float bestScore = float.MinValue;
+            for (int i = 0; i < offer.Cards.Count; i++)
+            {
+                var c = offer.Cards[i];
+                if (Rewards.Mine.Have.AtLimit(c)) continue;
+                float score;
+                if (c.Kind == RewardKind.Heal) score = (1f - hp) * 32f; // below 60 % of its health: above every upgrade
+                else if (c.Kind == RewardKind.Upgrade)
+                {
+                    int at = System.Array.IndexOf(Liked, c.Upgrade);
+                    score = at < 0 ? 1f : 12f - at;
+                }
+                else
+                {
+                    var k = c.Item;
+                    score = k == ItemKind.Mail || k == ItemKind.Breastplate || k == ItemKind.Helmet ? 10.5f
+                        : k == ItemKind.Mace || k == ItemKind.Axe ? 9.5f
+                        : k == ItemKind.Shield ? 8.5f : k == ItemKind.PaddedCoat ? 7.5f : 0.5f;
+                }
+                if (score > bestScore) { bestScore = score; best = i; }
+            }
+            return best;
+        }
+
+        // ------------------------------------------------------------------ the careful way to fight
+
+        // As the boss tests' Duel script: forehand, backhand, forehand, heavy, thrust, over again.
+        static readonly SwingKind[] Kinds = { SwingKind.Forehand, SwingKind.Backhand, SwingKind.Forehand, SwingKind.Heavy, SwingKind.Thrust };
+        bool _fencing, _attacking;
+        int _nextKind, _swingsAt;
+        float _waited;
+
+        /// <summary>
+        /// Keeps 1.1 to 1.5 m, lets the automatic guard work with Attack up, and swings when the enemy
+        /// has just spent its attack or is down, or when nothing has happened for <see cref="Patience"/> s.
+        /// </summary>
+        void Fence(ref CharacterIntent intent, Health foe, Vector3 self, float dt)
+        {
+            if (!_fencing)
+            {
+                _fencing = true;
+                _attacking = false;
+                _waited = 0f;
+            }
+            var at = foe.Ragdoll.Pelvis.position;
+            var to = at - self;
+            to.y = 0f;
+            float d = to.magnitude;
+            var dir = to / Mathf.Max(d, 1e-3f);
+            if (d > 1.5f) intent.Move = new Vector2(dir.x, dir.z) * Mathf.Clamp((d - 1.4f) * 3f, 0.3f, 1f);
+            else if (d < 1.1f) intent.Move = new Vector2(-dir.x, -dir.z) * 0.7f;
+            _waited += dt;
+            var swing = _arm.Swing;
+            if (!_attacking)
+            {
+                var brain = foe.GetComponent<SkeletonBrain>();
+                // (On a co-op client the brains are the host's: there it waits for the time alone.)
+                bool opening = brain != null && (brain.Phase == SkeletonPhase.Recover || brain.Phase == SkeletonPhase.Down);
+                if (d < 1.65f && _health.PoiseAllowsAttack && !foe.Ragdoll.IsLimp && (opening || _waited > Patience))
+                {
+                    _attacking = true;
+                    _waited = 0f;
+                    _swingsAt = swing.Count;
+                }
+            }
+            else if ((swing.Count > _swingsAt && (!swing.IsSwinging || swing.Progress >= _arm.SwingRules.FeintUntil + 0.02f)) || (swing.Count == _swingsAt && _waited > 1f))
+            {
+                _attacking = false;
+                _waited = 0f;
+                _nextKind++;
+            }
+            if (!_attacking) return;
+            var kind = Kinds[_nextKind % Kinds.Length];
+            intent.Attack = true;
+            intent.Thrust = kind == SwingKind.Thrust;
+            intent.Heavy = kind == SwingKind.Heavy;
+            if (kind == SwingKind.Backhand && !_arm.IsSwinging)
+                intent.AimPoint = self + _ragdoll.Pelvis.rotation * Quaternion.Euler(0f, 30f, 0f) * Vector3.forward * 2f;
         }
 
         /// <summary>Metres from a friend who is down at which it stops and raises (RunRules.RaiseRadius is further).</summary>

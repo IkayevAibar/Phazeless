@@ -46,6 +46,13 @@
 # is raised by the other meanwhile, if it can), client K joins on the end screen and must see it,
 # and the host (-phazelessAutoRestart) begins a new run that both clients build.
 #
+# Those three dungeon rounds run with -phazelessNoRewards (the host's counts): the floors they were
+# written for, without the altars the autopilot would stop at.
+# An eighth round is the rewards between rooms: a host and client M, both played by the autopilot
+# with 2000 health, clear rooms; each is offered its own cards when a room is cleared and takes one
+# at the altar (the client asks, the host decides: phz.choose, phz.reward); client N joins after
+# the first room is clear and must be offered nothing of it.
+#
 # Last, a single duel of two AIs (-phazelessDuel), and then whether every process that had something
 # to make heard and seen was told of it: in batch mode nothing is played or drawn, but
 # [PhazelessFeedback] counts the events, the hosts' and the clients' alike.
@@ -70,7 +77,7 @@ if [ ! -f "$EXE" ]; then
 fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
-rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log "$OUT"/ihost.log "$OUT"/iclientG.log "$OUT"/iclientL.log "$OUT"/rhost.log "$OUT"/rclientJ.log "$OUT"/rclientK.log "$OUT"/duel.log
+rm -f "$OUT"/host.log "$OUT"/clientA.log "$OUT"/clientB.log "$OUT"/host2.log "$OUT"/clientC.log "$OUT"/host3.log "$OUT"/clientD.log "$OUT"/offline.log "$OUT"/dhost.log "$OUT"/dclientE.log "$OUT"/dclientF.log "$OUT"/ihost.log "$OUT"/iclientG.log "$OUT"/iclientL.log "$OUT"/rhost.log "$OUT"/rclientJ.log "$OUT"/rclientK.log "$OUT"/whost.log "$OUT"/wclientM.log "$OUT"/wclientN.log "$OUT"/duel.log
 winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 PIDS=()
@@ -497,7 +504,7 @@ if [ "$n" -eq 0 ]; then pass "offline.log: no exception, crash or failure line";
 echo
 echo "== fifth round: the dungeon in co-op on UDP port $((PORT + 3))"
 DH="$OUT/dhost.log"; E="$OUT/dclientE.log"; F="$OUT/dclientF.log"
-launch_dungeon dhost -phazelessHost "$((PORT + 3))" -phazelessDungeonSeed 12 -phazelessRooms 3 -phazelessEnemies ghouls -phazelessAutopilot -phazelessTrace -phazelessQuitAfter 150
+launch_dungeon dhost -phazelessHost "$((PORT + 3))" -phazelessDungeonSeed 12 -phazelessRooms 3 -phazelessEnemies ghouls -phazelessAutopilot -phazelessNoRewards -phazelessTrace -phazelessQuitAfter 150
 DH_PID=$LAST_PID
 if wait_for "$DH" "\[PhazelessNet\] floor epoch=1 " 90 "the dungeon host to build its floor"; then
   SIG1=$(facts "$DH" "\[PhazelessNet\] floor epoch=1 " | head -1 | value x signature)
@@ -590,7 +597,7 @@ done
 echo
 echo "== sixth round: weapons and shields picked up in the dungeon, on UDP port $((PORT + 4))"
 IH="$OUT/ihost.log"; G="$OUT/iclientG.log"; L="$OUT/iclientL.log"
-launch_dungeon ihost -phazelessHost "$((PORT + 4))" -phazelessDungeonSeed 12 -phazelessRooms 4 -phazelessAutopilot -phazelessAutoTake -phazelessQuitAfter 110
+launch_dungeon ihost -phazelessHost "$((PORT + 4))" -phazelessDungeonSeed 12 -phazelessRooms 4 -phazelessAutopilot -phazelessAutoTake -phazelessNoRewards -phazelessQuitAfter 110
 IH_PID=$LAST_PID; G_PID=""; L_PID=""
 if wait_for "$IH" "\[PhazelessNet\] floor epoch=1 " 90 "the sixth round's host to build its floor"; then
   # The client says it starts with a halberd: the two players then want different things, and a shield costs it the halberd.
@@ -639,7 +646,7 @@ done
 echo
 echo "== seventh round: the end of a run in co-op, on UDP port $((PORT + 5))"
 RH="$OUT/rhost.log"; RJ="$OUT/rclientJ.log"; RK="$OUT/rclientK.log"
-launch_dungeon rhost -phazelessHost "$((PORT + 5))" -phazelessDungeonSeed 30 -phazelessRooms 3 -phazelessPlayerHealth 3 -phazelessAutopilot -phazelessAutoRestart 25 -phazelessQuitAfter 170
+launch_dungeon rhost -phazelessHost "$((PORT + 5))" -phazelessDungeonSeed 30 -phazelessRooms 3 -phazelessPlayerHealth 3 -phazelessAutopilot -phazelessNoRewards -phazelessAutoRestart 25 -phazelessQuitAfter 170
 RH_PID=$LAST_PID; RJ_PID=""; RK_PID=""
 if wait_for "$RH" "\[PhazelessNet\] floor epoch=1 " 90 "the seventh round's host to build its floor"; then
   check "run host: a run of 5 floors begins on seed 30" has "$RH" "\[PhazelessDungeon\] run begins seed=30 floors=5"
@@ -666,6 +673,42 @@ downs=$(count "$RH" "\[PhazelessDungeon\] down player=")
 if [ "$downs" -ge 2 ]; then pass "run host: players went down $downs time(s), raised $(count "$RH" "\[PhazelessDungeon\] raised player=") time(s)"; else fail "run host: players went down $downs time(s)"; fi
 check "run host: nobody got up by themselves (no revived player but by a raise)" test "$(count "$RH" "\[PhazelessNet\] revived net=[0-9]+ kind=Player")" -le "$(count "$RH" "\[PhazelessDungeon\] raised player=")"
 for f in "$RH" "$RJ" "$RK"; do
+  [ -f "$f" ] || continue
+  n=$(count "$f" "Exception: |\[PhazelessNet\] failed|\[PhazelessDungeon\] failed|Crash!!!|built a different dungeon")
+  if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash or failure line"; else fail "$(basename "$f"): $n such line(s)"; facts "$f" "Exception: |failed" | head -5; fi
+done
+
+# --- eighth round: rewards between rooms in co-op, a late joiner
+echo
+echo "== eighth round: rewards between rooms in co-op, on UDP port $((PORT + 6))"
+WH="$OUT/whost.log"; WM="$OUT/wclientM.log"; WN="$OUT/wclientN.log"
+launch_dungeon whost -phazelessHost "$((PORT + 6))" -phazelessDungeonSeed 12 -phazelessRooms 4 -phazelessPlayerHealth 2000 -phazelessAutopilot -phazelessQuitAfter 150
+WH_PID=$LAST_PID; WM_PID=""; WN_PID=""
+if wait_for "$WH" "\[PhazelessNet\] floor epoch=1 " 90 "the eighth round's host to build its floor"; then
+  launch_dungeon wclientM -phazelessJoin "127.0.0.1:$((PORT + 6))" -phazelessAutopilot -phazelessQuitAfter 140
+  WM_PID=$LAST_PID
+  wait_for "$WM" "\[PhazelessNet\] built floor epoch=1 " 60 "client M to build the host's floor" && pass "client M: built the host's floor"
+  if wait_for "$WH" "\[PhazelessDungeon\] reward offered slot=1 room=" 120 "client M's player to be offered a reward"; then
+    pass "reward host: offered client M its own cards: $(facts "$WH" "\[PhazelessDungeon\] reward offered slot=1 " | head -1 | sed 's/.*reward offered //')"
+    FIRST_ROOM=$(facts "$WH" "\[PhazelessDungeon\] reward offered slot=1 " | head -1 | value x room)
+    FIRST_FLOOR=$(facts "$WH" "\[PhazelessDungeon\] reward offered slot=1 " | head -1 | value x floor)
+    check "reward host: offered its own player cards for room $FIRST_ROOM too" has "$WH" "\[PhazelessDungeon\] reward offered slot=0 room=$FIRST_ROOM "
+    launch_dungeon wclientN -phazelessJoin "127.0.0.1:$((PORT + 6))" -phazelessQuitAfter 25
+    WN_PID=$LAST_PID
+    wait_for "$WH" "\[PhazelessDungeon\] reward taken slot=0 " 90 "the host's player to take a reward" && pass "reward host: its own player took $(facts "$WH" "\[PhazelessDungeon\] reward taken slot=0 " | head -1 | value x card)"
+    wait_for "$WM" "\[PhazelessNet\] asks for reward room=" 90 "client M to ask for a reward" && pass "client M: asked the host for a card"
+    wait_for "$WH" "\[PhazelessDungeon\] reward taken slot=1 " 30 "the host to give client M its card" && pass "reward host: gave client M $(facts "$WH" "\[PhazelessDungeon\] reward taken slot=1 " | head -1 | value x card)"
+  fi
+fi
+[ -n "$WN_PID" ] && wait_exit "$WN_PID" 60 "reward client N"
+[ -n "$WM_PID" ] && wait_exit "$WM_PID" 170 "reward client M"
+wait_exit "$WH_PID" 180 "the eighth round's host"
+if [ -n "$FIRST_ROOM" ]; then
+  check "reward host: client N (late) was offered nothing of room $FIRST_ROOM of floor $FIRST_FLOOR, cleared before it came" test "$(count "$WH" "\[PhazelessDungeon\] reward offered slot=2 room=$FIRST_ROOM floor=$FIRST_FLOOR ")" -eq 0
+fi
+check "reward host: no card was given twice in one room to one player" test "$(facts "$WH" "\[PhazelessDungeon\] reward taken " | sed -E 's/.*(slot=[0-9]+ room=[0-9]+ floor=[0-9]+).*/\1/' | sort | uniq -d | wc -l)" -eq 0
+check "reward host: nothing was refused for a forged or broken reason" test "$(count "$WH" "\[PhazelessDungeon\] reward refused .*why=(BadCard|NoOffer)")" -eq 0
+for f in "$WH" "$WM" "$WN"; do
   [ -f "$f" ] || continue
   n=$(count "$f" "Exception: |\[PhazelessNet\] failed|\[PhazelessDungeon\] failed|Crash!!!|built a different dungeon")
   if [ "$n" -eq 0 ]; then pass "$(basename "$f"): no exception, crash or failure line"; else fail "$(basename "$f"): $n such line(s)"; facts "$f" "Exception: |failed" | head -5; fi
