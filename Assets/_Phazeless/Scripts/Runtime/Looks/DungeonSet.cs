@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Phazeless.Looks
 {
     /// <summary>
-    /// The dark look's modular dungeon pieces: «Modular Dungeon Props» by Logan Thomas
+    /// The dark look's modular dungeon pieces: «Modular Dungeon Props» by Tom (@just_polygons)
     /// (CC BY 4.0, credited in CREDITS.md and Assets/_Phazeless/ThirdParty/DungeonSet/LICENSE.txt),
     /// loaded from Resources/DungeonSet. Walls, a portcullis, a wall sconce, a pillar, an alcove
     /// with candles. Every piece's origin is the bottom centre of its bounds, its front (the side

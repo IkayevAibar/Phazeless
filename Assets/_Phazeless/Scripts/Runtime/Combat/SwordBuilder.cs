@@ -73,8 +73,12 @@ namespace Phazeless.Combat
             return go;
         }
 
-        internal static void Hand(Transform weapon, ActiveRagdoll wielder) =>
-            Visual(weapon, HandName, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.095f, Quaternion.identity, wielder.SkinColor, false);
+        internal static void Hand(Transform weapon, ActiveRagdoll wielder)
+        {
+            var hand = Visual(weapon, HandName, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.095f, Quaternion.identity, wielder.SkinColor, false);
+            // A body model with hands of its own (the knight) holds the grip itself.
+            if (wielder.TryGetComponent<Phazeless.Looks.BodyModel>(out var model) && model.HasHands) hand.GetComponent<Renderer>().forceRenderingOff = true;
+        }
 
         internal static PhysicsMaterial Steel() => new PhysicsMaterial("SwordSteel")
         {

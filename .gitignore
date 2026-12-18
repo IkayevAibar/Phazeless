@@ -53,3 +53,7 @@ Thumbs.db
 
 # Unity solution file (generated)
 *.slnx
+
+# The Sketchfab models' sources (FBX with animations, full-size textures): local only, see ModelBake.cs
+/Assets/_Phazeless/ThirdParty/*/Source/
+/Assets/_Phazeless/ThirdParty/*/Source.meta
