@@ -59,7 +59,7 @@ namespace Phazeless.Combat
             Speed = Recovery = 1f;
             PutOn(outfit.Body);
             PutOn(outfit.Head);
-            if (TryGetComponent<Phazeless.Looks.KayKitBody>(out var model)) model.ShowHelmet(outfit.Head == ItemKind.Helmet);
+            if (TryGetComponent<Phazeless.Looks.BodyModel>(out var model)) model.ShowHelmet(outfit.Head == ItemKind.Helmet);
             Changed?.Invoke();
         }
 
@@ -80,7 +80,7 @@ namespace Phazeless.Combat
                 go.transform.SetParent(bone.transform, false);
                 foreach (var p in part.Looks)
                     SwordBuilder.Visual(go.transform, p.Name, p.Shape, p.At, p.Size, Quaternion.Euler(p.Turned), p.Color, false).layer = go.layer;
-                if (TryGetComponent<Phazeless.Looks.KayKitBody>(out var model)) model.Wear(go, part.On, kind.Value == ItemKind.Helmet);
+                if (TryGetComponent<Phazeless.Looks.BodyModel>(out var model)) model.Wear(go, part.On, kind.Value == ItemKind.Helmet);
                 _looks.Add(go);
             }
         }

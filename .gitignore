@@ -53,3 +53,7 @@ Thumbs.db
 
 # Unity solution file (generated)
 *.slnx
+
+# The knight's source (Sketchfab FBX with a Mixamo animation, full-size textures): local only, see KnightBake.cs
+/Assets/_Phazeless/ThirdParty/Knight/Source/
+/Assets/_Phazeless/ThirdParty/Knight/Source.meta

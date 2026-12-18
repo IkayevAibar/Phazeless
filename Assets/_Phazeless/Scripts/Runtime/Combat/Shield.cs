@@ -58,11 +58,13 @@ namespace Phazeless.Combat
         /// <summary>The board with its rim and boss, on no arm: its face looks along +Z. It has the board's collider and no other.</summary>
         internal static GameObject Looks(Transform parent, ShieldTuning tuning)
         {
-            var wood = RuntimeMaterials.Create(new Color(0.36f, 0.24f, 0.14f));
-            var iron = RuntimeMaterials.Create(new Color(0.45f, 0.46f, 0.48f));
+            // The dark look: the board and its iron as below, in old planks and rusty iron (KayKitWeapons.DarkPieces).
+            bool dark = Phazeless.Looks.Look.KayKitOn && KayKitWeapons.DarkPieces;
+            var wood = dark ? Phazeless.Looks.PolyHaven.For(Phazeless.Looks.PolyHaven.Use.Haft) : RuntimeMaterials.Create(new Color(0.36f, 0.24f, 0.14f));
+            var iron = dark ? Phazeless.Looks.PolyHaven.For(Phazeless.Looks.PolyHaven.Use.Iron) : RuntimeMaterials.Create(new Color(0.45f, 0.46f, 0.48f));
             var go = Piece(parent, "Shield", PrimitiveType.Cube, wood);
             go.transform.localScale = tuning.Size;
-            if (Phazeless.Looks.Look.KayKitOn)
+            if (Phazeless.Looks.Look.KayKitOn && !dark)
             {
                 KayKitWeapons.DressShield(go, tuning.Size);
                 return go;

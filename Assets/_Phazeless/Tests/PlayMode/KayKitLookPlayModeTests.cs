@@ -15,8 +15,8 @@ namespace Phazeless.Tests
     /// <summary>
     /// The KayKit look is only a look: the same floor, the same enemy with the same weapon,
     /// shield and armour, built in either look, have the same colliders, bodies and joints;
-    /// in the KayKit look's dark version (torches, the grim materials, human proportions) and its
-    /// bright one alike.
+    /// in the KayKit look's dark version (torches, the grim materials, human proportions, the
+    /// knight on people, the brute and the warden) and its bright one alike.
     /// </summary>
     public class KayKitLookPlayModeTests
     {
@@ -126,23 +126,34 @@ namespace Phazeless.Tests
                 brain.enabled = false;
                 yield return null;
                 lists[i] = Physics(go);
-                var model = go.GetComponent<KayKitBody>();
+                var model = go.GetComponent<BodyModel>();
                 if (i == 1)
                 {
                     Assert.IsNotNull(model, "no KayKit model on the body");
-                    Assert.That(go.GetComponentsInChildren<SkinnedMeshRenderer>().Length, Is.GreaterThan(3));
+                    // In the dark look the brute and the warden are knights (one renderer for the body, one for a crest); the rest KayKit characters.
+                    bool knight = dark && (kind == EnemyKind.Brute || kind == EnemyKind.Warden) && KnightBody.Present;
+                    Assert.AreEqual(knight, model is KnightBody, "which model");
+                    Assert.That(go.GetComponentsInChildren<SkinnedMeshRenderer>().Length, Is.GreaterThan(knight ? 0 : 3));
+                    if (knight)
+                        // Worn armour is not drawn over the knight's plate.
+                    {
+                        var worn = go.GetComponentsInChildren<Transform>().Where(t => t.name == Armours.Of(ItemKind.Mail).Name || t.name == Armours.Of(ItemKind.Helmet).Name).ToList();
+
+                        Assert.IsTrue(worn.SelectMany(t => t.GetComponentsInChildren<Renderer>()).All(r => r.forceRenderingOff), "armour drawn over the knight");
+                    }
                     foreach (var part in go.GetComponent<Phazeless.Character.ActiveRagdoll>().Parts)
                         Assert.IsTrue(part.transform.Find("Visual").GetComponent<Renderer>().forceRenderingOff, part.name + "'s primitive is still drawn");
                     // A held weapon and the shield show a model.
                     var arm = go.GetComponent<SwordArmController>();
-                    // (A mace has no model in the packs: its primitives, in a matte material.)
-                    Assert.IsTrue(arm.Sword.GetComponentsInChildren<Renderer>().Any(r => r.enabled && !r.forceRenderingOff && r.name != "Hand" && (kind == EnemyKind.Brute || r.sharedMaterial.mainTexture != null)), "the weapon shows no model");
+                    // (A mace has no model in the packs: its primitives, in a matte material. In the dark
+                    // look every weapon is its own pieces, in dull steel, rusty iron and old wood.)
+                    Assert.IsTrue(arm.Sword.GetComponentsInChildren<Renderer>().Any(r => r.enabled && !r.forceRenderingOff && r.name != "Hand" && (kind == EnemyKind.Brute || dark || r.sharedMaterial.mainTexture != null)), "the weapon shows no model");
                     if (arm.Shield != null)
                         Assert.IsTrue(arm.Shield.GetComponentsInChildren<Renderer>().Any(r => r.enabled && !r.forceRenderingOff && r.sharedMaterial.mainTexture != null), "the shield shows no model");
                     // Its pelvis is where the ragdoll's is. The model follows in LateUpdate, and physics has
                     // stepped since the last one (how many times depends on the frame's length): follow now.
                     model.SendMessage("LateUpdate");
-                    var hips = model.Model.GetComponentsInChildren<Transform>().First(t => t.name == "hips");
+                    var hips = model.Hips;
                     Assert.That(Vector3.Distance(hips.position, go.GetComponent<Phazeless.Character.ActiveRagdoll>().Pelvis.transform.position), Is.LessThan(0.01f));
                 }
                 else Assert.IsNull(model, "a KayKit model in the primitive look");
@@ -150,6 +161,59 @@ namespace Phazeless.Tests
                 yield return null;
             }
             AssertSame(lists[0], lists[1], kind.ToString());
+        }
+
+        /// <summary>
+        /// A player: the same physics in the primitive look and the dark look, where he is the
+        /// knight, whose right fist is round the weapon's grip and whose soles are on the ragdoll's.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Knight_Player_HasTheSamePhysics_HoldsTheGrip_StandsOnItsSoles()
+        {
+            Assume.That(KayKit.Present, "the KayKit packs are not in the project");
+            Look.DarkOn = true;
+            var lists = new List<string>[2];
+            for (int i = 0; i < 2; i++)
+            {
+                Look.KayKitOn = i == 1;
+                if (i == 1) Assume.That(KnightBody.Present, "the knight is not in the project");
+                var go = new GameObject("Player");
+                _made.Add(go);
+                go.SetActive(false);
+                var body = go.AddComponent<Phazeless.Character.ActiveRagdoll>();
+                go.SetActive(true);
+                go.AddComponent<Health>();
+                var arm = go.AddComponent<SwordArmController>();
+                arm.Equip(Loadout.SwordShield);
+                arm.EnsureInitialized();
+                yield return null;
+                lists[i] = Physics(go);
+                var model = go.GetComponent<BodyModel>();
+                if (i == 1)
+                {
+                    Assert.IsInstanceOf<KnightBody>(model);
+                    foreach (var part in body.Parts)
+                        Assert.IsTrue(part.transform.Find("Visual").GetComponent<Renderer>().forceRenderingOff, part.name + "'s primitive is still drawn");
+                    Assert.IsTrue(arm.Sword.GetComponentsInChildren<Renderer>().Where(r => r.name == "Hand").All(r => r.forceRenderingOff), "the primitive hand is drawn in the knight's");
+                    model.SendMessage("LateUpdate");
+                    var bones = model.Model.GetComponentsInChildren<Transform>().ToDictionary(t => t.name);
+                    Assert.That(Vector3.Distance(model.Hips.position, body.Pelvis.transform.position), Is.LessThan(0.01f));
+                    // The fist (the middle finger's joints) round the grip, the weapon's origin.
+                    var fist = (bones["RightHandMiddle1"].position + bones["RightHandMiddle2"].position + bones["RightHandMiddle3"].position) / 3f;
+                    Assert.That(Vector3.Distance(fist, arm.Sword.transform.position), Is.LessThan(0.03f), "the fist is off the grip");
+                    // Each sole as high as the ragdoll's foot's bottom, within 3 cm.
+                    foreach (var (s, id) in new[] { ("Left", Phazeless.Character.BodyPartId.FootL), ("Right", Phazeless.Character.BodyPartId.FootR) })
+                    {
+                        var visual = body.Part(id).transform.Find("Visual");
+                        float bottom = visual.TransformPoint(new Vector3(0f, -0.5f, 0f)).y;
+                        Assert.That(Mathf.Abs(bones[s + "Toe_End"].position.y - bottom), Is.LessThan(0.03f), s + " sole off the ragdoll's");
+                    }
+                }
+                else Assert.IsNull(model);
+                Object.Destroy(go);
+                yield return null;
+            }
+            AssertSame(lists[0], lists[1], "player");
         }
 
         [UnityTest]

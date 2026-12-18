@@ -37,6 +37,8 @@ namespace Phazeless.Looks
             Iron,
             /// <summary>Rubble: cobbles from the object.</summary>
             Rubble,
+            /// <summary>A weapon's haft or a shield's board: old planks, brown, from the object (it moves).</summary>
+            Haft,
         }
 
         static readonly Dictionary<string, Material> Materials = new Dictionary<string, Material>();
@@ -149,6 +151,12 @@ namespace Phazeless.Looks
                     mat.SetFloat("_ObjectSpace", 1f);
                     mat.SetFloat("_Metal", 0.35f);
                     Grade(mat, 0.65f, 1f, 0f, 0.3f, 0f, 0.3f);
+                    break;
+                case Use.Haft:
+                    SetA(mat, Planks, 0.8f);
+                    mat.color = new Color(0.72f, 0.55f, 0.38f);
+                    mat.SetFloat("_ObjectSpace", 1f);
+                    Grade(mat, 0.75f, 0.9f, 0f, 0.25f, 0f, 0.4f);
                     break;
                 case Use.Rubble:
                     SetA(mat, Cobble, 1.2f);

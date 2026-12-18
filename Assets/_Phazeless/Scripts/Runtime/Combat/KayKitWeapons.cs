@@ -11,6 +11,9 @@ namespace Phazeless.Combat
     /// have nothing like keeps its primitive pieces, in a matte material like the packs'.
     /// The models stand along +Y with their edge along X; a weapon's frame has it along +Z with
     /// the edge along +Y.
+    /// In the dark look (<see cref="DarkPieces"/>) the weapons are the game's own pieces instead,
+    /// as the primitive look has them, in dull steel, rusty iron and old wood: beside the
+    /// knight the KayKit models' fat guards and pommels look like toys.
     /// </summary>
     public static class KayKitWeapons
     {
@@ -52,9 +55,40 @@ namespace Phazeless.Combat
             return m;
         }
 
+        /// <summary>The dark look with its real surfaces: weapons and the shield are their own pieces, in Poly Haven iron and wood.</summary>
+        public static bool DarkPieces => Look.DarkOn && PolyHaven.Present;
+
+        static readonly Dictionary<Color, Material> DarkMaterials = new Dictionary<Color, Material>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => DarkMaterials.Clear();
+
+        /// <summary>A piece's colour as a dark-look surface: pale grey dull steel, dark grey rusty iron, brown wood; the rest (leather, bone) matte.</summary>
+        static Material DarkMaterial(Color c)
+        {
+            float mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b)), mn = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+            float sat = mx > 1e-4f ? (mx - mn) / mx : 0f;
+            if (sat < 0.15f && mx < 0.5f) return PolyHaven.For(PolyHaven.Use.Iron);
+            if (sat > 0.5f && mx > 0.25f && c.r > c.g && c.g > c.b) return PolyHaven.For(PolyHaven.Use.Haft);
+            if (DarkMaterials.TryGetValue(c, out var m) && m != null) return m;
+            m = sat < 0.15f ? KayKit.Plain(c, KayKit.Surface.Steel) : Plain(c);
+            DarkMaterials[c] = m;
+            return m;
+        }
+
         /// <summary>Makes the look of <paramref name="spec"/> under <paramref name="weapon"/>; the colliders of its solid pieces go into <paramref name="solid"/>.</summary>
         public static void Dress(Transform weapon, WeaponSpec spec, List<Collider> solid)
         {
+            if (DarkPieces)
+            {
+                foreach (var p in spec.Looks)
+                {
+                    var piece = SwordBuilder.Visual(weapon, p.Name, p.Shape, p.At, p.Size, Quaternion.Euler(p.Turned), p.Color, p.Solid);
+                    piece.GetComponent<Renderer>().sharedMaterial = DarkMaterial(p.Color);
+                    if (p.Solid) solid.Add(piece.GetComponent<Collider>());
+                }
+                return;
+            }
             var fit = For(spec.Kind);
             foreach (var p in spec.Looks)
             {
