@@ -476,7 +476,7 @@ namespace Phazeless.Combat
             if (Mode == CombatMode.Committed && other.Arm != null)
             {
                 float impact = DamageRules.Impact(speed) * StrikeMultiplier;
-                float breaks = Arm != null ? Arm.GuardBreakBonus : 1f; // a run's upgrade of the one who struck
+                float breaks = Arm != null ? Arm.GuardBreakBonus * StanceTuning.GuardBreak(Arm.Stance) : 1f; // a run's upgrade, the stance of the one who struck
                 other.Arm.AbsorbBlow(impact * Stats.GuardDamage * breaks, onShield);
                 var behind = other.Wielder != null ? other.Wielder.GetComponent<Health>() : null;
                 if (behind != null)
@@ -488,6 +488,7 @@ namespace Phazeless.Combat
                 Point = point, Speed = speed, OnShield = onShield, BrokeGuard = guardHeld && other.Arm.GuardBroken,
                 Bare = IsBare(this) || (!onShield && IsBare(other)),
                 Wood = IsWoodAt(this, point) || (!onShield && IsWoodAt(other, point)),
+                Against = other.Wielder != null ? other.Wielder.GetComponent<Health>() : null,
             });
             return true;
         }

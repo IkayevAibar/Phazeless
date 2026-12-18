@@ -43,6 +43,8 @@ namespace Phazeless.Net
         public uint Epoch;
         /// <summary>An enemy's elite trait (AI.EliteTrait; 0: none): its look and the name over its bar (protocol 14).</summary>
         public byte Elite;
+        /// <summary>A player's stance (protocol 16): every peer shows it.</summary>
+        public Stance Stance;
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
@@ -55,9 +57,10 @@ namespace Phazeless.Net
             serializer.SerializeValue(ref Worn.Code);
             serializer.SerializeValue(ref Epoch);
             serializer.SerializeValue(ref Elite);
+            serializer.SerializeValue(ref Stance);
         }
 
-        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Enemy == other.Enemy && EmptyHanded == other.EmptyHanded && Worn == other.Worn && Epoch == other.Epoch && Elite == other.Elite;
+        public bool Equals(NetCharacterInfo other) => Kind == other.Kind && Slot == other.Slot && Armed == other.Armed && Loadout == other.Loadout && Enemy == other.Enemy && EmptyHanded == other.EmptyHanded && Worn == other.Worn && Epoch == other.Epoch && Elite == other.Elite && Stance == other.Stance;
         public override bool Equals(object obj) => obj is NetCharacterInfo other && Equals(other);
         public override int GetHashCode() => ((int)Kind << 16) ^ ((int)Loadout << 12) ^ (Slot << 1) ^ (Armed ? 1 : 0);
     }
@@ -119,7 +122,7 @@ namespace Phazeless.Net
         };
         public static readonly Color DummyColor = new Color(0.55f, 0.18f, 0.16f);
 
-        const int IntentBytes = 31;
+        const int IntentBytes = 32;
 
         NetworkVariable<NetCharacterInfo> _info = new NetworkVariable<NetCharacterInfo>();
         readonly NetworkVariable<NetHealthState> _health = new NetworkVariable<NetHealthState>();
@@ -191,17 +194,17 @@ namespace Phazeless.Net
         double _nextIntentSend;
         ushort _sendSeq;
         double _sentSwingX, _sentSwingY;
-        byte _sentLimpCount, _sentShoveCount, _sentKickCount;
+        byte _sentLimpCount, _sentShoveCount, _sentKickCount, _sentStanceCount;
 
         // Host: what has been received from the owner.
         bool _intentAny;
         ushort _lastSeq;
         double _lastIntentTime = double.NegativeInfinity;
         int _lastSwingX, _lastSwingY;
-        byte _lastLimpCount, _lastShoveCount, _lastKickCount;
+        byte _lastLimpCount, _lastShoveCount, _lastKickCount, _lastStanceCount;
         CharacterIntent _held;
         Vector2 _pendingSwing;
-        bool _pendingToggleLimp, _pendingShove, _pendingKick;
+        bool _pendingToggleLimp, _pendingShove, _pendingKick, _pendingStance;
         bool _wantKnown; // the owner has said what it starts with
         byte _lastWant;  // the loadout byte of its last packet
         bool _carryingSwing; // Attack is held on for swing that came with its release (see ApplyRemoteIntent)
@@ -218,21 +221,21 @@ namespace Phazeless.Net
         {
             public ushort SendSeq;
             public double SentSwingX, SentSwingY;
-            public byte SentLimp, SentShove, SentKick;
+            public byte SentLimp, SentShove, SentKick, SentStance;
             public bool Any;
             public ushort LastSeq;
             public double LastTime;
             public int LastSwingX, LastSwingY;
-            public byte LastLimp, LastShove, LastKick;
+            public byte LastLimp, LastShove, LastKick, LastStance;
             public bool WantKnown;
             public byte LastWant;
         }
 
         internal IntentCounters SaveIntentCounters() => new IntentCounters
         {
-            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount, SentKick = _sentKickCount,
+            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount, SentKick = _sentKickCount, SentStance = _sentStanceCount,
             Any = _intentAny, LastSeq = _lastSeq, LastTime = _lastIntentTime, LastSwingX = _lastSwingX, LastSwingY = _lastSwingY,
-            LastLimp = _lastLimpCount, LastShove = _lastShoveCount, LastKick = _lastKickCount, WantKnown = _wantKnown, LastWant = _lastWant,
+            LastLimp = _lastLimpCount, LastShove = _lastShoveCount, LastKick = _lastKickCount, LastStance = _lastStanceCount, WantKnown = _wantKnown, LastWant = _lastWant,
         };
 
         internal void RestoreIntentCounters(in IntentCounters c)
@@ -243,6 +246,7 @@ namespace Phazeless.Net
             _sentLimpCount = c.SentLimp;
             _sentShoveCount = c.SentShove;
             _sentKickCount = c.SentKick;
+            _sentStanceCount = c.SentStance;
             _intentAny = c.Any;
             _lastSeq = c.LastSeq;
             _lastIntentTime = c.LastTime;
@@ -251,6 +255,7 @@ namespace Phazeless.Net
             _lastLimpCount = c.LastLimp;
             _lastShoveCount = c.LastShove;
             _lastKickCount = c.LastKick;
+            _lastStanceCount = c.LastStance;
             _wantKnown = c.WantKnown;
             _lastWant = c.LastWant;
         }
@@ -455,6 +460,7 @@ namespace Phazeless.Net
             // The body is shown a little in the past: what it wears changes when that moment is on the screen.
             if (previous.Worn != current.Worn) _dressAt = Time.timeAsDouble + NetProtocol.InterpolationDelay;
             if (SwordArm == null || Body == null) return;
+            SwordArm.Stance = current.Stance; // (shown: the light at the blade, the word under the bar)
             // The body is shown a little in the past: its hands open when that moment is on the screen.
             _handsOpenAt = current.EmptyHanded && !SwordArm.EmptyHanded ? Time.timeAsDouble + NetProtocol.InterpolationDelay : double.PositiveInfinity;
             bool takesUpAgain = SwordArm.EmptyHanded && !current.EmptyHanded;
@@ -471,6 +477,15 @@ namespace Phazeless.Net
 
         /// <summary>What this character wears, on every peer.</summary>
         public Armour Armour { get; private set; }
+
+        /// <summary>Host: the stance it fights in, for every peer to see.</summary>
+        void PushStance()
+        {
+            if (SwordArm == null || _info.Value.Stance == SwordArm.Stance) return;
+            var info = _info.Value;
+            info.Stance = SwordArm.Stance;
+            _info.Value = info;
+        }
 
         /// <summary>Host: it has put something on or lost it; every peer is told.</summary>
         void OnHostDressed()
@@ -537,6 +552,7 @@ namespace Phazeless.Net
             if (IsServer)
             {
                 PushHealth();
+                PushStance();
                 if (Info.Kind == NetCharacterKind.Player && !IsOwner) ApplyRemoteIntent();
             }
             else if (IsLocalCharacter)
@@ -631,7 +647,7 @@ namespace Phazeless.Net
         [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
         void PerkRpc(byte kind, Vector3 point, float value, ulong on)
         {
-            if (Health == null || !HasPose || kind == 0 || kind > (byte)PerkCueKind.Sweep || !NetProtocol.IsFinite(point) || float.IsNaN(value)) return;
+            if (Health == null || !HasPose || kind == 0 || kind > (byte)PerkCues.LastKind || !NetProtocol.IsFinite(point) || float.IsNaN(value)) return;
             Health target = null;
             if (on != 0ul)
                 foreach (var c in Session.Characters)
@@ -825,6 +841,7 @@ namespace Phazeless.Net
             if (intent.ToggleLimp) _sentLimpCount++;
             if (intent.Shove) _sentShoveCount++;
             if (intent.Kick) _sentKickCount++;
+            if (intent.NextStance) _sentStanceCount++;
             _sendSeq++;
 
             byte flags = 0;
@@ -850,6 +867,7 @@ namespace Phazeless.Net
                 writer.WriteValueSafe(_sentShoveCount);
                 writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | ((Loadouts.Presses & 1) != 0 ? NetProtocol.LoadoutPressed : 0)));
                 writer.WriteValueSafe(_sentKickCount);
+                writer.WriteValueSafe(_sentStanceCount); // protocol 16
                 if (Session.SendIntent(writer)) IntentsSent++;
             }
         }
@@ -879,6 +897,7 @@ namespace Phazeless.Net
             reader.ReadValueSafe(out byte shoveCount);
             reader.ReadValueSafe(out byte loadout);
             reader.ReadValueSafe(out byte kickCount);
+            reader.ReadValueSafe(out byte stanceCount);
 
             if (_intentAny && unchecked((short)(seq - _lastSeq)) <= 0)
             {
@@ -912,6 +931,9 @@ namespace Phazeless.Net
             // As a shove: any number of presses since the last packet is one (the body buffers no more than one anyway).
             if (kickCount != _lastKickCount) _pendingKick = true;
             _lastKickCount = kickCount;
+            // The same for Tab: presses that came together are one change of stance.
+            if (stanceCount != _lastStanceCount) _pendingStance = true;
+            _lastStanceCount = stanceCount;
             // It goes on saying the same, so that no lost packet matters: only a change of it is a
             // key pressed. (Taken for a wish every time, it would undo every weapon picked up.)
             if (Loadouts.IsKnown((byte)(loadout & ~NetProtocol.LoadoutPressed)))
@@ -956,6 +978,7 @@ namespace Phazeless.Net
                 intent.ToggleLimp = _pendingToggleLimp;
                 intent.Shove = _pendingShove;
                 intent.Kick = _pendingKick;
+                intent.NextStance = _pendingStance;
 
                 // The owner only counts swing in frames with Attack held, so swing that arrives
                 // was made under Attack, whatever the packet that brought it says Attack is now:
@@ -990,6 +1013,7 @@ namespace Phazeless.Net
             _pendingToggleLimp = false;
             _pendingShove = false;
             _pendingKick = false;
+            _pendingStance = false;
             Driver.Apply(in intent, Time.deltaTime);
         }
     }

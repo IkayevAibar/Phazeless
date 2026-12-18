@@ -31,8 +31,10 @@ namespace Phazeless.Character
             bool limp = _pending.ToggleLimp || frame.ToggleLimp;
             bool shove = _pending.Shove || frame.Shove;
             bool kick = _pending.Kick || frame.Kick;
+            bool stance = _pending.NextStance || frame.NextStance;
             _pending = frame;
             _pending.Kick = kick;
+            _pending.NextStance = stance;
             _pending.SwingDelta = swing;
             _pending.ToggleLimp = limp;
             _pending.Shove = shove;
@@ -45,6 +47,7 @@ namespace Phazeless.Character
             _pending.ToggleLimp = false;
             _pending.Shove = false;
             _pending.Kick = false;
+            _pending.NextStance = false;
             return result;
         }
     }

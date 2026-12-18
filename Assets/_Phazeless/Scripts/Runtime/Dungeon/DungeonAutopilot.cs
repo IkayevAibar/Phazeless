@@ -313,8 +313,10 @@ namespace Phazeless.Dungeon
         /// <summary>The upgrades it likes, best first.</summary>
         static readonly UpgradeId[] Liked =
         {
-            UpgradeId.SecondWind, UpgradeId.Bloodthirst, UpgradeId.Crit, UpgradeId.Lightning, UpgradeId.FollowUp, UpgradeId.Cleave,
-            UpgradeId.Smite, UpgradeId.Riposte, UpgradeId.Sweep, UpgradeId.Fury,
+            UpgradeId.SecondWind, UpgradeId.Bloodthirst, UpgradeId.Tempest, UpgradeId.Flourish, UpgradeId.Cleave,
+            UpgradeId.Crit, UpgradeId.Lightning, UpgradeId.ChainLightning, UpgradeId.FollowUp, UpgradeId.Smite,
+            UpgradeId.Spark, UpgradeId.Thunderclap, UpgradeId.BladeMaster, UpgradeId.ThunderGuard,
+            UpgradeId.Riposte, UpgradeId.Sweep, UpgradeId.Fury,
         };
 
         int BestCard(RunRewards.Offer offer)
@@ -332,6 +334,12 @@ namespace Phazeless.Dungeon
                 {
                     int at = System.Array.IndexOf(Liked, c.Upgrade);
                     score = at < 0 ? 1f : 21f - at;
+                    // A path: its stance first (the first one above everything but healing), then that path's steps.
+                    var spec = Upgrades.Of(c.Upgrade);
+                    var have = Rewards.Mine.Have;
+                    bool anyStance = Upgrades.StancesOf(have) != PathPerks.Bit(Stance.Normal);
+                    if (spec != null && spec.Opens != Stance.Normal) score = anyStance ? 8f : 30f;
+                    else if (spec != null && spec.Needs != null && spec.Path != UpgradePath.Duo) score += 6f; // (it is offered: its stance is had)
                 }
                 else
                 {

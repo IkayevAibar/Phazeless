@@ -145,11 +145,14 @@ namespace Phazeless.Net
     /// and the host ignores IntentRun in it; a hit's RPC says whether it was a critical blow (a bit
     /// of its type byte); a reliable RPC for what a reward card did (PerkCue: kind, point, a number);
     /// the upgrade ids of the new cards.
+    /// 16 - stances and paths (19 December): phz.intent counts Tab presses (32 bytes); the stance a
+    /// player fights in is in NetCharacterInfo; new kinds of PerkCue (a stance taken, a charge, the
+    /// paths' tops); the upgrade ids of the paths.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 15;
+        public const ushort Version = 16;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;

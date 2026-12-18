@@ -76,5 +76,8 @@ namespace Phazeless.Character
 
         /// <summary>One-shot, the Committed combat mode: a kick forward (RMB pressed): a small push, no damage.</summary>
         public bool Kick;
+
+        /// <summary>One-shot, the Committed combat mode: take the next stance of one's path (Tab).</summary>
+        public bool NextStance;
     }
 }

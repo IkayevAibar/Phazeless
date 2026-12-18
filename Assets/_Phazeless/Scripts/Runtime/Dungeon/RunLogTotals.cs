@@ -104,6 +104,11 @@ namespace Phazeless.Dungeon
                 case "heal": return "лечений за убийство";
                 case "secondwind": return "вторых дыханий";
                 case "sweep": return "размахов";
+                case "stancechanged": return "смен стойки";
+                case "charge": return "зарядов";
+                case "flourish": return "росчерков";
+                case "tempest": return "бурь";
+                case "execution": return "казней";
                 default: return k;
             }
         }

@@ -290,6 +290,35 @@ namespace Phazeless.Feedback
                 case PerkCueKind.Sweep:
                     Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = 0.7f, Particles = ParticleKind.Dust, Way = Vector3.up });
                     break;
+                case PerkCueKind.StanceChanged:
+                {
+                    // The blade lights up in the stance's colour; a short ring of steel.
+                    var s = (Stance)Mathf.Clamp(Mathf.RoundToInt(c.Value), 0, StanceTuning.Count - 1);
+                    Tell(whose, new Told { Sound = SoundKind.BladeOnBlade, Point = c.Point, Strength = 0.35f });
+                    if (effects && whose.TryGetComponent<SwordArmController>(out var held) && held.Sword != null && !held.EmptyHanded)
+                        CueGlint.Show(held.Sword.transform, new Vector3(0f, 0f, held.Sword.Length * 0.6f), StanceTuning.Colour(s), 0.5f, 0.3f);
+                    break;
+                }
+                case PerkCueKind.Charge:
+                    // Sparks at the tip, more of them as the charge grows.
+                    Tell(whose, new Told { Sound = SoundKind.BladeOnBlade, Point = c.Point, Strength = 0.2f + 0.15f * c.Value, Particles = ParticleKind.Sparks, Way = Vector3.up });
+                    if (effects && whose.TryGetComponent<SwordArmController>(out var charged) && charged.Sword != null && !charged.EmptyHanded)
+                        CueGlint.Show(charged.Sword.transform, new Vector3(0f, 0f, charged.Sword.Length * 0.92f), StanceTuning.Colour(Stance.Storm), 0.35f, 0.1f + 0.06f * c.Value);
+                    break;
+                case PerkCueKind.Flourish:
+                    Tell(whose, new Told { Sound = SoundKind.SwingMedium, Point = c.Point, Strength = 0.9f });
+                    if (effects) CueGlint.Show(transform, transform.InverseTransformPoint(c.Point), CritGold, 0.3f, 0.25f, ring: true);
+                    break;
+                case PerkCueKind.Tempest:
+                    // A wave on the floor round the one struck.
+                    Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = 1f, Particles = ParticleKind.Dust, Way = Vector3.up, KickStrength = 0.7f, KickIf = me });
+                    if (effects) CueGlint.Show(transform, transform.InverseTransformPoint(c.Point), StanceTuning.Colour(Stance.Storm), 0.45f, PathTuning.TempestRadius, ring: true);
+                    break;
+                case PerkCueKind.Execution:
+                    Tell(whose, new Told { Sound = SoundKind.GuardBroken, Point = c.Point, Strength = 0.9f, Particles = ParticleKind.Drops, Way = Vector3.up });
+                    if (effects && c.By != null && c.By.Ragdoll != null)
+                        CueGlint.Show(c.By.Ragdoll.Part(BodyPartId.Chest).transform, Vector3.zero, StanceTuning.Colour(Stance.Heavy), 0.5f, 0.7f, ring: true);
+                    break;
                 case PerkCueKind.Heal:
                 case PerkCueKind.SecondWind:
                 {

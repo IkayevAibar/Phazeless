@@ -89,6 +89,8 @@ namespace Phazeless.Dungeon
         /// <summary>The rewards between rooms: the offers, what each player took.</summary>
         public RunRewards Rewards { get; private set; }
         public RewardScreen RewardScreen { get; private set; }
+        /// <summary>The path screen (P): the run's build.</summary>
+        public PathScreen PathScreen { get; private set; }
         [Tooltip("Rewards between rooms (off: -phazelessNoRewards, to compare with the game without them).")]
         public bool RewardsOn = true;
         /// <summary>The seed was given (command line, test, the scene's own non-zero one): every new run keeps it.</summary>
@@ -247,6 +249,13 @@ namespace Phazeless.Dungeon
             screen.Rewards = Rewards;
             RewardScreen = gameObject.AddComponent<RewardScreen>();
             RewardScreen.Rewards = Rewards;
+            PathScreen = gameObject.AddComponent<PathScreen>();
+            PathScreen.Rewards = Rewards;
+            PathScreen.StanceNow = () =>
+            {
+                var me = screen.Me();
+                return me != null && me.TryGetComponent<SwordArmController>(out var arm) ? arm.Stance : Stance.Normal;
+            };
             PlayerCreated += body => { if (!Online) Rewards.ApplyTo(body, 0); };
             if (CommandLine.Any) gameObject.AddComponent<DungeonCli>().Init(this);
             // A test's bootstrap (no command line, or a pinned test seed) writes only into a test's folder:
