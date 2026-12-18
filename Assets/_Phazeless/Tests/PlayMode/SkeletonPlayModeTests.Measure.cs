@@ -58,7 +58,7 @@ namespace Phazeless.Tests
 
         /// <summary>
         /// No stun-lock: a player who only kicks, every time it may, against a skeleton that fights back, still takes blows.
-        /// (With a kick every 1.1 s the skeleton struck 0-2 times in 20 s; with one every 2.2 s, 4-9 times.)
+        /// (With a kick every 1.1 s the skeleton struck 0-2 times in 20 s; with one every 2.2 s, 1-9 times, mostly 4-8.)
         /// </summary>
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(120000)]
         public IEnumerator Measure_KickingNonStop_DoesNotKeepASkeletonFromStriking([Values(Difficulty.Calm, Difficulty.Normal, Difficulty.Brutal)] Difficulty difficulty, [Values(4, 5)] int seed)

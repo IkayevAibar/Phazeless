@@ -11,7 +11,7 @@ namespace Phazeless.Combat
         public const float KickSeconds = 0.4f;
         /// <summary>Seconds from the press to the moment the foot lands on whoever is in front.</summary>
         public const float KickLandsAt = 0.14f;
-        /// <summary>Seconds from one kick to the next. (At 1.1 one who only kicked was struck 0-2 times in 20 s; at 2.2, 4-9 times: Measure_KickingNonStop.)</summary>
+        /// <summary>Seconds from one kick to the next. (At 1.1 one who only kicked was struck 0-2 times in 20 s; at 2.2, 1-9 times, mostly 4-8: Measure_KickingNonStop.)</summary>
         public const float KickCooldown = 2.2f;
         /// <summary>Metres from pelvis to pelvis within which the foot reaches, and degrees either side of where the body points.</summary>
         public const float KickReach = 1.45f, KickArc = 55f;
