@@ -464,15 +464,15 @@ namespace Phazeless.Net
 
         // ------------------------------------------------------------------ host
 
-        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, EnemyKind kind, Loadout loadout, Outfit wears)
+        NetCharacter SpawnSkeletonCharacter(Vector3 feet, Quaternion rotation, int number, EnemyKind kind, Loadout loadout, Outfit wears, EliteTrait elite = EliteTrait.None)
         {
-            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout, Enemy = kind, Worn = wears };
+            var info = new NetCharacterInfo { Kind = NetCharacterKind.Skeleton, Slot = (byte)Mathf.Clamp(number, 0, 255), Armed = true, Loadout = loadout, Enemy = kind, Worn = wears, Elite = (byte)elite };
             return Session != null ? Session.SpawnCharacter(info, feet, rotation) : null;
         }
 
         SkeletonBrain SpawnSkeleton(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed, EnemyKind kind)
         {
-            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed), Run.OutfitFor(room.Index, kind, seed));
+            var character = SpawnSkeletonCharacter(feet, rotation, _skeletons.Count, kind, Run.LoadoutFor(room.Index, kind, seed), Run.OutfitFor(room.Index, kind, seed), Run.EliteFor(room.Index, index, kind));
             if (character == null || character.Brain == null) return null;
             character.name = $"Net {DungeonRun.EnemyObjectName(kind)} {room.Index}.{index + 1}";
             _skeletons.Add(character);
@@ -497,6 +497,8 @@ namespace Phazeless.Net
                 // The time of the last physics step: the old floor's last crate snapshot may carry
                 // this very stamp, so a client takes only snapshots stamped after it.
                 _floorStartStamp = NetProtocol.PackStamp(Time.fixedTimeAsDouble);
+                double began = Time.fixedTimeAsDouble;
+                run.World.Clock = () => Time.timeAsDouble - began; // the hazards' cycles: the clock the clients are told
                 SetSpawns(session.World);
                 session.SetLooseBodies(run.World.Crates, Time.fixedTimeAsDouble);
                 session.RespawnPlayers(_freshGear); // none yet when hosting begins: the session spawns the host's next
@@ -702,7 +704,8 @@ namespace Phazeless.Net
                 writer.WriteValueSafe((byte)p.RoomCount);
                 writer.WriteValueSafe((byte)p.MinRoomSize);
                 writer.WriteValueSafe((byte)p.MaxRoomSize);
-                writer.WriteValueSafe((byte)(p.NoEnemies ? 1 : 0));
+                // flags: 1 no enemies; 2 and 4 the run's difficulty (protocol 14)
+                writer.WriteValueSafe((byte)((p.NoEnemies ? 1 : 0) | ((int)run.Level & 3) << 1));
                 writer.WriteValueSafe((byte)p.Floors);
                 writer.WriteValueSafe(_floorStartStamp);
                 writer.WriteValueSafe(state.DoorsOpen);
@@ -820,6 +823,7 @@ namespace Phazeless.Net
             if (newFloor)
             {
                 var p = new DungeonParameters { RoomCount = rooms, MinRoomSize = minSize, MaxRoomSize = maxSize, NoEnemies = (flags & 1) != 0, Floors = floors };
+                run.Level = (Difficulty)Mathf.Min(2, (flags >> 1) & 3); // the host's (protocol 14)
                 if (ClientParametersForTests != null) p = ClientParametersForTests(p);
                 p = p.Clamped(); // whatever a host sends, the generator works within its bounds
                 int previousSeed = run.Seed;
@@ -847,6 +851,10 @@ namespace Phazeless.Net
                 // Snapshots of the old floor's crates still on their way are older than this.
                 // Snapshots stamped at the floor's start or before are the old floor's.
                 session.SetLooseBodies(run.World.Crates, floorStart * NetProtocol.StampUnit);
+                // The hazards' cycles on the host's clock, as far behind as the world is shown.
+                double hostBegan = floorStart * NetProtocol.StampUnit;
+                var clockOf = session;
+                run.World.Clock = () => clockOf != null && clockOf.Clock.HasSync ? clockOf.Clock.HostTime(Time.timeAsDouble) - NetProtocol.InterpolationDelay - hostBegan : 0.0;
                 session.ShownEpoch = epoch; // its characters may be shown now
                 SendReady(epoch, ours);
                 Log($"built floor epoch={epoch} floor={floor + 1} seed={run.Layout.Seed} signature={ours:X8} host={signature:X8} crates={run.World.Crates.Count}");

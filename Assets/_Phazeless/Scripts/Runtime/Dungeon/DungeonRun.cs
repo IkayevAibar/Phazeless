@@ -33,13 +33,14 @@ namespace Phazeless.Dungeon
     ///    lagging or away, and the whole party is put at the next floor's start anyway.)
     ///  - Skeletons find their way round walls and through open doors on a
     ///    <see cref="DungeonNavGrid"/> (<see cref="TryGetWaypoint"/>).
-    ///  - A skeleton that dies lets go of what it fought with (Committed combat mode): it lies on
-    ///    the floor for the players to take (<see cref="Items"/>), and goes with the floor.
+    ///  - A skeleton that dies seldom lets go of anything (Committed combat mode): what
+    ///    <see cref="LootRules"/> says it drops lies on the floor for the players to take
+    ///    (<see cref="Items"/>) and goes with the floor; the rest stays on its body.
     /// Who the players are is not its business: it reads them from <see cref="CharacterRegistry"/>
     /// (living characters of the players' side in this scene), and whoever made them moves them
     /// when a floor starts (<see cref="FloorStarted"/>).
     /// </summary>
-    public sealed class DungeonRun : MonoBehaviour, ISkeletonWorld
+    public sealed class DungeonRun : MonoBehaviour, ISkeletonWorld, ISkeletonDoorways, ISkeletonSummoner
     {
         [Tooltip("Seed of the first floor; floor n uses Seed + n.")]
         public int Seed = 1;
@@ -74,6 +75,8 @@ namespace Phazeless.Dungeon
         public event System.Action<int> RoomCleared;
         public event System.Action<int, bool> DoorChanged;
         public event System.Action<SkeletonBrain> SkeletonDied;
+        /// <summary>What a dead enemy dropped (null: nothing) and why (<see cref="LootRules"/>). Decided here only (offline, the host).</summary>
+        public event System.Action<SkeletonBrain, ItemKind?, LootReason> LootDecided;
         /// <summary>A floor's <see cref="Items"/> have been made, empty, before anything else can happen on it.</summary>
         public event System.Action<ItemField> ItemsMade;
         /// <summary>
@@ -183,7 +186,15 @@ namespace Phazeless.Dungeon
             if (Modules == null) Modules = new PrimitiveDungeonModules();
             World = DungeonBuilder.Build(Layout, Modules, transform);
             Nav = new DungeonNavGrid(Layout, doorsClosed: true);
+            // The enemies walk round hazards (they can still be shoved onto them).
+            var hazardAreas = new List<Box2>();
+            foreach (var h in World.Hazards) if (h != null) hazardAreas.Add(h.Layout.Area);
+            Nav.SetHazards(hazardAreas);
+            World.Simulates = !FollowsHost;
+            double began = Time.timeAsDouble;
+            if (World.Clock == null) World.Clock = () => Time.timeAsDouble - began;
             MakeItems();
+            _loot = new LootRules.FloorState();
             int rooms = Layout.Rooms.Count;
             _awake = new bool[rooms];
             _cleared = new bool[rooms];
@@ -243,6 +254,7 @@ namespace Phazeless.Dungeon
                 }
             _skeletons.Clear();
             _homeRoom.Clear();
+            _summoned = 0;
             _ways.Clear();
             if (World != null)
             {
@@ -299,7 +311,7 @@ namespace Phazeless.Dungeon
         }
 
         /// <summary>"Skeleton", "Ghoul", "Warden": the start of an enemy's object name.</summary>
-        public static string EnemyObjectName(EnemyKind kind) => kind == EnemyKind.Ghoul ? "Ghoul" : kind == EnemyKind.Warden ? "Warden" : "Skeleton";
+        public static string EnemyObjectName(EnemyKind kind) => kind == EnemyKind.Ghoul ? "Ghoul" : kind == EnemyKind.Warden ? "Warden" : kind == EnemyKind.Brute ? "Brute" : "Skeleton";
 
         SkeletonBrain MakeSkeleton(RoomLayout room, int index)
         {
@@ -309,6 +321,13 @@ namespace Phazeless.Dungeon
             var rotation = face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(new Vector3(face.x, 0f, face.y)) : Quaternion.identity;
             int seed = DungeonRandom.Derive(Layout.Seed, room.Index, index);
             var kind = EnemyAt(Layout, room.Index, index);
+            // The difficulty's brutes, where who stands where is the floor's own (not pinned by a test or the command line).
+            if (EnemyAt.Equals((System.Func<DungeonLayout, int, int, EnemyKind>)EnemyMix.At)) kind = EnemyMix.WithBrutes(kind, Layout, room.Index, index, DifficultyNow);
+            return MakeEnemy(room, index, feet, rotation, seed, kind);
+        }
+
+        SkeletonBrain MakeEnemy(RoomLayout room, int index, Vector3 feet, Quaternion rotation, int seed, EnemyKind kind)
+        {
             SkeletonBrain brain;
             if (SkeletonFactory != null)
             {
@@ -321,13 +340,19 @@ namespace Phazeless.Dungeon
                 var go = new GameObject($"{EnemyObjectName(kind)} {room.Index}.{index + 1}");
                 go.transform.SetParent(World.transform, false);
                 go.transform.SetPositionAndRotation(feet, rotation);
-                brain = SkeletonBuilder.Build(go, seed, loadout: LoadoutFor(room.Index, kind, seed), kind: kind, wears: OutfitFor(room.Index, kind, seed));
+                var trait = EliteFor(room.Index, index, kind);
+                brain = SkeletonBuilder.Build(go, seed, look: trait != EliteTrait.None ? Elites.Tint(kind) : (Color?)null,
+                    loadout: LoadoutFor(room.Index, kind, seed), kind: kind, wears: OutfitFor(room.Index, kind, seed));
+                Elites.Mark(go.GetComponent<Phazeless.Character.ActiveRagdoll>(), kind, trait); // (a co-op host's NetCharacter marks its own)
             }
             brain.AggroRange = SkeletonRange;
             brain.LeashRange = SkeletonRange;
             brain.World = this;
             var health = brain.GetComponent<Health>();
             health.MaxHealth = Enemies.Of(kind).MaxHealth * SkeletonHealth / SkeletonBuilder.DefaultMaxHealth;
+            // The difficulty's row for this floor (DifficultyTable; «Спокойно» changes nothing).
+            DifficultyTable.Apply(brain, DifficultyNow);
+            Elites.Make(brain, EliteFor(room.Index, index, kind));
             health.RespawnDelay = 0f; // in the dungeon the dead stay dead
             int r = room.Index;
             health.Died += () => OnSkeletonDied(brain, r);
@@ -340,11 +365,89 @@ namespace Phazeless.Dungeon
         {
             if (Layout == null || room >= _skeletons.Count || !_skeletons[room].Contains(brain)) return;
             Log($"died skeleton={NameOf(brain)} room={room}");
-            if (Items != null) Items.DropAll(brain.GetComponent<SwordArmController>());
+            if (Items != null) DropLoot(brain, room);
             SkeletonDied?.Invoke(brain);
             foreach (var s in _skeletons[room])
                 if (s != null && !s.GetComponent<Health>().IsDead) return;
             Clear(room, immediately: false);
+        }
+
+        LootRules.FloorState _loot = new LootRules.FloorState();
+        /// <summary>The weapons and the shield the players have held in this run (a find of another kind is worth more).</summary>
+        readonly HashSet<ItemKind> _heldThisRun = new HashSet<ItemKind>();
+
+        /// <summary>A new run: no weapon has been held in it yet (whoever begins the runs calls it).</summary>
+        public void ForgetWhatWasHeld() => _heldThisRun.Clear();
+        readonly List<LootRules.Thing> _things = new List<LootRules.Thing>();
+
+        /// <summary>What this dead enemy leaves on the floor (<see cref="LootRules"/>): one thing at most, now and then; the boss everything.</summary>
+        void DropLoot(SkeletonBrain brain, int room)
+        {
+            var arm = brain.GetComponent<SwordArmController>();
+            var health = brain.GetComponent<Health>();
+            var kind = health != null && health.Ragdoll != null && health.Ragdoll.Enemy.HasValue ? health.Ragdoll.Enemy.Value : EnemyKind.Skeleton;
+            if (LootRules.DropAll || Enemies.Of(kind).IsBoss)
+            {
+                Items.DropAll(arm);
+                LootDecided?.Invoke(brain, null, LootReason.Everything);
+                return;
+            }
+            _things.Clear();
+            NoteWhatPlayersHold();
+            if (arm != null && arm.Mode == CombatMode.Committed && !arm.EmptyHanded && arm.EnsureInitialized())
+            {
+                var weapon = arm.Loadout.Weapon();
+                if (!Weapons.Of(weapon).Nothing) AddThing(weapon);
+                if (arm.Shield != null) AddThing(ItemKind.Shield);
+                var worn = Armour.WornBy(arm);
+                if (worn.Body is ItemKind body) AddThing(body);
+                if (worn.Head is ItemKind head) AddThing(head);
+            }
+            bool last = true;
+            foreach (var list in _skeletons)
+                foreach (var s in list)
+                {
+                    if (s == null || s == brain) continue;
+                    var h = s.GetComponent<Health>();
+                    var other = h != null && h.Ragdoll != null && h.Ragdoll.Enemy.HasValue ? h.Ragdoll.Enemy.Value : EnemyKind.Skeleton;
+                    // (Ghouls only roll: the floor's guarantee waits for its last other enemy.)
+                    if (h != null && !h.IsDead && other != EnemyKind.Ghoul && !Enemies.Of(other).IsBoss) last = false;
+                }
+            var pick = LootRules.Decide(brain.Seed, kind, _things, room, last, _loot, out var why);
+            var item = pick.HasValue ? Items.DropOne(arm, pick.Value) : null;
+            Log($"loot skeleton={NameOf(brain)} reason={why} drops={(pick.HasValue ? pick.Value.LogName() : "nothing")}{(item != null ? " id=" + item.Id : "")} had={_things.Count} floor_drops={_loot.Drops}");
+            LootDecided?.Invoke(brain, pick, why);
+        }
+
+        void AddThing(ItemKind kind) => _things.Add(new LootRules.Thing { Kind = kind, Unheld = Armours.IsArmour(kind) ? !PlayersHave(kind) : !_heldThisRun.Contains(kind) });
+
+        void NoteWhatPlayersHold()
+        {
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h == null || h.Faction != Faction.Players || h.gameObject.scene != gameObject.scene || !h.TryGetComponent<SwordArmController>(out var arm)) continue;
+                var held = arm.Wanted;
+                if (!Weapons.Of(held.Weapon()).Nothing) _heldThisRun.Add(held.Weapon());
+                if (held.HasShield()) _heldThisRun.Add(ItemKind.Shield);
+            }
+        }
+
+        /// <summary>Does anybody of the players' side (living or down) hold or wear one of these?</summary>
+        bool PlayersHave(ItemKind kind)
+        {
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h == null || h.Faction != Faction.Players || h.gameObject.scene != gameObject.scene) continue;
+                if (Armour.WornBy(h).Has(kind)) return true;
+                if (!h.TryGetComponent<SwordArmController>(out var arm)) continue;
+                var held = arm.Wanted;
+                if (kind == ItemKind.Shield ? held.HasShield() : held.Weapon() == kind) return true;
+            }
+            return false;
         }
 
         void Clear(int room, bool immediately)
@@ -426,6 +529,7 @@ namespace Phazeless.Dungeon
             if (FollowsHost || Halted || room < 0 || room >= _awake.Length || _awake[room]) return;
             _awake[room] = true;
             Log($"woke room={room}");
+            ScaleTheBoss(room);
             RoomWoke?.Invoke(room);
             NotifyStateChanged();
         }
@@ -599,6 +703,108 @@ namespace Phazeless.Dungeon
 
         // ------------------------------------------------------------------ ISkeletonWorld
 
+        /// <summary>
+        /// How hard this run is (DifficultyTable): set when a run begins, from
+        /// <see cref="DifficultyTable.Current"/> (the menu, the command line); a co-op client is told
+        /// the host's. A run begun another way (a test) is «Спокойно» unless told otherwise.
+        /// </summary>
+        public Difficulty Level = Difficulty.Calm;
+
+        /// <summary>The difficulty's row for the present floor: what its enemies are made (host and offline). FreeAim: always «Спокойно».</summary>
+        public DifficultyRow DifficultyNow => CombatSettings.CurrentMode == CombatMode.Committed ? DifficultyTable.Row(Level, Layout != null ? Layout.Parameters.Floor : 0) : DifficultyTable.Calm;
+
+        /// <summary>
+        /// The boss calls for help (its second phase, ISkeletonSummoner): weak skeletons beside it,
+        /// in its room, which is awake. They count for the room as the others do. Host and offline only.
+        /// </summary>
+        public int Summon(SkeletonBrain caller, int count)
+        {
+            if (FollowsHost || Layout == null || caller == null || !_homeRoom.TryGetValue(caller, out int r) || r < 0 || r >= Layout.Rooms.Count) return 0;
+            var room = Layout.Rooms[r];
+            var at = caller.GetComponent<Phazeless.Character.ActiveRagdoll>().Pelvis.position;
+            var forward = caller.transform.forward;
+            int made = 0;
+            for (int k = 0; k < count; k++)
+            {
+                var feet = NearestFloor(at + Quaternion.Euler(0f, k % 2 == 0 ? 100f : -100f, 0f) * forward * SummonApart);
+                var face = caller.Target != null ? caller.Target.Ragdoll.Pelvis.position - feet : forward;
+                face.y = 0f;
+                int index = room.EnemySpawns.Count + _summoned++;
+                var brain = MakeEnemy(room, index, feet, face.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(face) : Quaternion.identity,
+                    DungeonRandom.Derive(Layout.Seed, r + 300, index), EnemyKind.Skeleton);
+                if (brain == null) continue;
+                var health = brain.GetComponent<Health>();
+                health.MaxHealth *= SummonedHealth;
+                _skeletons[r].Add(brain);
+                made++;
+                Log($"summoned skeleton={NameOf(brain)} room={r}");
+            }
+            if (made > 0) Physics.SyncTransforms();
+            return made;
+        }
+
+        /// <summary>Metres from the boss at which its help comes, and its share of a skeleton's health.</summary>
+        const float SummonApart = 2.6f, SummonedHealth = 0.5f;
+        int _summoned;
+
+        /// <summary>
+        /// The boss of a room that wakes is made for the players there are (host and offline): its
+        /// health times 1 + this for every player beyond the first. «Спокойно»: as before (not at all).
+        /// </summary>
+        public const float BossHealthPerPlayer = 0.6f;
+
+        void ScaleTheBoss(int room)
+        {
+            if (Layout == null || room != Layout.BossRoom || !DifficultyNow.Presses || room >= _skeletons.Count) return;
+            int players = 0;
+            var all = CharacterRegistry.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                if (h != null && h.isActiveAndEnabled && !h.IsReplica && h.Faction == Faction.Players && h.gameObject.scene == gameObject.scene) players++;
+            }
+            if (players <= 1) return;
+            foreach (var s in _skeletons[room])
+            {
+                if (s == null || !Enemies.Of(s.Kind).IsBoss) continue;
+                var health = s.GetComponent<Health>();
+                if (health.Current < health.MaxHealth) continue; // (already hurt: as it is)
+                health.MaxHealth *= 1f + BossHealthPerPlayer * (players - 1);
+                Log($"boss health={health.MaxHealth:F0} for players={players}");
+            }
+        }
+
+        /// <summary>The elite trait of the enemy at this place of this floor (EnemyMix.EliteAt), by the difficulty's row; host and offline.</summary>
+        public EliteTrait EliteFor(int room, int index, EnemyKind kind) =>
+            Layout == null || room < 0 || room >= Layout.Rooms.Count || index >= Layout.Rooms[room].EnemySpawns.Count ? EliteTrait.None
+            : EnemyMix.EliteAt(Layout, room, index, kind, DifficultyNow);
+
+        public bool TargetInDoorway(SkeletonBrain skeleton, Vector3 target, out Vector3 mouth, out Vector3 inward)
+        {
+            mouth = inward = Vector3.zero;
+            if (Layout == null || skeleton == null || !_homeRoom.TryGetValue(skeleton, out int home) || home < 0 || home >= Layout.Rooms.Count) return false;
+            var room = Layout.Rooms[home];
+            var at = new Vector2(target.x, target.z);
+            for (int k = 0; k < 2; k++)
+            {
+                int index = k == 0 ? room.EntryDoor : room.ExitDoor;
+                if (index < 0 || index >= Layout.Doors.Count) continue;
+                var door = Layout.Doors[index];
+                // In the passage, or a step out of it into the room.
+                if (!door.Corridor.Contains(at, -DoorwayMargin)) continue;
+                var way = Directions.Vector(door.Direction);
+                bool beyond = door.ToRoom == home;
+                var m = beyond ? door.Beyond : door.InFrontOf;
+                mouth = new Vector3(m.x, 0f, m.y);
+                inward = beyond ? new Vector3(way.x, 0f, way.y) : new Vector3(-way.x, 0f, -way.y);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Metres beyond a doorway's passage (into the rooms) that still count as standing in it.</summary>
+        const float DoorwayMargin = 0.6f;
+
         public bool MayTarget(SkeletonBrain skeleton, Health candidate)
         {
             if (Layout == null || skeleton == null || candidate == null || Halted) return false;
@@ -634,6 +840,10 @@ namespace Phazeless.Dungeon
         static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
         /// <summary>One line in the log for each thing that happens in the dungeon (the build's scripts read them).</summary>
+        // Kicks and slams say what they did in the same log (the moves live in Combat, which knows no dungeon).
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void LogMoves() => Phazeless.Combat.PlayerMoves.DungeonLog = Log;
+
         public static void Log(string message) =>
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[PhazelessDungeon] " + message);
     }

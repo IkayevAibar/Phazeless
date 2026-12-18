@@ -29,6 +29,8 @@ namespace Phazeless.Menu
         /// <summary>0 to <see cref="MaxKick"/>: times the camera kick of Resources/Combat/FeedbackSettings.</summary>
         public float CameraKick = 1f;
         public bool Fullscreen = true;
+        /// <summary>The difficulty a new run (and a hosted game) is begun at: what was chosen last (AI.DifficultyTable).</summary>
+        public Phazeless.AI.Difficulty Difficulty = Phazeless.AI.Difficulty.Normal;
 
         /// <summary>For tests: the file read and written instead of the real one. Null in the game.</summary>
         public static string PathOverride;
@@ -53,7 +55,7 @@ namespace Phazeless.Menu
         }
 
         public string Write() =>
-            $"volume={F(Volume)}\neffects={(Effects ? 1 : 0)}\nkick={F(CameraKick)}\nfullscreen={(Fullscreen ? 1 : 0)}\n";
+            $"volume={F(Volume)}\neffects={(Effects ? 1 : 0)}\nkick={F(CameraKick)}\nfullscreen={(Fullscreen ? 1 : 0)}\ndifficulty={(int)Difficulty}\n";
 
         /// <summary>Lines "name=value"; what is missing or unreadable keeps its default.</summary>
         public static GameSettings Read(string text)
@@ -73,6 +75,7 @@ namespace Phazeless.Menu
                     case "effects": s.Effects = v != 0f; break;
                     case "kick": s.CameraKick = v; break;
                     case "fullscreen": s.Fullscreen = v != 0f; break;
+                    case "difficulty": if (v >= 0f && v <= 2f) s.Difficulty = (Phazeless.AI.Difficulty)Mathf.RoundToInt(v); break;
                 }
             }
             s.Clamp();

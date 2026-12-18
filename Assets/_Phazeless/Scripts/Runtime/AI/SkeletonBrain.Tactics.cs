@@ -46,6 +46,8 @@ namespace Phazeless.AI
         struct Seen
         {
             public Health Who;
+            /// <summary>Its mind, if it is an enemy (whom it is after: <see cref="GroupCost"/>).</summary>
+            public SkeletonBrain Brain;
             public Vector3 At;
             public Vector3 Facing;
             public bool Foe;
@@ -76,6 +78,7 @@ namespace Phazeless.AI
         float _waitFor;
         bool _strike;               // decided to; the next frame in which the arm is ready begins it
         SwingKind _answer;          // the swing its last parry was against: the weapon is on that side now
+        bool _waitsForTurn;         // pressing, and the turns at its target are others'
         Health _struckDown;         // the knocked-down target that has had its blow
 
         /// <summary>It really thinks this way: the FreeAim combat mode has the Scripted mind only.</summary>
@@ -109,6 +112,8 @@ namespace Phazeless.AI
             _strike = false;
             _thinkIn = 0f;
             _targetSeen = null;
+            GiveUpTurn();
+            ForgetMoves();
         }
 
         // ------------------------------------------------------------------ each frame
@@ -116,8 +121,15 @@ namespace Phazeless.AI
         /// <summary>Moving, and striking, near the target. False: too far off, the older way of getting there applies.</summary>
         bool Fight(ref CharacterIntent intent, Vector3 dir, float distance, float dt)
         {
-            if (Drive < 1f) Drive = Mathf.Min(1f, Drive + Tuning.DrivePerSecond * Steadiness() * dt);
+            if (Elite != EliteTrait.None) KeepUpTheElite(dt);
+            if (Drive < 1f) Drive = Mathf.Min(1f, Drive + Tuning.DrivePerSecond * (Presses ? 1.5f : 1f) * Steadiness() * dt);
             if (_arm.Parrying != SwingKind.None) _answer = _arm.Parrying;
+            CountIdle(distance, dt);
+            if (Presses)
+            {
+                KeepTurn();
+                _closeShoveIn -= dt;
+            }
             if (distance > Tuning.FightDistance)
             {
                 ForgetTheFight();
@@ -126,6 +138,8 @@ namespace Phazeless.AI
             // Wedged, or with a wall between: the older code has ways out of that.
             if (_sidestepTime > 0f) return false;
             if (World != null && World.TryGetWaypoint(this, _ragdoll.Pelvis.position, Target.Ragdoll.Pelvis.position, out _)) return false;
+            // The target in a doorway, and the turn there is another's: it waits in the room (see Move).
+            if (Presses && !HasTurn && TargetInADoorway(Target.Ragdoll.Pelvis.position, out _, out _) && !TurnFree()) return false;
 
             _sinceTurn += dt;
             _thinkIn -= dt;
@@ -134,14 +148,15 @@ namespace Phazeless.AI
                 _thinkIn = Mathf.Max(_thinkIn + Tuning.ThinkEvery, 0f);
                 Think();
             }
-            intent.AimPoint = new Vector3(_targetSeenAt.x, _ragdoll.Pelvis.position.y, _targetSeenAt.z);
+            var aim = AimAt();
+            intent.AimPoint = new Vector3(aim.x, _ragdoll.Pelvis.position.y, aim.z);
             if (_step == 0)
             {
                 _stuckTime = 0f;
                 return true;
             }
             intent.Move = new Vector2(_stepDir.x, _stepDir.z) * (_stepFast ? 1f : 0.7f);
-            intent.Run = _stepFast && (Skill > 0.4f || Tuning.Runs);
+            intent.Run = _stepFast && (Skill > 0.4f || Tuning.Runs || (Presses && _step == 5)); // (pressing, it gets off a target that is too close at a run)
             WatchForBeingStuck(dt);
             return true;
         }
@@ -175,8 +190,14 @@ namespace Phazeless.AI
             float danger = DangerAt(self);
             // Between two spells of pressing some kinds keep well away.
             bool away = Tuning.WaitFurther > 0f && !Pressing && !open;
-            ChooseStep(self, away ? best + Tuning.WaitFurther : best, caution, wish, open, danger, away);
+            // With a row that presses: one that has no turn at its target waits just out of its reach, round its side.
+            _waitsForTurn = Presses && !TurnFree();
+            float stand = away ? best + Tuning.WaitFurther : best;
+            if (_waitsForTurn && !away) stand = Mathf.Max(stand, NearestFoeReach() + TurnWaitMargin);
+            ChooseStep(self, stand, caution, wish, open, danger, away);
+            _shoving = false;
             _strike = WantsToStrike(self, best, furthest, wish, caution, open, down, danger);
+            if (Presses) ThinkWithTheGroup(self, best, Tuning.ThinkEvery);
         }
 
         void PressOrWait(float dt, float steady)
@@ -187,7 +208,7 @@ namespace Phazeless.AI
                 return;
             }
             if (Pressing) return;
-            if (_waitFor <= 0f) _waitFor = Tuning.LongestWait * (0.25f + 0.75f * Random01());
+            if (_waitFor <= 0f) _waitFor = Tuning.LongestWait * (Presses ? 0.35f : 1f) * (0.25f + 0.75f * Random01());
             _waited += dt * steady;
             if (_waited < _waitFor) return;
             Pressing = true;
@@ -206,6 +227,7 @@ namespace Phazeless.AI
                 _targetSeenAt = Vector3.Lerp(now, _targetSeenAt, old);
                 _targetSeen = Target;
             }
+            if (Presses) SeeMovement();
 
             var self = _ragdoll.Pelvis.position;
             float seenFrom = Mathf.Lerp(Tuning.SwingSeenAtZero, Tuning.SwingSeenAtOne, Skill);
@@ -224,7 +246,7 @@ namespace Phazeless.AI
                 at.y = 0f;
                 var seen = new Seen
                 {
-                    Who = other, At = at, Facing = body.Pelvis.rotation * Vector3.forward,
+                    Who = other, Brain = Presses && other.TryGetComponent<SkeletonBrain>(out var mind) ? mind : null, At = at, Facing = body.Pelvis.rotation * Vector3.forward,
                     Foe = Factions.AreHostile(_health.Faction, other.Faction), Down = IsDown(body),
                 };
                 if (other.TryGetComponent<SwordArmController>(out var arm) && arm.Swing != null && arm.Sword != null)
@@ -298,7 +320,8 @@ namespace Phazeless.AI
             if (_side == 0) _side = Random01() < 0.5f ? -1 : 1;
             if (Pressing) _restless = 0f;
             else _restless = Mathf.Clamp(_restless + (_step == 0 ? Tuning.RestlessPerSecond : -0.3f * Tuning.RestlessPerSecond) * Tuning.ThinkEvery, 0f, Tuning.MostRestless);
-            float standing = Cost(self, self, best, approach, caution) + _restless + (round != 0 ? 0.6f : 0f);
+            // (One that waits for its turn keeps on the move round the target: it does not stand and watch.)
+            float standing = Cost(self, self, best, approach, caution) + _restless + (round != 0 ? 0.6f : 0f) + (_waitsForTurn ? 0.35f : 0f);
             float cheapest = float.PositiveInfinity;
             int choice = 0;
             var choiceDir = Vector3.zero;
@@ -356,6 +379,7 @@ namespace Phazeless.AI
                 if (front > 0f) cost += Tuning.InFrontOfThem * caution * within * front * front;
             }
             cost += Tuning.Threat * caution * DangerAt(place);
+            if (Presses) cost += GroupCost(place, _waitsForTurn);
 
             var toTarget = place - _targetSeenAt;
             toTarget.y = 0f;
@@ -373,6 +397,13 @@ namespace Phazeless.AI
             to.y = 0f;
             float d = to.magnitude;
             if (Vector3.Angle(Forward(), to) > AttackFacingAngle) return false;
+            // Pressing: where the target will be counts too (one that walks into its reach is met there).
+            if (Presses)
+            {
+                var then = AimAt() - self;
+                then.y = 0f;
+                d = Mathf.Min(d, then.magnitude);
+            }
             // One blow for somebody who lies there, then it lets it get up; and whoever is getting up,
             // or has just come back to life, has its time on its feet.
             bool lies = down && Target.Ragdoll.IsLimp;
@@ -386,7 +417,7 @@ namespace Phazeless.AI
             // With the target inside the head of a long weapon it makes room first, rather than strike with the shaft.
             if (LongWeapon && _arm.Sword.Stats.HeadStart > 0f && d < Tuning.ArmReach + Mathf.Lerp(_arm.Sword.BladeStart, _arm.Sword.Length, _arm.Sword.Stats.HeadStart) - 0.45f) chance *= 0.6f;
             if (open) chance *= Tuning.OpeningFactor + Tuning.OpeningSkill * Skill;
-            for (int i = 0; i < _seenCount; i++)
+            for (int i = 0; i < _seenCount && !Presses; i++) // (pressing, turns decide who strikes together)
                 if (_seen[i].Striking)
                 {
                     chance *= Tuning.WhileAFriendStrikes;
@@ -395,7 +426,13 @@ namespace Phazeless.AI
             chance -= 0.45f * caution * danger;
             if (chance < Tuning.StrikeAt) return false;
             if (_circleTime > 0f && _circleTime < CirclePatience) return false; // no room for the swing: it is looking for some
-            return ChooseTheSwing(to, d, best, far, open, lies);
+            if (!ChooseTheSwing(to, d, best, far, open, lies)) return false;
+            if (Presses && !TakeTurn())
+            {
+                WaitedForATurn++;
+                return false;
+            }
+            return true;
         }
 
         /// <summary>False: every swing it could make would go through a friend.</summary>
@@ -427,6 +464,23 @@ namespace Phazeless.AI
             else if (_answer == SwingKind.Backhand) _swing = SwingKind.Forehand;
             else _swing = Random01() < 0.55f ? SwingKind.Forehand : SwingKind.Backhand;
             return true;
+        }
+
+        /// <summary>How far the nearest foe's weapon reaches (its target's, mostly): where one that waits stands just beyond.</summary>
+        float NearestFoeReach()
+        {
+            float reach = 0f, nearest = float.PositiveInfinity;
+            var self = _ragdoll.Pelvis.position;
+            for (int i = 0; i < _seenCount; i++)
+            {
+                if (!_seen[i].Foe) continue;
+                var to = _seen[i].At - self;
+                to.y = 0f;
+                if (to.sqrMagnitude >= nearest) continue;
+                nearest = to.sqrMagnitude;
+                reach = _seen[i].Reach;
+            }
+            return reach > 0f ? reach : 1.6f;
         }
 
         bool LongWeapon => _arm.Sword.Spec != null && _arm.Sword.Spec.IsLong;
@@ -469,6 +523,7 @@ namespace Phazeless.AI
             _answer = SwingKind.None;
             if (IsDown(Target.Ragdoll)) _struckDown = Target;
             HoldSwing(ref intent);
+            BeganStriking();
         }
 
         void ContinueStrike(ref CharacterIntent intent, Vector3 dir, float dt)
@@ -504,8 +559,10 @@ namespace Phazeless.AI
                 Phase = SkeletonPhase.Recover;
                 return;
             }
-            intent.AimPoint = new Vector3(_targetSeenAt.x, _ragdoll.Pelvis.position.y, _targetSeenAt.z);
+            var aim = AimAt();
+            intent.AimPoint = new Vector3(aim.x, _ragdoll.Pelvis.position.y, aim.z);
             if (progress < _arm.SwingRules.FeintUntil) HoldSwing(ref intent);
+            if (Presses) ContinueShove();
 
             // Into it while there is way to go, and not on top of it: a step with the blow.
             if (progress >= _arm.SwingRules.FollowThroughFrom) return;

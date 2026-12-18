@@ -30,7 +30,7 @@ namespace Phazeless.Net
     ///               per body:     Vector3 position, uint rotation
     ///
     ///  phz.intent client -> host, the sender's own character, every <see cref="IntentSendInterval"/>
-    ///             seconds (60 Hz; once per frame below 60 fps), 30 bytes:
+    ///             seconds (60 Hz; once per frame below 60 fps), 32 bytes:
     ///               ushort        sequence number (older or repeated ones are dropped)
     ///               byte          flags (<see cref="IntentRun"/> ...)
     ///               2 x short     Move x, z * 32767
@@ -43,6 +43,8 @@ namespace Phazeless.Net
     ///                             turns over with every press of a key for one. It goes on saying so;
     ///                             the host takes the first as what it starts with and a change as
     ///                             a key pressed (where keys change weapons: NetWorld.WeaponKeys)
+    ///               byte          number of dash presses so far, wrapping (protocol 14)
+    ///               byte          number of kick presses so far, wrapping (protocol 14)
     ///             The host takes differences of the cumulative values, so a lost packet loses
     ///             nothing: the next one carries it. The swing total only grows in frames with
     ///             Attack held, so growth that arrives in a packet whose Attack flag is already
@@ -134,11 +136,17 @@ namespace Phazeless.Net
     /// 12 - the run: phz.run, the floors of a run in phz.dstate (one byte more, 42), the boss
     /// (EnemyKind.Warden in NetCharacterInfo.Enemy), the raise flag in the intent (IntentRaise), and
     /// players that never get up by themselves. 13 - rewards between rooms: phz.reward, phz.choose.
+    /// 14 - rare loot: a flags byte for every item in phz.items and phz.imove (the remains of the dead, not to be taken).
+    /// 14 - the dash and the kick: two more counters in phz.intent (32 bytes); hazards in the rooms
+    /// (built by both ends from the layout, the braziers among the loose bodies of phz.world).
+    /// 14 - enemies that press: a reliable RPC for what an enemy shows of a blow to come (its glint,
+    /// a slam's shock: AI.EnemyCue and its seconds, 2 bytes), the run's difficulty (two bits of
+    /// phz.dstate's flags byte), the brute (EnemyKind.Brute) and an elite's trait (NetCharacterInfo.Elite).
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 13;
+        public const ushort Version = 14;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;

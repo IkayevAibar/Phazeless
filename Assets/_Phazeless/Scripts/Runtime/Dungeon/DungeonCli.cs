@@ -34,12 +34,21 @@ namespace Phazeless.Dungeon
     ///   -phazelessWeaponKeys             keys 1 to 4 change weapons in the dungeon too (read by
     ///                                    CombatSettings; the host's counts in co-op)
     ///   -phazelessPlayerHealth N         the players' health (default 100; a co-op host's counts for all)
+    ///   -phazelessDifficulty calm|normal|brutal  the run's difficulty (AI.DifficultyTable; a co-op
+    ///                                    host's counts for all). Without it: the menu's choice, «Обычно»;
+    ///                                    with -phazelessAutopilot «Спокойно». In a duel: its enemies are
+    ///                                    made by that difficulty's last row (the boss's moves)
     ///   -phazelessFloors N               floors in a run, the last the boss's (default 5; 1 to 99)
     ///   -phazelessStartFloor N           begin every run on floor N (1 = the first; for trying the
     ///                                    boss: N = the number of floors)
     ///   -phazelessAutoRestart [seconds]  a run that is over begins anew by itself after so many
     ///                                    seconds (default 6), as if the end screen's button were
     ///                                    pressed (alone or as the host; for unattended runs)
+    ///   -phazelessDropAll                every dead enemy drops everything it held and wore (the
+    ///                                    old rule; LootRules: the host's counts in co-op)
+    ///   -phazelessMovesTour dir          photograph the dash, the kick, a slam, the spikes and a brazier
+    ///                                    in the first room (MovesTour), then quit
+    ///   -phazelessNoHazards              no hazards in the rooms (every peer of a co-op game must say it)
     ///   -phazelessNoRewards              no rewards between rooms (to compare with the game
     ///                                    without them; the host's counts in co-op)
     ///   -phazelessCareful                with the autopilot: it fights as the careful script of the
@@ -82,6 +91,8 @@ namespace Phazeless.Dungeon
         public const string StartFloorOption = "-phazelessStartFloor";
         public const string AutoRestartOption = "-phazelessAutoRestart";
         public const string NoRewardsOption = "-phazelessNoRewards";
+        public const string NoHazardsOption = "-phazelessNoHazards";
+        public const string MovesTourOption = "-phazelessMovesTour";
         public const string CarefulOption = "-phazelessCareful";
         // Options only the sandbox has: they mean the sandbox.
         static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents", ArmourSettings.PlayerOption, ArmourSettings.SkeletonOption };
@@ -101,12 +112,16 @@ namespace Phazeless.Dungeon
         public float? PlayerHealth;
         public readonly List<(string Path, float Seconds)> Screenshots = new List<(string, float)>();
         public string ScreenshotDir;
+        /// <summary>-phazelessMovesTour dir: photograph the dash, the kick and the hazards (MovesTour) and quit.</summary>
+        public string MovesTourDir;
         public float ScreenshotEvery;
         public float QuitAfter = -1f;
         public bool Autopilot;
         public bool AutoTake;
         /// <summary>No rewards between rooms.</summary>
         public bool NoRewards;
+        /// <summary>No hazards in the rooms (in co-op every peer must say so: each builds them from the layout).</summary>
+        public bool NoHazards;
         /// <summary>The autopilot fights carefully (DungeonAutopilot.Careful).</summary>
         public bool Careful;
         /// <summary>Only this kind of enemy; null: mixed.</summary>
@@ -123,7 +138,7 @@ namespace Phazeless.Dungeon
 
         /// <summary>True if any option for the dungeon itself was given.</summary>
         public bool Any => Seed.HasValue || Rooms.HasValue || PlayerHealth.HasValue || Floors.HasValue || StartFloor.HasValue || AutoRestart >= 0f ||
-                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || Problems.Count > 0;
+                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || NoHazards || MovesTourDir != null || Problems.Count > 0;
 
         static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-' && char.IsLetter(arg[1]);
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
@@ -148,12 +163,12 @@ namespace Phazeless.Dungeon
             int slash = s.IndexOf('/');
             if (slash >= 0 && !Outfit.TryParse(s.Substring(slash + 1), out outfit)) { fighter = default; loadout = default; return false; }
             if (slash >= 0) s = s.Substring(0, slash);
-            loadout = s == "ghoul" ? Loadout.Dagger : s == "warden" ? Loadout.Greatsword : Loadout.Sword;
+            loadout = s == "ghoul" ? Loadout.Dagger : s == "warden" ? Loadout.Greatsword : s.StartsWith("brute") ? Loadout.Mace : Loadout.Sword;
             int colon = s.IndexOf(':');
             bool known = colon < 0 || Loadouts.TryParse(s.Substring(colon + 1), out loadout);
             if (colon >= 0) s = s.Substring(0, colon);
-            fighter = s == "autopilot" ? DuelFighter.Autopilot : s == "ghoul" ? DuelFighter.Ghoul : s == "warden" ? DuelFighter.Warden : DuelFighter.Skeleton;
-            return known && (s == "autopilot" || s == "skeleton" || s == "ghoul" || s == "warden");
+            fighter = s == "autopilot" ? DuelFighter.Autopilot : s == "ghoul" ? DuelFighter.Ghoul : s == "warden" ? DuelFighter.Warden : s == "brute" ? DuelFighter.Brute : DuelFighter.Skeleton;
+            return known && (s == "autopilot" || s == "skeleton" || s == "ghoul" || s == "warden" || s == "brute");
         }
 
         public static DungeonCommandLine Parse(string[] args)
@@ -201,6 +216,10 @@ namespace Phazeless.Dungeon
                         if (after != null && TryFloat(after, out float s)) { at = s; i++; }
                         o.Screenshots.Add((next, at));
                         break;
+                    case MovesTourOption:
+                        if (next != null) { o.MovesTourDir = next; i++; }
+                        else o.Problems.Add($"{MovesTourOption} wants a folder");
+                        break;
                     case ScreenshotEveryOption:
                         if (next != null && after != null && TryFloat(after, out float every) && every > 0f)
                         {
@@ -216,15 +235,15 @@ namespace Phazeless.Dungeon
                         break;
                     case DuelOption:
                         if (TryFighters(next, out var pair, out var holds, out var wear)) { o.Duel = pair; o.DuelLoadouts = holds; o.DuelOutfits = wear; i++; }
-                        else o.Problems.Add($"{DuelOption} wants two of skeleton, ghoul, warden, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names}) and /armour ({ArmourSettings.Names})");
+                        else o.Problems.Add($"{DuelOption} wants two of skeleton, ghoul, warden, brute, autopilot with a comma between, each perhaps with :loadout ({Loadouts.Names}) and /armour ({ArmourSettings.Names})");
                         break;
                     case EnemiesOption:
-                        if (next == "mixed" || next == "skeletons" || next == "ghouls")
+                        if (next == "mixed" || next == "skeletons" || next == "ghouls" || next == "brutes")
                         {
-                            o.Enemies = next == "mixed" ? (EnemyKind?)null : next == "ghouls" ? EnemyKind.Ghoul : EnemyKind.Skeleton;
+                            o.Enemies = next == "mixed" ? (EnemyKind?)null : next == "ghouls" ? EnemyKind.Ghoul : next == "brutes" ? EnemyKind.Brute : EnemyKind.Skeleton;
                             i++;
                         }
-                        else o.Problems.Add($"{EnemiesOption} wants mixed, skeletons or ghouls");
+                        else o.Problems.Add($"{EnemiesOption} wants mixed, skeletons, ghouls or brutes");
                         break;
                     case DuelSeedOption:
                         if (next != null && TryInt(next, out int duelSeed)) { o.DuelSeed = duelSeed; i++; }
@@ -243,6 +262,9 @@ namespace Phazeless.Dungeon
                         break;
                     case AutopilotOption:
                         o.Autopilot = true;
+                        break;
+                    case NoHazardsOption:
+                        o.NoHazards = true;
                         break;
                     case NoRewardsOption:
                         o.NoRewards = true;

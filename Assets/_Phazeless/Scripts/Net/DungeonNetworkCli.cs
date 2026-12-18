@@ -163,7 +163,7 @@ namespace Phazeless.Net
                 if (c == null || c.Health == null || !_hookedCharacters.Add(c)) continue;
                 ulong id = c.NetworkObjectId;
                 var kind = c.Info.Kind;
-                c.Health.Damaged += (hit, damage) => Log($"damaged net={id} kind={kind} part={hit.Part} dmg={F(damage)}");
+                c.Health.Damaged += (hit, damage) => Log($"damaged net={id} kind={kind} part={hit.Part} dmg={F(damage)} source={hit.Source}");
                 c.Health.Died += () => Log($"died net={id} kind={kind}");
                 c.Health.Revived += () => Log($"revived net={id} kind={kind}");
                 var arm = c.SwordArm;

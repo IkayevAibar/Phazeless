@@ -373,6 +373,9 @@ namespace Phazeless.AI
                 _shovedInVain = false;
             }
 
+            // The brute's and the boss's own moves (SkeletonBrain.Moves), when they have the body.
+            if (RunMoves(ref intent, dir, distance, dt)) return intent;
+
             if (attacking)
             {
                 if (Tactical) ContinueStrike(ref intent, dir, dt);
@@ -755,6 +758,9 @@ namespace Phazeless.AI
                 intent.Move = new Vector2(step.x, step.z);
                 return;
             }
+
+            // Its target in a doorway, and another's turn there (a row that presses): it waits in the room.
+            if (HoldBackFromTheDoorway(ref intent, dt)) return;
 
             // A wall between it and its target (only where there is a World): the way round it
             // first. Nothing else applies there, neither keeping its distance nor attacking.

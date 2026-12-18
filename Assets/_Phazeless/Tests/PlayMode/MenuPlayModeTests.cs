@@ -85,6 +85,8 @@ namespace Phazeless.Tests
             LogAssert.ignoreFailingMessages = false;
             Application.logMessageReceived -= OnLog;
             GameShell.DestroyForTests();
+            // A run begun from the menu sets the difficulty the menu remembers: the next test is at «Спокойно» again.
+            Phazeless.AI.DifficultyTable.Current = Phazeless.AI.Difficulty.Calm;
             // Whatever a failed test left stopped goes again, or every test after it would hang.
             Time.timeScale = 1f;
             AudioListener.pause = false;
@@ -316,10 +318,11 @@ namespace Phazeless.Tests
                 Assert.AreEqual(lines[i].Action, rows[i].Value());
             }
             Assert.IsTrue(rows.Any(r => r.Label == "Esc"), "Esc is not on the controls page");
-            // What a key does follows the combat mode: in Committed the right button does nothing (defence is automatic).
+            // What a key does follows the combat mode: in Committed the right button kicks (defence is automatic), Space dashes.
             var committed = GameShell.Controls(CombatMode.Committed);
             var free = GameShell.Controls(CombatMode.FreeAim);
-            StringAssert.StartsWith("ничего", committed.First(l => l.Keys == "Правая кнопка мыши").Action);
+            StringAssert.StartsWith("пинок", committed.First(l => l.Keys == "Правая кнопка мыши").Action);
+            Assert.IsTrue(committed.Any(l => l.Keys == "Пробел") && !free.Any(l => l.Keys == "Пробел"), "the dash is the Committed mode's only");
             Assert.AreEqual("блок", free.First(l => l.Keys == "Правая кнопка мыши").Action);
             Assert.IsTrue(committed.Any(l => l.Keys.StartsWith("Левый Alt")) && !free.Any(l => l.Keys.StartsWith("Левый Alt")), "the thrust is the Committed mode's only");
             foreach (var b in PlayerInputReader.Bindings)
@@ -349,6 +352,8 @@ namespace Phazeless.Tests
         {
             yield return OpenMenuScene();
             Shell.SelectRow("Новый забег");
+            Shell.ActivateSelected();
+            Shell.SelectRow("Спокойно");
             Shell.ActivateSelected();
             yield return InDungeon();
             yield return Frames(10);
@@ -416,6 +421,10 @@ namespace Phazeless.Tests
             {
                 string test = "offline round " + round;
                 Shell.SelectRow("Новый забег");
+                Shell.ActivateSelected();
+                // (Then the difficulty: the page opens on the one chosen last; «Спокойно», as these tests were written for.)
+                Assert.AreEqual(MenuPage.NewRun, Shell.Page, test + ": «Новый забег» did not ask for the difficulty");
+                Shell.SelectRow("Спокойно");
                 Shell.ActivateSelected();
                 Assert.IsTrue(PlayerInputReader.PointerClaimed, test + ": the click that started the run is not the menu's");
                 yield return InDungeon();

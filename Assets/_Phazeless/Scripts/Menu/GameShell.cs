@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using Phazeless.AI;
 using Phazeless.Combat;
 using Phazeless.Core;
 using Phazeless.Duel;
@@ -15,7 +16,7 @@ using UnityEngine.InputSystem;
 
 namespace Phazeless.Menu
 {
-    public enum MenuPage { Main, Coop, Arena, Duel, Settings, Controls, Pause }
+    public enum MenuPage { Main, Coop, Arena, Duel, Settings, Controls, Pause, NewRun }
 
     /// <summary>One line of a menu page: a button, a value to change with left / right, or a text field.</summary>
     public sealed class MenuRow
@@ -311,7 +312,7 @@ namespace Phazeless.Menu
                 case MenuPage.Main:
                     return new List<MenuRow>
                     {
-                        Button("Новый забег", StartNewRun),
+                        Button("Новый забег", OpenNewRun),
                         Button("Совместная игра", () => { Error = ""; Open(MenuPage.Coop); }),
                         Button("Тренировочная арена", () => Open(MenuPage.Arena)),
                         Button("Бой двух ИИ", () => Open(MenuPage.Duel)),
@@ -324,6 +325,7 @@ namespace Phazeless.Menu
                     {
                         new MenuRow { Label = "Адрес", GetText = () => Address, SetText = v => Address = v, MaxLength = 64 },
                         new MenuRow { Label = "Порт", GetText = () => Port, SetText = v => Port = v, MaxLength = 5 },
+                        Choice("Сложность (у хоста)", () => DifficultyTable.Title(Settings.Difficulty), s => { Settings.Difficulty = Next(Difficulties, Settings.Difficulty, s); SettingsChanged(); }),
                         Button("Создать игру (хост)", () => CoopFromMenu(true)),
                         Button("Подключиться", () => CoopFromMenu(false)),
                         BackRow(),
@@ -366,6 +368,17 @@ namespace Phazeless.Menu
                     rows.Add(BackRow());
                     return rows;
                 }
+                case MenuPage.NewRun:
+                {
+                    var rows = new List<MenuRow>();
+                    foreach (var d in Difficulties)
+                    {
+                        var chosen = d;
+                        rows.Add(Button(DifficultyTable.Title(d), () => StartNewRun(chosen)));
+                    }
+                    rows.Add(BackRow());
+                    return rows;
+                }
                 case MenuPage.Pause:
                     return new List<MenuRow>
                     {
@@ -397,7 +410,13 @@ namespace Phazeless.Menu
             {
                 case MenuPage.Coop:
                     if (!string.IsNullOrEmpty(Error)) return "Не вышло: " + Error;
-                    return "Хост: другие подключаются к адресу этого компьютера и этому порту (UDP). Игра — подземелье.";
+                    return "Хост: другие подключаются к адресу этого компьютера и этому порту (UDP). Игра — подземелье. Сложность выбирает хост.";
+                case MenuPage.NewRun:
+                {
+                    int i = Selected(page);
+                    var d = i >= 0 && i < Difficulties.Length ? Difficulties[i] : Settings.Difficulty;
+                    return DifficultyTable.Describe(d) + (d == Settings.Difficulty ? "\n(выбрано в прошлый раз)" : "");
+                }
                 case MenuPage.Settings:
                 {
                     var args = MenuStart.Args;
@@ -440,6 +459,7 @@ namespace Phazeless.Menu
                 case MenuPage.Settings: return "Настройки";
                 case MenuPage.Controls: return "Управление";
                 case MenuPage.Pause: return "Пауза";
+                case MenuPage.NewRun: return "Новый забег: сложность";
                 default: return "PHAZELESS";
             }
         }
@@ -502,11 +522,41 @@ namespace Phazeless.Menu
             SceneManager.LoadScene(path, LoadSceneMode.Single);
         }
 
+        static readonly Difficulty[] Difficulties = { Difficulty.Calm, Difficulty.Normal, Difficulty.Brutal };
+
+        /// <summary>«Новый забег»: the page of difficulties, the one chosen last selected.</summary>
+        void OpenNewRun()
+        {
+            Open(MenuPage.NewRun);
+            _selected[MenuPage.NewRun] = Mathf.Max(0, System.Array.IndexOf(Difficulties, Settings.Difficulty));
+        }
+
+        /// <summary>A run at this difficulty, which is remembered for the next.</summary>
+        public void StartNewRun(Difficulty difficulty)
+        {
+            if (Busy) return;
+            if (Settings.Difficulty != difficulty)
+            {
+                Settings.Difficulty = difficulty;
+                SettingsChanged();
+            }
+            StartNewRun();
+        }
+
+        /// <summary>A run at the difficulty chosen last (or the command line's).</summary>
         public void StartNewRun()
         {
             if (Busy) return;
+            UseDifficulty();
             ResetForStart();
             Load(MenuStart.DungeonScenePath, "run");
+        }
+
+        /// <summary>What runs begun from the menu are played at: the command line's choice wins over the remembered one.</summary>
+        void UseDifficulty()
+        {
+            DifficultyTable.Current = DifficultyTable.FromCommandLine(MenuStart.Args, out _) ?? Settings.Difficulty;
+            Log("difficulty " + DifficultyTable.Name(DifficultyTable.Current));
         }
 
         (bool Host, string Address, ushort Port)? _pendingNet;
@@ -531,6 +581,7 @@ namespace Phazeless.Menu
         public void StartHost(ushort port)
         {
             if (Busy) return;
+            UseDifficulty();
             ResetForStart();
             Error = "";
             _pendingNet = (true, null, port);
@@ -808,7 +859,7 @@ namespace Phazeless.Menu
             bool mouseMoved = (e.mousePosition - _lastMouse).sqrMagnitude > 0.5f;
             if (e.type == EventType.Repaint) _lastMouse = e.mousePosition;
             bool info = page == MenuPage.Controls;
-            float rowH = info ? 30f : RowHeight;
+            float rowH = info ? 28f : RowHeight; // (18 lines and «Назад» above the hint at 720 high)
             float panelH = rows.Count * rowH + 16f;
             Fill(new Rect(x - 12f, y - 8f, PanelWidth + 24f, panelH), new Color(0.09f, 0.085f, 0.09f, 0.92f));
 
@@ -1048,6 +1099,9 @@ namespace Phazeless.Menu
             Back();
             Open(MenuPage.Controls);
             yield return Shot(dir, "07-controls");
+            Back();
+            OpenNewRun();
+            yield return Shot(dir, "07b-new-run");
             Back();
 
             StartArena();

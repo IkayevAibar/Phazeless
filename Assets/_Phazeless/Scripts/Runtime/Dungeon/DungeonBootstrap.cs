@@ -1,3 +1,4 @@
+using Phazeless.AI;
 using Phazeless.CameraRig;
 using Phazeless.Character;
 using Phazeless.Combat;
@@ -100,6 +101,18 @@ namespace Phazeless.Dungeon
         public GameObject Player { get; private set; }
         public FollowCamera FollowCamera { get; private set; }
         public DungeonCommandLine CommandLine { get; private set; }
+        /// <summary>Writes every run to a file (null: no log, see <see cref="RunLogSettings"/>).</summary>
+        public RunLog RunLog { get; private set; }
+
+        System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, string>> RunFacts()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("player_health", PlayerHealth.ToString(inv));
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("starts_with", StartHeld.Name().Replace(' ', '-'));
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("drop_all", LootRules.DropAll ? "yes" : "no");
+            yield return new System.Collections.Generic.KeyValuePair<string, string>("autopilot", CommandLine != null && CommandLine.Autopilot ? "yes" : "no");
+        }
+
         /// <summary>Called with every new offline player (one per floor).</summary>
         public event System.Action<GameObject> PlayerCreated;
 
@@ -141,6 +154,8 @@ namespace Phazeless.Dungeon
             if (CommandLine.Floors.HasValue) Floors = CommandLine.Floors.Value;
             if (CommandLine.StartFloor.HasValue) StartFloor = CommandLine.StartFloor.Value;
             if (CommandLine.NoRewards) RewardsOn = false;
+            if (CommandLine.NoHazards) DungeonHazards.Enabled = false;
+            if (CommandLine.Autopilot) DungeonAutopilot.MovesByDefault = true;
             StartHeld = Loadouts.Choice;
 
             Time.fixedDeltaTime = 1f / 60f;
@@ -189,6 +204,12 @@ namespace Phazeless.Dungeon
             Rules.Run = Run;
             Rules.Floors = p.Floors;
             Rules.NewRunAsked += OnNewRunAsked;
+            // What a new floor gives back of the health lost (the difficulty's; «Спокойно»: all of it, as before).
+            var heal = gameObject.AddComponent<FloorHeal>();
+            heal.Run = Run;
+            heal.Rules = Rules;
+            heal.Hook();
+            Rules.Restarted += _ => Run.ForgetWhatWasHeld(); // (on a co-op host too: its rules restart the run)
             Run.FloorStarted += OnFloorStarted;
             Run.PlayerOutOfBounds += OnPlayerOutOfBounds;
             if (CommandLine.Enemies.HasValue)
@@ -204,6 +225,13 @@ namespace Phazeless.Dungeon
             Phazeless.Feedback.FeedbackHub.Make(gameObject.scene, FollowCamera, Run);
             var hud = gameObject.AddComponent<DungeonHud>();
             hud.Run = Run;
+            gameObject.AddComponent<MoveHints>().Run = Run;
+            if (CommandLine.MovesTourDir != null)
+            {
+                var tour = gameObject.AddComponent<MovesTour>();
+                tour.Dir = CommandLine.MovesTourDir;
+                tour.Boot = this;
+            }
             hud.Holder = () => follow.Target != null ? follow.Target.GetComponentInParent<SwordArmController>() : null;
             var screen = gameObject.AddComponent<RunScreen>();
             screen.Rules = Rules;
@@ -219,6 +247,24 @@ namespace Phazeless.Dungeon
             RewardScreen.Rewards = Rewards;
             PlayerCreated += body => { if (!Online) Rewards.ApplyTo(body, 0); };
             if (CommandLine.Any) gameObject.AddComponent<DungeonCli>().Init(this);
+            // A test's bootstrap (no command line, or a pinned test seed) writes only into a test's folder:
+            // the editor's test runner is not in batch mode and would fill the player's own.
+            bool forTests = !ReadCommandLine || SeedOverrideForTests.HasValue;
+            if (RunLogSettings.Folder != null && (!forTests || !string.IsNullOrEmpty(RunLogSettings.DirectoryForTests)))
+            {
+                // Hooked before the first run begins: its first line is written as it does.
+                RunLog = gameObject.AddComponent<RunLog>();
+                RunLog.Run = Run;
+                RunLog.Rules = Rules;
+                RunLog.Rewards = Rewards;
+                RunLog.RewardScreen = RewardScreen;
+                RunLog.Me = screen.Me;
+                RunLog.Switches = RunLog.SwitchesOf(ReadCommandLine ? System.Environment.GetCommandLineArgs() : null);
+                RunLog.Facts = RunFacts;
+                RunLog.Hook();
+                var log = RunLog;
+                screen.LogPath = () => log.FilePath;
+            }
 
             BeginRun(); // builds the floor; OnFloorStarted puts the player at its start
         }
@@ -240,6 +286,8 @@ namespace Phazeless.Dungeon
         public void BeginRun()
         {
             Runs++;
+            Run.Level = DifficultyTable.Current; // the menu's, the command line's (DifficultyTable)
+            DungeonRun.Log($"difficulty={DifficultyTable.Name(Run.Level)}");
             Rules.Restart(Seed);
             Run.Halted = false;
             if (!Run.StartFloor(ClampedStartFloor))

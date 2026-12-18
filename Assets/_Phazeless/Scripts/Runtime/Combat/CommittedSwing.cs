@@ -161,6 +161,12 @@ namespace Phazeless.Combat
             return Begin(Choose(request.Thrust, _heavyDue, request.CursorAngle));
         }
 
+        /// <summary>No attack begins for at least this long (a dash, a kick).</summary>
+        public void Hold(float seconds) => LockLeft = Mathf.Max(LockLeft, seconds);
+
+        /// <summary>Is the swing under way still winding up (its blade not live yet)?</summary>
+        public bool WindingUp => IsSwinging && Progress < ActiveFrom(Kind);
+
         /// <summary>As new: no swing, no pause to wait for.</summary>
         public void Reset()
         {

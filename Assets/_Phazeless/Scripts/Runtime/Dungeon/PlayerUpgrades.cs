@@ -31,6 +31,8 @@ namespace Phazeless.Dungeon
         public Health Health { get; private set; }
         public SwordArmController Arm { get; private set; }
         public CharacterIntentDriver Driver { get; private set; }
+        /// <summary>The dash and the kick of this body (made for it when a card needs it, the Committed mode only): the cards that change the fight write here.</summary>
+        public PlayerMoves Moves { get; private set; }
         /// <summary>Health given back for each enemy this player kills (RunRewards does it).</summary>
         public float HealPerKill { get; set; }
         /// <summary>How fast it raises a friend (RunRules asks).</summary>
@@ -47,6 +49,8 @@ namespace Phazeless.Dungeon
             Health = GetComponent<Health>();
             Arm = GetComponent<SwordArmController>();
             Driver = GetComponent<CharacterIntentDriver>();
+            Moves = GetComponent<PlayerMoves>();
+            if (Moves == null) Moves = gameObject.AddComponent<PlayerMoves>(); // harmless outside the Committed mode: it never acts there
             var b = new Numbers
             {
                 MaxHealth = Health.MaxHealth,
@@ -90,6 +94,11 @@ namespace Phazeless.Dungeon
             }
             HealPerKill = 0f;
             RaiseRate = 1f;
+            if (Moves != null)
+            {
+                Moves.Perks = default;
+                Moves.ExtraCharges = 0;
+            }
         }
 
         /// <summary>

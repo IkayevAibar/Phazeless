@@ -76,6 +76,9 @@ namespace Phazeless.Tests
         [UnityTest]
         public IEnumerator Items_ASkeletonThatDies_DropsItsWeaponAndItsShield_TheyFallWithTheSpeedTheyHad_AndStay()
         {
+            // How what the dead drop falls, lies and is taken, under the old rule (-phazelessDropAll):
+            // since rare loot most of the dead drop nothing, and which do is LootRules' (DungeonPlayModeTests.Loot).
+            LootRules.DropAllForTests = true;
             foreach (var loadout in new[] { Loadout.MaceShield, Loadout.Sword })
             {
                 var run = MakeRun();
@@ -271,6 +274,9 @@ namespace Phazeless.Tests
         [UnityTest]
         public IEnumerator Ghouls_StandWhereTheMixSays_DropTheirDaggers_AndThePlayerFightsWithOne()
         {
+            // How what the dead drop falls, lies and is taken, under the old rule (-phazelessDropAll):
+            // since rare loot most of the dead drop nothing, and which do is LootRules' (DungeonPlayModeTests.Loot).
+            LootRules.DropAllForTests = true;
             var boot = MakeBootstrap(12, noEnemies: false);
             boot.Run.EnemyAt = (_, __, index) => index == 0 ? EnemyKind.Ghoul : EnemyKind.Skeleton;
             boot.Run.StartFloor(0);

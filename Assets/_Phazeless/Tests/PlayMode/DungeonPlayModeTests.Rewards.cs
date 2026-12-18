@@ -29,7 +29,7 @@ namespace Phazeless.Tests
         [Test]
         public void Rewards_Offers_FollowTheSeed_NeverShowACardTwice_AndHealWhenLow()
         {
-            int heals = 0, gear = 0, upgrades = 0;
+            int heals = 0, gear = 0, upgrades = 0, behaviour = 0;
             for (int seed = 1; seed <= 60; seed++)
                 for (int room = 1; room <= 5; room++)
                 {
@@ -55,10 +55,19 @@ namespace Phazeless.Tests
                         }
                     }
                     Assert.That(gearHere, Is.LessThanOrEqualTo(RewardDefaults.MaxGearCards));
+                    // Most of an offer changes the fight (18 December): at least two cards of a path, none that shut each other out.
+                    int paths = a.Count(k => k.Kind == RewardKind.Upgrade && Upgrades.Of(k.Upgrade).Behaviour);
+                    behaviour += paths;
+                    Assert.That(paths, Is.GreaterThanOrEqualTo(Mathf.Min(RewardDefaults.MinBehaviourCards, RewardDefaults.CardsPerOffer - (health < RewardDefaults.HealCardBelow ? 1 : 0))), $"seed {seed} room {room}: {string.Join(",", a)}");
+                    foreach (var k in a)
+                        if (k.Kind == RewardKind.Upgrade && Upgrades.RivalOf(Upgrades.Of(k.Upgrade)) is UpgradeSpec rival)
+                            Assert.IsFalse(a.Contains(RewardCard.Of(rival.Id)), $"two rivals offered together: {string.Join(",", a)}");
                 }
-            Debug.Log($"[TEST] 300 offers: {upgrades} upgrade, {gear} gear, {heals} healing cards");
+            Debug.Log($"[TEST] 300 offers: {upgrades} upgrade ({behaviour} that change the fight), {gear} gear, {heals} healing cards");
             Assert.That(upgrades, Is.GreaterThan(gear), "upgrades should be the most of it");
-            Assert.That(gear, Is.GreaterThan(30));
+            Assert.That(behaviour, Is.GreaterThan(upgrades / 2), "the plain numbers should be a minority");
+            // Gear is rarer than before 18 December (more than 30 in 300 then), but it is there.
+            Assert.That(gear, Is.GreaterThan(5));
             // Another seed, room, slot or floor: another offer (most of the time).
             int differ = 0;
             for (int i = 0; i < 20; i++)
@@ -98,7 +107,10 @@ namespace Phazeless.Tests
         public void Rewards_TheUpgradeTable_IsWhole_AndEachCardSaysItsNumber()
         {
             var ids = new HashSet<UpgradeId>();
-            Assert.That(Upgrades.All.Length, Is.InRange(10, 14));
+            Assert.That(Upgrades.All.Length, Is.InRange(22, Upgrades.MaxId));
+            int changeTheFight = 0;
+            foreach (var u in Upgrades.All) if (u.Behaviour) changeTheFight++;
+            Assert.That(changeTheFight, Is.GreaterThanOrEqualTo(10), "at least ten cards that change the fight");
             foreach (var u in Upgrades.All)
             {
                 Assert.IsTrue(ids.Add(u.Id), "twice: " + u.Id);
@@ -123,6 +135,8 @@ namespace Phazeless.Tests
             two.Add(UpgradeId.QuickHands);
             StringAssert.Contains("уже 1 из 3", RewardText.Line(RewardCard.Of(UpgradeId.QuickHands), Loadout.Sword, default, two));
         }
+
+        static MovePerks Perks(GameObject body) => body.TryGetComponent<PlayerMoves>(out var m) ? m.Perks : default;
 
         /// <summary>Every number an upgrade may touch, by name, on one body.</summary>
         static Dictionary<string, float> Numbers(GameObject body)
@@ -150,6 +164,19 @@ namespace Phazeless.Tests
                 ["RunSpeed"] = driver.RunSpeed,
                 ["HealPerKill"] = u != null ? u.HealPerKill : 0f,
                 ["RaiseRate"] = u != null ? u.RaiseRate : 1f,
+                ["Riposte"] = Perks(body).Riposte,
+                ["Sweep"] = Perks(body).Sweep,
+                ["DashFells"] = Perks(body).DashFells ? 1f : 0f,
+                ["ExtraCharges"] = body.TryGetComponent<PlayerMoves>(out var m) ? m.ExtraCharges : 0f,
+                ["KickWave"] = Perks(body).KickWave,
+                ["KickShove"] = Perks(body).KickShove,
+                ["KickReach"] = Perks(body).KickReach,
+                ["CrateBurst"] = Perks(body).CrateBurst,
+                ["SlamBurst"] = Perks(body).SlamBurst,
+                ["KillThrow"] = Perks(body).KillThrow,
+                ["HazardFactor"] = Perks(body).HazardFactor,
+                ["Fury"] = Perks(body).Fury,
+                ["HealPerSlam"] = Perks(body).HealPerSlam,
             };
         }
 
@@ -168,6 +195,19 @@ namespace Phazeless.Tests
             [UpgradeId.HelpingHand] = new[] { ("RaiseRate", 1.4f) },
             [UpgradeId.ToughSkin] = new[] { ("TakesBlunt", 0.9f), ("TakesCutting", 0.9f), ("TakesPiercing", 0.9f) },
             [UpgradeId.NoRespite] = new[] { ("CooldownSeconds", 0.7f), ("CooldownPerRecovery", 0.7f) },
+            // The cards that change the fight write on the body's moves (0 before: the value itself; NaN: the card's Per).
+            [UpgradeId.Riposte] = new[] { ("Riposte", float.NaN) },
+            [UpgradeId.Sweep] = new[] { ("Sweep", float.NaN) },
+            [UpgradeId.Ram] = new[] { ("DashFells", 1f) },
+            [UpgradeId.ThirdDash] = new[] { ("ExtraCharges", 1f) },
+            [UpgradeId.ShockWave] = new[] { ("KickWave", float.NaN) },
+            [UpgradeId.HeavyBoot] = new[] { ("KickShove", 1.35f), ("KickReach", 1.15f) },
+            [UpgradeId.RattleCrates] = new[] { ("CrateBurst", float.NaN) },
+            [UpgradeId.Shards] = new[] { ("SlamBurst", float.NaN) },
+            [UpgradeId.LastPush] = new[] { ("KillThrow", float.NaN) },
+            [UpgradeId.SpikeMaster] = new[] { ("HazardFactor", 2f) },
+            [UpgradeId.Fury] = new[] { ("Fury", float.NaN) },
+            [UpgradeId.BloodOnStone] = new[] { ("HealPerSlam", float.NaN) },
         };
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
@@ -193,6 +233,7 @@ namespace Phazeless.Tests
                         continue;
                     }
                     if (float.IsNaN(times)) Assert.AreEqual(spec.Per, after[pair.Key], 1e-5f, $"{spec.Name}: {pair.Key}");
+                    else if (pair.Value == 0f) Assert.AreEqual(times, after[pair.Key], 1e-4f, $"{spec.Name}: {pair.Key}");
                     else Assert.AreEqual(pair.Value * times, after[pair.Key], 1e-4f * Mathf.Max(1f, pair.Value), $"{spec.Name}: {pair.Key}");
                 }
                 // Laid on again (the next body, a second call): the same, not twice as much.

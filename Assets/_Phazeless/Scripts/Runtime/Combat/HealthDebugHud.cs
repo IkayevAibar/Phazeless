@@ -136,6 +136,34 @@ namespace Phazeless.Combat
             }
         }
 
+        /// <summary>The character this camera follows (the local player).</summary>
+        static bool IsFollowed(Camera cam, Health h)
+        {
+            var follow = cam.GetComponent<Phazeless.CameraRig.FollowCamera>();
+            return follow != null && follow.Target != null && follow.Target.GetComponentInParent<Health>() == h;
+        }
+
+        /// <summary>Small marks under the local player's bars: the dashes there are now, the next one filling up.</summary>
+        static void DrawDashCharges(Health h, Rect bar, Texture2D tex)
+        {
+            int charges, max;
+            float next;
+            if (h.IsReplica) DashGauge.Local.Read(out charges, out max, out next); // a co-op client: its own count of its presses
+            else PlayerMoves.ChargesOf(h, out charges, out max, out next);
+            const float w = 9f, hgt = 4f, gap = 3f;
+            float y = bar.yMax + (h.HasTwoPools ? bar.height * 0.5f + 4f : 3f);
+            float x = bar.x;
+            for (int i = 0; i < max; i++)
+            {
+                var r = new Rect(x + i * (w + gap), y, w, hgt);
+                GUI.color = new Color(0f, 0f, 0f, 0.7f);
+                GUI.DrawTexture(new Rect(r.x - 1f, r.y - 1f, r.width + 2f, r.height + 2f), tex);
+                GUI.color = new Color(1f, 0.85f, 0.35f);
+                if (i < charges) GUI.DrawTexture(r, tex);
+                else if (i == charges) GUI.DrawTexture(new Rect(r.x, r.y, r.width * Mathf.Clamp01(next), r.height), tex);
+            }
+        }
+
         void OnGUI()
         {
             if (Event.current.type != EventType.Repaint) return;
@@ -186,6 +214,17 @@ namespace Phazeless.Combat
                     GUI.color = Color.Lerp(Color.red, Color.green, frac);
                     GUI.DrawTexture(new Rect(bg.x, bg.y, bg.width * frac, bg.height), tex);
                 }
+                // An elite's name (or the brute's), over its bar.
+                if (!h.IsDead && h.TryGetComponent<Phazeless.AI.EnemyNameplate>(out var plate) && !string.IsNullOrEmpty(plate.Text))
+                {
+                    var label = new Rect(bg.center.x - 120f, bg.y - 22f, 240f, 20f);
+                    GUI.color = Color.white;
+                    GUI.Label(new Rect(label.x + 1f, label.y + 1f, label.width, label.height), plate.Text, _shadowStyle);
+                    var old = _numberStyle.normal.textColor;
+                    _numberStyle.normal.textColor = plate.Color;
+                    GUI.Label(label, plate.Text, _numberStyle);
+                    _numberStyle.normal.textColor = old;
+                }
                 if (h.HasTwoPools && !h.IsDead)
                 {
                     // Under the health bar, thinner: what blunt blows have left of it.
@@ -195,6 +234,7 @@ namespace Phazeless.Combat
                     GUI.color = new Color(0.55f, 0.7f, 1f);
                     GUI.DrawTexture(new Rect(under.x, under.y, under.width * (h.MaxHealth > 0f ? Mathf.Clamp01(h.Daze / h.MaxHealth) : 0f), under.height), tex);
                 }
+                if (!h.IsDead && h.Mode == CombatMode.Committed && IsFollowed(cam, h)) DrawDashCharges(h, bg, tex);
             }
 
             // Floating damage numbers.

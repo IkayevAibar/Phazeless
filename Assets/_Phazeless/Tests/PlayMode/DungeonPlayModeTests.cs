@@ -41,6 +41,9 @@ namespace Phazeless.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            // These tests are of the altar, the cards and a choice, written when every room with enemies
+            // had a reward: they keep that rule. Where rewards are now (two a floor): SkeletonPlayModeTests.Cards.
+            RewardDefaults.EveryEnemyRoom = true;
             _savedFixedDt = Time.fixedDeltaTime;
             _savedCaptureDt = Time.captureDeltaTime;
             _savedSolverIterations = Physics.defaultSolverIterations;
@@ -60,6 +63,9 @@ namespace Phazeless.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            LootRules.DropAllForTests = false;
+            RunLogSettings.DirectoryForTests = null;
+            RewardDefaults.EveryEnemyRoom = false;
             Application.logMessageReceived -= OnLog;
             if (_loadedScene.IsValid() && _loadedScene.isLoaded)
             {
@@ -227,9 +233,9 @@ namespace Phazeless.Tests
                 CollectionAssert.AreEqual(first, again, $"seed {seed}");
                 all.UnionWith(first);
             }
-            // Every one that some kind of enemy may hold.
+            // Every one that some kind of enemy may hold (not the brute: there is none at «Спокойно», at which tests run).
             var held = new HashSet<Loadout>();
-            foreach (var kind in Enemies.All) held.UnionWith(kind.Holds);
+            foreach (var kind in Enemies.All) if (kind.Kind != EnemyKind.Brute) held.UnionWith(kind.Holds);
             CollectionAssert.AreEquivalent(held, all, string.Join(", ", all));
         }
 
@@ -664,7 +670,10 @@ namespace Phazeless.Tests
                     Assert.That(rb.GetComponent<BoxCollider>().size.x, Is.EqualTo(c.Size).Within(1e-4f));
                     Assert.IsFalse(rb.isKinematic);
                 }
-            Assert.AreEqual(crates, world.Crates.Count);
+            // After the crates, the braziers (hazards are loose bodies too, in the same order on every peer).
+            int braziers = 0;
+            foreach (var hz in world.Hazards) if (hz is Brazier) Assert.AreSame(hz.GetComponent<Rigidbody>(), world.Crates[crates + braziers++]);
+            Assert.AreEqual(crates + braziers, world.Crates.Count);
 
             // Everything collides on the Default layer, as the sandbox's arena; looks do not collide at all.
             foreach (var col in world.GetComponentsInChildren<Collider>(true))

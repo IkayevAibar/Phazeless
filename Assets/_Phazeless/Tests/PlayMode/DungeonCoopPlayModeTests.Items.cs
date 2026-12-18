@@ -83,6 +83,9 @@ namespace Phazeless.Tests
         [UnityTest]
         public IEnumerator DungeonCoop_Items_FallAndLieTheSameForEverybody_ALateJoinerToo_AndAtRestTheySendNothing()
         {
+            // How what the dead drop falls, lies and is taken, under the old rule (-phazelessDropAll):
+            // since rare loot most of the dead drop nothing, and which do is LootRules' (DungeonPlayModeTests.Loot).
+            LootRules.DropAllForTests = true;
             var host = MakePeer("Host", ownPhysics: false, seed: 21, rooms: 3);
             var client = MakePeer("Client", ownPhysics: true, seed: 3);
             var late = MakePeer("Late", ownPhysics: true, seed: 4);
@@ -133,6 +136,9 @@ namespace Phazeless.Tests
         [UnityTest]
         public IEnumerator DungeonCoop_Ghouls_AreTheSameForEverybody_ALateJoinerToo_AndAClientTakesADagger()
         {
+            // How what the dead drop falls, lies and is taken, under the old rule (-phazelessDropAll):
+            // since rare loot most of the dead drop nothing, and which do is LootRules' (DungeonPlayModeTests.Loot).
+            LootRules.DropAllForTests = true;
             var host = MakePeer("Host", ownPhysics: false, seed: 21, rooms: 3);
             var client = MakePeer("Client", ownPhysics: true, seed: 3);
             var late = MakePeer("Late", ownPhysics: true, seed: 4);

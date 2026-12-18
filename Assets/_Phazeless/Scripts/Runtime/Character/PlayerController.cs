@@ -62,6 +62,10 @@ namespace Phazeless.Character
         CharacterIntentDriver _driver;
         Camera _cam;
         DoubleClick _doubleClick;
+        bool _rightHeld; // RMB in the last frame: a kick is the press, not the hold
+
+        /// <summary>This machine's player pressed dash (Space) / kick (RMB) this frame: for what is heard and seen at once, before the host has done it.</summary>
+        public static event System.Action<PlayerController> DashPressedHere, KickPressedHere;
         CharacterIntentAccumulator _pending; // frames since the last ConsumeIntent
 
         void Awake()
@@ -134,7 +138,19 @@ namespace Phazeless.Character
                 ToggleLimp = input.ToggleLimpPressed,
                 Shove = input.ShoveDebugPressed,
                 Raise = input.RaiseHeld,
+                Dash = input.DashPressed,
+                Kick = input.BlockHeld && !_rightHeld,
             };
+            _rightHeld = input.BlockHeld;
+            // The cues of a press are the Committed mode's only (RMB is the block in FreeAim).
+            bool moves = CombatSettings.CurrentMode == CombatMode.Committed;
+            if (intent.Dash && moves)
+            {
+                Phazeless.Feedback.HitStop.End(); // a dash press never waits on a hit-stop
+                if (!ApplyLocally) DashGauge.Local.Pressed(); // a co-op client counts its own charges for its HUD
+                DashPressedHere?.Invoke(this);
+            }
+            if (intent.Kick && moves) KickPressedHere?.Invoke(this);
 
             // Camera-relative movement, resolved to world.
             var camFwd = _cam.transform.forward; camFwd.y = 0f; camFwd.Normalize();
