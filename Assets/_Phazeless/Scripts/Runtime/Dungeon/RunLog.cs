@@ -596,7 +596,7 @@ namespace Phazeless.Dungeon
                 if (w.Player) Totals.GuardBreaks++;
             }
             w.GuardBroken = w.Arm.GuardBroken;
-            if (w.Player) PollSwing(w);
+            if (w.Arm != null) PollSwing(w);
         }
 
         /// <summary>A player's dashes and kicks (the host's and alone; a client's body is a puppet).</summary>
