@@ -139,7 +139,9 @@ namespace Phazeless.Tests
                     Assert.IsTrue(arm.Sword.GetComponentsInChildren<Renderer>().Any(r => r.enabled && !r.forceRenderingOff && r.name != "Hand" && (kind == EnemyKind.Brute || r.sharedMaterial.mainTexture != null)), "the weapon shows no model");
                     if (arm.Shield != null)
                         Assert.IsTrue(arm.Shield.GetComponentsInChildren<Renderer>().Any(r => r.enabled && !r.forceRenderingOff && r.sharedMaterial.mainTexture != null), "the shield shows no model");
-                    // Its pelvis is where the ragdoll's is.
+                    // Its pelvis is where the ragdoll's is. The model follows in LateUpdate, and physics has
+                    // stepped since the last one (how many times depends on the frame's length): follow now.
+                    model.SendMessage("LateUpdate");
                     var hips = model.Model.GetComponentsInChildren<Transform>().First(t => t.name == "hips");
                     Assert.That(Vector3.Distance(hips.position, go.GetComponent<Phazeless.Character.ActiveRagdoll>().Pelvis.transform.position), Is.LessThan(0.01f));
                 }
