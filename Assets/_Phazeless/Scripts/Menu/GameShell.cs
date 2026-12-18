@@ -859,7 +859,7 @@ namespace Phazeless.Menu
             bool mouseMoved = (e.mousePosition - _lastMouse).sqrMagnitude > 0.5f;
             if (e.type == EventType.Repaint) _lastMouse = e.mousePosition;
             bool info = page == MenuPage.Controls;
-            float rowH = info ? 30f : RowHeight;
+            float rowH = info ? 28f : RowHeight; // (18 lines and «Назад» above the hint at 720 high)
             float panelH = rows.Count * rowH + 16f;
             Fill(new Rect(x - 12f, y - 8f, PanelWidth + 24f, panelH), new Color(0.09f, 0.085f, 0.09f, 0.92f));
 
@@ -1100,7 +1100,7 @@ namespace Phazeless.Menu
             Open(MenuPage.Controls);
             yield return Shot(dir, "07-controls");
             Back();
-            Open(MenuPage.NewRun);
+            OpenNewRun();
             yield return Shot(dir, "07b-new-run");
             Back();
 
