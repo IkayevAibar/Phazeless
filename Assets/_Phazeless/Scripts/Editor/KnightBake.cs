@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using UnityEditor;
 using UnityEngine;
 
@@ -224,83 +223,7 @@ namespace Phazeless.EditorTools
             imp.SaveAndReimport();
         }
 
-        [MenuItem("Phazeless/Probe Knight", priority = 62)]
-        public static void Probe()
-        {
-            Prepare();
-            var sb = new StringBuilder("[Phazeless] Knight probe\n");
-            var go = AssetDatabase.LoadAssetAtPath<GameObject>(Fbx);
-            if (go == null) { Debug.Log("[Phazeless] Knight probe: no " + Fbx); return; }
-            void Walk(Transform t, int depth)
-            {
-                sb.Append(new string(' ', depth * 2)).Append(t.name)
-                  .Append($" lp={t.localPosition.ToString("F3")} lr={t.localRotation.eulerAngles.ToString("F1")} ls={t.localScale.ToString("F3")} wp={t.position.ToString("F3")}");
-                foreach (var c in t.GetComponents<Component>()) if (!(c is Transform)) sb.Append(" [").Append(c.GetType().Name).Append(']');
-                sb.Append('\n');
-                foreach (Transform c in t) Walk(c, depth + 1);
-            }
-            Walk(go.transform, 0);
-            foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-            {
-                var m = r.sharedMesh;
-                sb.Append($"SMR {r.name} parent={r.transform.parent.name} mesh={m?.name} verts={m?.vertexCount} subs={m?.subMeshCount} bounds={m?.bounds} root={r.rootBone?.name} bones={r.bones.Length} mats={string.Join(",", r.sharedMaterials.Select(x => x == null ? "-" : x.name))}\n");
-                if (m != null) for (int i = 0; i < m.subMeshCount; i++) sb.Append($"  sub{i} tris={m.GetSubMesh(i).indexCount / 3}\n");
-                sb.Append("  bones: ").Append(string.Join(" ", r.bones.Select(b => b == null ? "-" : b.name))).Append('\n');
-            }
-            foreach (var f in go.GetComponentsInChildren<MeshFilter>(true))
-                sb.Append($"MF {f.name} mesh={f.sharedMesh?.name} verts={f.sharedMesh?.vertexCount} bounds={f.sharedMesh?.bounds}\n");
-            foreach (var a in AssetDatabase.LoadAllAssetsAtPath(Fbx)) sb.Append($"asset {a.GetType().Name} {a.name}\n");
-            Debug.Log(sb.ToString());
-            Sheet(go, System.Environment.GetEnvironmentVariable("PHAZELESS_KNIGHT_SHEET") ?? "Temp/knight-sheet");
-        }
-
-        /// <summary>Pictures of the model as imported: whole from four sides, then each mesh alone (to see what is what).</summary>
-        static void Sheet(GameObject source, string dir)
-        {
-            Directory.CreateDirectory(dir);
-            var go = Object.Instantiate(source);
-            var cam = new GameObject("cam").AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.3f, 0.32f, 0.35f);
-            cam.orthographic = true;
-            var light = new GameObject("light").AddComponent<Light>();
-            light.type = LightType.Directional;
-            light.transform.rotation = Quaternion.Euler(30f, 150f, 0f);
-            RenderSettings.ambientLight = new Color(0.5f, 0.5f, 0.5f);
-            var grey = new Material(Shader.Find("Standard")) { color = new Color(0.8f, 0.8f, 0.8f) };
-            var red = new Material(Shader.Find("Standard")) { color = new Color(1f, 0.2f, 0.1f) };
-            var all = go.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-            foreach (var r in all) r.sharedMaterials = Enumerable.Repeat(grey, r.sharedMaterials.Length).ToArray();
-            void Shot(string name, Vector3 centre, float size, float yaw)
-            {
-                cam.orthographicSize = size;
-                cam.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-                cam.transform.position = centre - cam.transform.forward * 20f;
-                cam.nearClipPlane = 0.1f; cam.farClipPlane = 60f;
-                var rt = new RenderTexture(512, 512, 24);
-                cam.targetTexture = rt;
-                cam.Render();
-                RenderTexture.active = rt;
-                var tex = new Texture2D(512, 512, TextureFormat.RGB24, false);
-                tex.ReadPixels(new Rect(0, 0, 512, 512), 0, 0);
-                tex.Apply();
-                File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
-                RenderTexture.active = null; cam.targetTexture = null;
-                Object.DestroyImmediate(rt); Object.DestroyImmediate(tex);
-            }
-            var whole = new Vector3(0f, 1.6f, 0f);
-            Shot("all-front", whole, 2.2f, 180f); Shot("all-side", whole, 2.2f, 90f); Shot("all-back", whole, 2.2f, 0f);
-            Shot("all-wide", new Vector3(0f, 1.5f, 2f), 6f, 90f);
-            foreach (var r in all)
-            {
-                r.sharedMaterials = Enumerable.Repeat(red, r.sharedMaterials.Length).ToArray();
-                Shot("part-" + r.name, whole, 2.2f, 150f);
-                r.sharedMaterials = Enumerable.Repeat(grey, r.sharedMaterials.Length).ToArray();
-            }
-            Object.DestroyImmediate(go); Object.DestroyImmediate(cam.gameObject); Object.DestroyImmediate(light.gameObject);
-        }
-
-        /// <summary>The FBX imported as a rig with meshes only: no animation, no materials, no avatar.</summary>
+        /// <summary>The FBX imported as a rig with meshes only: no animation, no avatar; its materials only to tell the texture sets apart.</summary>
         static void Prepare()
         {
             var imp = AssetImporter.GetAtPath(Fbx) as ModelImporter;

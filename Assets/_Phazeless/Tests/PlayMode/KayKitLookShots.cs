@@ -300,6 +300,29 @@ namespace Phazeless.Tests
                 names.Add(name); bodies.Add(body);
                 x += kind == Phazeless.AI.EnemyKind.Brute || kind == Phazeless.AI.EnemyKind.Warden ? 2f : 1.6f;
             }
+            // To compare: a skeleton and a ghoul as knights (built in the primitive look, then dressed).
+            var tries = new (string Name, Phazeless.AI.EnemyKind Kind, Loadout Holds, KnightBody.Choice Look)[]
+            {
+                ("skeleton-as-knight", Phazeless.AI.EnemyKind.Skeleton, Loadout.SwordShield,
+                    new KnightBody.Choice { Plate = new Color(0.95f, 0.92f, 0.82f), Cloth = new Color(0.6f, 0.55f, 0.5f), HasCrest = false, Rust = 0.85f, Bright = 0.85f, Size = 0.95f }),
+                ("ghoul-as-knight", Phazeless.AI.EnemyKind.Ghoul, Loadout.Dagger,
+                    new KnightBody.Choice { Plate = new Color(0.6f, 0.72f, 0.55f), Cloth = new Color(0.5f, 0.55f, 0.4f), HasCrest = false, Rust = 0.5f, Bright = 0.8f, Size = 0.9f }),
+            };
+            Look.KayKitOn = false;
+            foreach (var (name, kind, holds, choice) in tries)
+            {
+                var go = new GameObject(name);
+                go.transform.position = new Vector3(x, 0f, 0f);
+                go.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                _made.Add(go);
+                var brain = Phazeless.AI.SkeletonBuilder.Build(go, 3, loadout: holds, kind: kind);
+                brain.enabled = false;
+                var body = go.GetComponent<ActiveRagdoll>();
+                KnightBody.Dress(body, choice);
+                names.Add(name); bodies.Add(body);
+                x += 1.6f;
+            }
+            Look.KayKitOn = true;
             yield return new WaitForSeconds(0.6f);
             var mid = new Vector3((x - 1.6f) * 0.5f, 1f, 0f);
             Shoot("knights-row", mid, 8f, 0f, 14f);

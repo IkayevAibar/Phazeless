@@ -37,6 +37,8 @@ namespace Phazeless.Looks
         const string PrefabPath = "Knight/Knight";
         /// <summary>Metres per model unit for a person (the model stands 2.9 units, helmet and all).</summary>
         public const float Scale = 0.66f;
+        /// <summary>The middle of the helmet from the head bone, in model units (its helmet, visor and cheek pieces together; forward a little less than measured, as part of it is skinned to the neck).</summary>
+        static readonly Vector3 HelmetCentre = new Vector3(0f, 0.15f, 0.04f);
         /// <summary>The feet a little smaller than modelled: the model's sabatons are 30 cm long, the ragdoll's feet 24.</summary>
         const float FootScale = 0.85f;
 
@@ -83,6 +85,9 @@ namespace Phazeless.Looks
         Transform _hips;
         public Choice Chosen { get; private set; }
         public override Transform Hips => _hips;
+
+        /// <summary>Measurements only: no knights (the KayKit characters instead), to compare frame times.</summary>
+        internal static bool Off;
         public override bool HasHands => true;
 
         static GameObject _prefab;
@@ -223,11 +228,16 @@ namespace Phazeless.Looks
             // Where each joint goes on the ragdoll (world, in the build pose). The model's torso is
             // shorter than the ragdoll's: the chest and head go up with the shoulders.
             var lift = (P(BodyPartId.UpperArmL) + P(BodyPartId.UpperArmR)) * 0.5f - (B("LeftArm").position + B("RightArm").position) * 0.5f;
+            // The helmet round the ragdoll's head ball, where blows to the head land.
+            var head = ragdoll.Part(BodyPartId.Head).transform;
+            var ball = head.Find("Visual");
+            var ballCentre = ball != null ? ball.position : head.position + up * 0.13f;
+            float unit = Model.transform.lossyScale.y;
             var pins = new Dictionary<string, Vector3>
             {
                 ["Hips"] = hips.position,
                 ["Spine2"] = B("Spine2").position + lift,
-                ["Head"] = B("Head").position + lift,
+                ["Head"] = ballCentre - root.TransformDirection(HelmetCentre) * unit,
             };
             foreach (var (name, a, _, mode, _) in Map)
             {
@@ -382,7 +392,7 @@ namespace Phazeless.Looks
             float s = Mathf.Max(0.5f, Chosen.Size);
             switch (part)
             {
-                case BodyPartId.Head: return Vector3.one * (1.5f * s);
+                case BodyPartId.Head: return Vector3.one * (1.3f * s);
                 case BodyPartId.Chest: case BodyPartId.Pelvis: return new Vector3(1.3f, 1.05f, 1.6f) * s;
                 case BodyPartId.UpperArmL: case BodyPartId.UpperArmR: case BodyPartId.LowerArmL: case BodyPartId.LowerArmR: return new Vector3(1.6f, 1f, 1.6f) * s;
                 default: return new Vector3(1.35f, 1f, 1.35f) * s;

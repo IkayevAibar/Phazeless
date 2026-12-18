@@ -122,7 +122,7 @@ namespace Phazeless.Looks
         public static void Dress(ActiveRagdoll body)
         {
             if (!Look.KayKitOn || body.GetComponent<BodyModel>() != null) return;
-            if (Look.DarkOn && WearsKnight(body) && KnightBody.Dress(body, KnightFor(body)) != null) return;
+            if (Look.DarkOn && !KnightBody.Off && WearsKnight(body) && KnightBody.Dress(body, KnightFor(body)) != null) return;
             KayKitBody.Dress(body, For(body));
         }
     }
