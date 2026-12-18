@@ -10,6 +10,22 @@ Third-party assets in this repository, and what is owed for them.
 - Downloaded 2026-12-18
 - **Modified**: meshes merged, textures downscaled and repacked, the source FBX and its Mixamo animation not included; tinted, rusted and re-proportioned in the game. Details in `ThirdParty/Knight/LICENSE.txt`.
 
+## "Skeleton animated" by danielmclogan
+
+- Where: `Assets/_Phazeless/ThirdParty/Skeleton/` (the dark look's skeletons and ghouls)
+- Source: https://sketchfab.com/3d-models/skeleton-animated-9210377c7a514cf6b48a31b9d3991ff3
+- License: [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0): credit required, commercial use allowed
+- Downloaded 2026-12-18
+- **Modified**: re-bound, colour map downscaled, the source FBX and its animation not included; tinted and re-proportioned in the game. Details in `ThirdParty/Skeleton/LICENSE.txt`.
+
+## "Warrior" by kolopolo
+
+- Where: `Assets/_Phazeless/ThirdParty/Warrior/` (the dark look's people who are not players: the dummy, the duel's second fighter)
+- Source: https://sketchfab.com/3d-models/5faf9bb957834d038756c33a28c6e00d
+- License: [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0): credit required, commercial use allowed
+- Downloaded 2026-12-18
+- **Modified**: meshes merged, its weapons and shield left out, textures downscaled and repacked, the source FBX and its animation not included; tinted and re-proportioned in the game. Details in `ThirdParty/Warrior/LICENSE.txt`.
+
 ## KayKit (Kay Lousberg)
 
 - "Dungeon Remastered", "Adventurers" and "Skeletons" packs, https://kaylousberg.com

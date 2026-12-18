@@ -63,7 +63,7 @@ namespace Phazeless.Tests
         /// <summary>
         /// The same floor with ten fighters standing in its first room (two players, five
         /// skeletons, a ghoul, the brute and the warden), the camera over them: once with the
-        /// knights, once with KayKit characters in their place (KnightBody.Off), to compare.
+        /// realistic models, once with KayKit characters in their place (RigBody.Off), to compare.
         /// </summary>
         [UnityTest]
         public IEnumerator DarkFloorWithFighters()
@@ -88,7 +88,7 @@ namespace Phazeless.Tests
                 Phazeless.AI.EnemyKind.Skeleton, Phazeless.AI.EnemyKind.Skeleton, Phazeless.AI.EnemyKind.Ghoul, Phazeless.AI.EnemyKind.Brute, Phazeless.AI.EnemyKind.Warden };
             foreach (bool knights in new[] { true, false })
             {
-                KnightBody.Off = !knights;
+                RigBody.Off = !knights;
                 var fighters = new GameObject("Fighters");
                 for (int i = 0; i < kinds.Length; i++)
                 {
@@ -120,11 +120,11 @@ namespace Phazeless.Tests
                 for (int i = 0; i < n; i++) { yield return null; Frame(cam, rt, px); }
                 sw.Stop();
                 cam.targetTexture = null;
-                Debug.Log(System.FormattableString.Invariant($"[LookFrameTime] fighters={(knights ? "knights" : "kaykit")} frames={n} ms/frame={sw.Elapsed.TotalMilliseconds / n:F3} gpu={SystemInfo.graphicsDeviceName}"));
+                Debug.Log(System.FormattableString.Invariant($"[LookFrameTime] fighters={(knights ? "realistic" : "kaykit")} frames={n} ms/frame={sw.Elapsed.TotalMilliseconds / n:F3} gpu={SystemInfo.graphicsDeviceName}"));
                 Object.Destroy(fighters);
                 yield return null;
             }
-            KnightBody.Off = false;
+            RigBody.Off = false;
             Object.Destroy(rt);
             Object.Destroy(px);
             Object.Destroy(world.gameObject);

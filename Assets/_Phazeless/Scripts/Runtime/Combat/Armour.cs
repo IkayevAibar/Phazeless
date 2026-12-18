@@ -59,7 +59,11 @@ namespace Phazeless.Combat
             Speed = Recovery = 1f;
             PutOn(outfit.Body);
             PutOn(outfit.Head);
-            if (TryGetComponent<Phazeless.Looks.BodyModel>(out var model)) model.ShowHelmet(outfit.Head == ItemKind.Helmet);
+            if (TryGetComponent<Phazeless.Looks.BodyModel>(out var model))
+            {
+                model.ShowHelmet(outfit.Head == ItemKind.Helmet);
+                model.Dressed(outfit);
+            }
             Changed?.Invoke();
         }
 

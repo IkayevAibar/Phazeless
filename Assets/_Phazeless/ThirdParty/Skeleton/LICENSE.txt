@@ -1,0 +1,23 @@
+	"Skeleton animated" by danielmclogan
+
+	Source: https://sketchfab.com/3d-models/skeleton-animated-9210377c7a514cf6b48a31b9d3991ff3
+	Downloaded: 2026-12-18 (through Sketchfab, as the author published it)
+
+			------------------------------
+
+	License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+	https://creativecommons.org/licenses/by/4.0/
+
+	You may share and adapt it, commercially too, if you give appropriate
+	credit, link the license and say whether changes were made.
+
+			------------------------------
+
+	Changes made for Phazeless (Scripts/Editor/ModelBake.cs):
+	- the skinned mesh re-bound in the pose the file stands in; vertices and
+	  bones unchanged;
+	- the colour map downscaled to 1024 px (JPG); a flat roughness map added;
+	- the animation in the source file ("Take 001") and the source FBX are
+	  NOT included;
+	- in the game it is tinted (bone; the ghoul's dark green), darkened and
+	  its proportions stretched to the game's ragdolls, its fingers closed.

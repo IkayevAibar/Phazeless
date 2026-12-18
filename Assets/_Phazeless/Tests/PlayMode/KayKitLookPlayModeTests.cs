@@ -130,11 +130,13 @@ namespace Phazeless.Tests
                 if (i == 1)
                 {
                     Assert.IsNotNull(model, "no KayKit model on the body");
-                    // In the dark look the brute and the warden are knights (one renderer for the body, one for a crest); the rest KayKit characters.
-                    bool knight = dark && (kind == EnemyKind.Brute || kind == EnemyKind.Warden) && KnightBody.Present;
-                    Assert.AreEqual(knight, model is KnightBody, "which model");
-                    Assert.That(go.GetComponentsInChildren<SkinnedMeshRenderer>().Length, Is.GreaterThan(knight ? 0 : 3));
-                    if (knight)
+                    // In the dark look the brute and the warden are knights, the skeleton and the ghoul skeletons (realistic models: a renderer for the body, one for each part); KayKit characters in the bright look.
+                    var expected = kind == EnemyKind.Brute || kind == EnemyKind.Warden ? Rig.Knight : Rig.Skeleton;
+                    bool real = dark && RigBody.Present(expected);
+                    Assert.AreEqual(real, model is RigBody, "which model");
+                    if (real) Assert.AreSame(expected, ((RigBody)model).Rig, "which realistic model");
+                    Assert.That(go.GetComponentsInChildren<SkinnedMeshRenderer>().Length, Is.GreaterThan(real ? 0 : 3));
+                    if (real && expected == Rig.Knight)
                         // Worn armour is not drawn over the knight's plate.
                     {
                         var worn = go.GetComponentsInChildren<Transform>().Where(t => t.name == Armours.Of(ItemKind.Mail).Name || t.name == Armours.Of(ItemKind.Helmet).Name).ToList();
@@ -176,7 +178,7 @@ namespace Phazeless.Tests
             for (int i = 0; i < 2; i++)
             {
                 Look.KayKitOn = i == 1;
-                if (i == 1) Assume.That(KnightBody.Present, "the knight is not in the project");
+                if (i == 1) Assume.That(RigBody.Present(Rig.Knight), "the knight is not in the project");
                 var go = new GameObject("Player");
                 _made.Add(go);
                 go.SetActive(false);
@@ -191,7 +193,8 @@ namespace Phazeless.Tests
                 var model = go.GetComponent<BodyModel>();
                 if (i == 1)
                 {
-                    Assert.IsInstanceOf<KnightBody>(model);
+                    Assert.IsInstanceOf<RigBody>(model);
+                    Assert.AreSame(Rig.Knight, ((RigBody)model).Rig);
                     foreach (var part in body.Parts)
                         Assert.IsTrue(part.transform.Find("Visual").GetComponent<Renderer>().forceRenderingOff, part.name + "'s primitive is still drawn");
                     Assert.IsTrue(arm.Sword.GetComponentsInChildren<Renderer>().Where(r => r.name == "Hand").All(r => r.forceRenderingOff), "the primitive hand is drawn in the knight's");

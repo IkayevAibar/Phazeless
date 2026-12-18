@@ -40,6 +40,9 @@ namespace Phazeless.Looks
         /// <summary>The body wears a helmet now, or not.</summary>
         public virtual void ShowHelmet(bool on) { }
 
+        /// <summary>What the body wears now (after every change): a model with armour of its own shows it as worn.</summary>
+        public virtual void Dressed(Phazeless.Combat.Outfit outfit) { }
+
         /// <summary>Hides the primitive bones' renderers (their colliders stay); forceRenderingOff, so whatever turns renderers on and off still can.</summary>
         protected static void HidePrimitives(ActiveRagdoll ragdoll)
         {

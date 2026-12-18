@@ -180,7 +180,7 @@ namespace Phazeless.Looks
         static void ResetStatics() => WornMaterials.Clear();
 
         /// <summary>Armour in the dark look: its colour as dull steel (grey) or worn leather and cloth (the rest).</summary>
-        static Material Worn(Color c)
+        internal static Material Worn(Color c)
         {
             if (WornMaterials.TryGetValue(c, out var m) && m != null) return m;
             m = KayKit.Plain(c, KayKit.Surface.Steel);

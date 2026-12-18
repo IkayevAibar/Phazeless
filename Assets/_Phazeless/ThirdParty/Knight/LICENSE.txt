@@ -13,7 +13,7 @@
 
 			------------------------------
 
-	Changes made for Phazeless (Scripts/Editor/KnightBake.cs):
+	Changes made for Phazeless (Scripts/Editor/ModelBake.cs):
 	- its 44 skinned meshes merged into one (three sub-meshes, one per
 	  texture set) and the crest kept apart; vertices and bones unchanged,
 	  the bones renamed without the "mixamorig:" prefix;
