@@ -157,6 +157,8 @@ namespace Phazeless.Looks
                     Grade(mat, 0.5f, 0.8f, 0.3f, 0.2f, 0f, 0.45f);
                     break;
             }
+            // Its colour texture is its main texture too (read only with _AtlasMix: there _MainTex is the atlas).
+            if (atlas == null) mat.mainTexture = mat.GetTexture("_AlbedoA");
             Materials[key] = mat;
             return mat;
         }
@@ -171,6 +173,7 @@ namespace Phazeless.Looks
             mat = new Material(_shader) { name = "PolyHaven " + model };
             mat.EnableKeyword("GRIM_UV");
             mat.SetTexture("_AlbedoA", diff);
+            mat.mainTexture = diff;
             mat.SetTexture("_NormalA", ModelTexture(model, "nor_gl"));
             mat.SetTexture("_ArmA", ModelTexture(model, "arm"));
             mat.SetFloat("_Cull", twoSided ? 0f : 2f);
