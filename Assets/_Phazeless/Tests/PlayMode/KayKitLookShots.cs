@@ -14,7 +14,8 @@ namespace Phazeless.Tests
     /// <summary>
     /// Pictures of the KayKit look, to look at while fitting it (only by name: [Explicit]). PNGs go
     /// to PHAZELESS_SHOTS (default Temp/kaykit-shots): a room, the weapons beside their colliders
-    /// (red), every kind of body standing, and fights.
+    /// (red), every kind of body standing, and fights. In the dark look (the default; with
+    /// PHAZELESS_SHOTS_BRIGHT=1 the bright one) with its light and grade.
     /// </summary>
     [Explicit]
     public class KayKitLookShots
@@ -23,11 +24,14 @@ namespace Phazeless.Tests
         readonly List<GameObject> _made = new List<GameObject>();
         Camera _cam;
         Light _sun;
+        Transform _focus;
+        static bool Bright => System.Environment.GetEnvironmentVariable("PHAZELESS_SHOTS_BRIGHT") == "1";
 
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             Look.KayKitOn = true;
+            Look.DarkOn = !Bright;
             System.IO.Directory.CreateDirectory(Dir);
             _cam = new GameObject("Shot Camera").AddComponent<Camera>();
             _cam.clearFlags = CameraClearFlags.SolidColor;
@@ -39,6 +43,15 @@ namespace Phazeless.Tests
             _sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
             _made.Add(_cam.gameObject);
             _made.Add(_sun.gameObject);
+            if (Look.DarkOn)
+            {
+                DarkAtmosphere.Scene();
+                _sun.enabled = false;
+                DarkAtmosphere.Camera(_cam);
+                _focus = new GameObject("Shot Focus").transform;
+                _made.Add(_focus.gameObject);
+                _cam.GetComponent<Lantern>().Over = _focus;
+            }
             yield return null;
         }
 
@@ -49,6 +62,8 @@ namespace Phazeless.Tests
             _made.Clear();
             foreach (var d in Object.FindObjectsByType<AiDuel>(FindObjectsSortMode.None)) Object.Destroy(d.gameObject);
             Look.KayKitOn = false;
+            Look.DarkOn = true;
+            RenderSettings.fog = false;
             yield return null;
         }
 
@@ -56,7 +71,14 @@ namespace Phazeless.Tests
         {
             _cam.transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
             _cam.transform.position = target - _cam.transform.forward * distance;
-            var rt = new RenderTexture(1280, 720, 24);
+            if (_focus != null)
+            {
+                // The lantern over what is shot, and the nearest torches' shadows: as a frame of the game would have them.
+                _focus.position = target;
+                var lantern = _cam.GetComponent<Lantern>();
+                lantern.SendMessage("LateUpdate");
+            }
+            var rt = new RenderTexture(1280, 720, 24, Look.DarkOn ? RenderTextureFormat.DefaultHDR : RenderTextureFormat.Default);
             _cam.targetTexture = rt;
             _cam.Render();
             RenderTexture.active = rt;

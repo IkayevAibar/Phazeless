@@ -135,14 +135,43 @@ namespace Phazeless.Duel
 
         void BuildArena()
         {
-            var floor = RuntimeMaterials.Create(new Color(0.42f, 0.40f, 0.37f));
-            var wall = RuntimeMaterials.Create(new Color(0.30f, 0.29f, 0.28f));
+            bool dark = Phazeless.Looks.Look.DarkOn;
+            var floor = dark ? Phazeless.Looks.KayKit.Plain(new Color(0.62f, 0.6f, 0.57f), Phazeless.Looks.KayKit.Surface.Stone) : RuntimeMaterials.Create(new Color(0.42f, 0.40f, 0.37f));
+            var wall = dark ? Phazeless.Looks.KayKit.Plain(new Color(0.5f, 0.48f, 0.46f), Phazeless.Looks.KayKit.Surface.Stone) : RuntimeMaterials.Create(new Color(0.30f, 0.29f, 0.28f));
             const float size = ArenaSize, height = 1.2f, thick = 0.5f, off = size * 0.5f + thick * 0.5f;
+            if (dark) Torches(off, wall);
             Box("Floor", new Vector3(0f, -0.25f, 0f), new Vector3(size + 2f * thick, 0.5f, size + 2f * thick), floor);
             Box("Wall N", new Vector3(0f, height * 0.5f, off), new Vector3(size + 2f * thick, height, thick), wall);
             Box("Wall S", new Vector3(0f, height * 0.5f, -off), new Vector3(size + 2f * thick, height, thick), wall);
             Box("Wall E", new Vector3(off, height * 0.5f, 0f), new Vector3(thick, height, size + 2f * thick), wall);
             Box("Wall W", new Vector3(-off, height * 0.5f, 0f), new Vector3(thick, height, size + 2f * thick), wall);
+        }
+
+        /// <summary>The dark look: a stone post in each corner with a torch on its inner side; only looks (no collider).</summary>
+        void Torches(float off, Material stone)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var corner = new Vector3(i == 0 || i == 3 ? -off : off, 0f, i < 2 ? -off : off);
+                var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Object.DestroyImmediate(post.GetComponent<Collider>());
+                post.name = "Torch Post";
+                post.transform.SetParent(transform, false);
+                post.transform.localPosition = corner + new Vector3(0f, 1.25f, 0f);
+                post.transform.localScale = new Vector3(0.7f, 2.5f, 0.7f);
+                post.GetComponent<Renderer>().sharedMaterial = stone;
+                var inward = (-new Vector3(corner.x, 0f, corner.z)).normalized;
+                var at = corner + inward * 0.5f + new Vector3(0f, 1.6f, 0f);
+                var holder = new GameObject("Torch");
+                holder.transform.SetParent(transform, false);
+                holder.transform.localPosition = at;
+                holder.transform.localRotation = Quaternion.LookRotation(inward);
+                holder.transform.localScale = Vector3.one * 0.9f;
+                var torch = Phazeless.Looks.KayKit.Spawn(Phazeless.Looks.KayKit.Dungeon, "torch_mounted",
+                    Phazeless.Looks.KayKit.Material(Phazeless.Looks.KayKit.Dungeon, Phazeless.Looks.KayKit.DungeonTexture, Color.white, Phazeless.Looks.KayKit.Surface.Fire), holder.transform);
+                Phazeless.Looks.DarkAtmosphere.NoShadows(torch);
+                Phazeless.Looks.DarkAtmosphere.Torch(transform, at + inward * 0.4f + new Vector3(0f, 0.65f, 0f), 2.6f, 10f);
+            }
         }
 
         void Box(string name, Vector3 at, Vector3 size, Material material)

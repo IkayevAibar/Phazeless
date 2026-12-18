@@ -181,6 +181,7 @@ namespace Phazeless.Dungeon
             light.intensity = 2.5f;
             light.range = 5f;
             light.enabled = false;
+            Phazeless.Looks.DarkAtmosphere.Signal(light);
             return pivot;
         }
 

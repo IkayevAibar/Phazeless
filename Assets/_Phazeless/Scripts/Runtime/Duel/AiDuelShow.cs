@@ -80,11 +80,16 @@ namespace Phazeless.Duel
                 Application.targetFrameRate = 60;
             }
 
-            var sun = new GameObject("Sun").AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.intensity = 1.1f;
-            sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            bool dark = Phazeless.Looks.Look.DarkOn;
+            if (dark) Phazeless.Looks.DarkAtmosphere.Scene();
+            else
+            {
+                var sun = new GameObject("Sun").AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.intensity = 1.1f;
+                sun.shadows = LightShadows.Soft;
+                sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            }
 
             var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
             cam.gameObject.AddComponent<AudioListener>();
@@ -96,6 +101,13 @@ namespace Phazeless.Duel
             _middle = new GameObject("Middle of the fight").transform;
             _middle.position = new Vector3(0f, 1f, 0f);
             _camera.Target = _middle;
+            if (dark)
+            {
+                Phazeless.Looks.DarkAtmosphere.Camera(cam);
+                var lantern = cam.GetComponent<Phazeless.Looks.Lantern>();
+                lantern.Height = 1.8f;
+                lantern.Intensity = 1.4f;
+            }
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();
             Phazeless.Feedback.FeedbackHub.Make(_middle.gameObject.scene, _camera); // (the fighters' scene; this object may be in another, see OpenInstead)
