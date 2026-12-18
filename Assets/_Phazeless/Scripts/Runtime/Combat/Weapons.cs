@@ -277,6 +277,11 @@ namespace Phazeless.Combat
         internal static List<Collider> Looks(Transform weapon, WeaponSpec spec)
         {
             var solid = new List<Collider>();
+            if (Phazeless.Looks.Look.KayKitOn)
+            {
+                KayKitWeapons.Dress(weapon, spec, solid);
+                return solid;
+            }
             foreach (var p in spec.Looks)
             {
                 var piece = SwordBuilder.Visual(weapon, p.Name, p.Shape, p.At, p.Size, Quaternion.Euler(p.Turned), p.Color, p.Solid);
