@@ -46,10 +46,21 @@ namespace Phazeless.Feedback
             }
         }
 
+        /// <summary>
+        /// A run nobody sits at (it quits by itself after a time, or is a screenshot tour): silent,
+        /// as with <see cref="MuteOption"/>, so automatic runs do not make noise at somebody's desk.
+        /// </summary>
+        public static bool Unattended(string[] args)
+        {
+            foreach (var a in args)
+                if (a == "-phazelessQuitAfter" || (a.StartsWith("-phazeless") && a.EndsWith("Tour"))) return true;
+            return false;
+        }
+
         /// <summary>What the command line says on top.</summary>
         public void Apply(string[] args)
         {
-            if (System.Array.IndexOf(args, MuteOption) >= 0) MasterVolume = 0f;
+            if (System.Array.IndexOf(args, MuteOption) >= 0 || Unattended(args)) MasterVolume = 0f;
             if (System.Array.IndexOf(args, NoEffectsOption) >= 0) Effects = false;
         }
     }
