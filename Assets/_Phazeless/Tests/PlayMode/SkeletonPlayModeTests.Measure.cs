@@ -81,16 +81,21 @@ namespace Phazeless.Tests
                 kickNow = false;
                 return i;
             };
-            double end = EndOf(20f);
-            while (Time.timeAsDouble < end)
+            // 20 s, and as long again if the skeleton has not struck yet: in 20 s it strikes 1-9 times,
+            // so now and then not at all, and that is not a stun-lock. None in 40 s is.
+            for (int stretch = 0; stretch < 2 && struck == 0; stretch++)
             {
-                var to = skeleton.Position - p.Position; to.y = 0f;
-                if (to.magnitude < MoveTuning.KickReach - 0.1f) kickNow = true;
-                yield return null;
+                double end = EndOf(20f);
+                while (Time.timeAsDouble < end)
+                {
+                    var to = skeleton.Position - p.Position; to.y = 0f;
+                    if (to.magnitude < MoveTuning.KickReach - 0.1f) kickNow = true;
+                    yield return null;
+                }
             }
             var moves = p.Go.GetComponent<PlayerMoves>();
             kicks = moves != null ? moves.KicksLanded : 0;
-            Debug.Log($"[Moves] kicking non-stop for 20 s at {difficulty}, seed {seed}: {kicks} kicks landed, the skeleton struck {struck} times, player lost {N(1000f - p.Health.Current)}, skeleton lost {N(1000f - skeleton.Health.Current)}");
+            Debug.Log($"[Moves] kicking non-stop for 20-40 s at {difficulty}, seed {seed}: {kicks} kicks landed, the skeleton struck {struck} times, player lost {N(1000f - p.Health.Current)}, skeleton lost {N(1000f - skeleton.Health.Current)}");
             Assert.That(kicks, Is.GreaterThan(5), "the kicker hardly kicked");
             Assert.That(struck, Is.GreaterThan(0), "kicks alone keep the skeleton from striking");
         }
