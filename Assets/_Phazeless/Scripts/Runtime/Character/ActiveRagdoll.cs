@@ -249,7 +249,8 @@ namespace Phazeless.Character
             for (int i = 0; i < _targetPose.Length; i++) _targetPose[i] = Quaternion.identity;
 
             Parts = GetComponentsInChildren<BodyPart>();
-            if (Parts.Length == 0)
+            bool built = Parts.Length == 0;
+            if (built)
             {
                 var mat = new PhysicsMaterial("RagdollBody")
                 {
@@ -280,6 +281,8 @@ namespace Phazeless.Character
             }
             MeasureLegs();
             FacingDirection = transform.forward;
+            // The look only, after the bones (Phazeless.Looks.Look: KayKit or primitives).
+            if (built) Phazeless.Looks.KayKitCharacters.Dress(this);
         }
 
         void OnEnable()
