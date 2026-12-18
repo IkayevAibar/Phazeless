@@ -177,12 +177,14 @@ namespace Phazeless.EditorTools
     public sealed class PolyHavenImport : AssetPostprocessor
     {
         public const string Root = "Assets/_Phazeless/ThirdParty/PolyHaven/";
+        /// <summary>The modular dungeon set (CC BY 4.0): its maps are named and packed the same way.</summary>
+        public const string SetRoot = "Assets/_Phazeless/ThirdParty/DungeonSet/";
 
-        public override uint GetVersion() => 1;
+        public override uint GetVersion() => 2;
 
         void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith(Root, StringComparison.Ordinal)) return;
+            if (!assetPath.StartsWith(Root, StringComparison.Ordinal) && !assetPath.StartsWith(SetRoot, StringComparison.Ordinal)) return;
             var t = (TextureImporter)assetImporter;
             string file = Path.GetFileNameWithoutExtension(assetPath);
             t.mipmapEnabled = true;

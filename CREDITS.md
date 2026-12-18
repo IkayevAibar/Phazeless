@@ -2,6 +2,15 @@
 
 Third-party assets in this repository, and what is owed for them.
 
+## "Modular Dungeon Props" by Tom (@just_polygons)
+
+- Author as shown on the model page: Tom, https://sketchfab.com/just_polygons (the downloaded file names him Logan Thomas, sketchfab.com/LThomas762)
+- Source: https://sketchfab.com/3d-models/modular-dungeon-props-62ccabc4e78b4822ac8c5af74fe9c66a
+- Where: `Assets/_Phazeless/ThirdParty/DungeonSet/` (the dark look's walls, pillars, door posts, portcullis, wall sconces, alcoves with candles)
+- License: [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0): credit required, commercial use allowed
+- Downloaded 2026-12-18
+- **Modified**: unpacked from the GLB; only the wall, door, alcove, candle, portcullis, pillar and sconce meshes kept, each moved to its own origin and baked to metres; textures re-encoded as JPEG (1024 px); recoloured, stretched and graded in the game. Details in `ThirdParty/DungeonSet/LICENSE.txt`.
+
 ## "Medieval Knight | Sculpture | Game ready" by by__Rx
 
 - Where: `Assets/_Phazeless/ThirdParty/Knight/` (the dark look's body model for players, the brute and the warden)

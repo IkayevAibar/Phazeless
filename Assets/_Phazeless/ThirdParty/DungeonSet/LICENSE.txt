@@ -1,0 +1,31 @@
+	"Modular Dungeon Props"
+
+	Author: Tom (@just_polygons), as shown on the model page
+	https://sketchfab.com/just_polygons (the downloaded file names him Logan Thomas, sketchfab.com/LThomas762)
+	Source: https://sketchfab.com/3d-models/modular-dungeon-props-62ccabc4e78b4822ac8c5af74fe9c66a
+	Downloaded: 2026-12-18
+
+			------------------------------
+
+	License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+	https://creativecommons.org/licenses/by/4.0/
+
+	You may share and adapt it, also commercially, if you give credit,
+	link the license and say what was changed. Credited in CREDITS.md at
+	the root of the repository.
+
+			------------------------------
+
+	Changes made here:
+	- unpacked from the downloaded modular_dungeon_props.glb into
+	  dungeon_set.gltf + dungeon_set.bin; only these pieces kept:
+	  Wall, Door, Alcove, Candle, Portcullis, Pillar, Torch (the
+	  altar, floor sections, hallway and stairs left out);
+	- each piece baked to metres in the scene's frame and moved so its
+	  origin is the bottom centre of its bounds; tangents dropped (the
+	  importer recomputes them);
+	- the textures of materials standardSurface2..5 re-encoded as JPEG,
+	  1024 px (colour, OpenGL normal, AO/roughness/metal), standardSurface6
+	  (the altar's) left out;
+	- in the game: recoloured from green-grey toward warm stone, darkened
+	  and grimed, and stretched to the dungeon's walls and doorways.
