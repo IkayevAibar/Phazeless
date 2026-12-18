@@ -277,7 +277,8 @@ namespace Phazeless.Dungeon
             var bowl = gameObject.AddComponent<BoxCollider>();
             bowl.center = new Vector3(0f, 0.98f, 0f);
             bowl.size = new Vector3(0.6f, 0.18f, 0.6f);
-            var iron = Mat(IronColor);
+            // The dark look: rusty iron (Poly Haven, projected from the brazier so it stays on it when it tips). Looks only.
+            var iron = (Phazeless.Looks.Look.DarkOn ? Phazeless.Looks.PolyHaven.For(Phazeless.Looks.PolyHaven.Use.Iron) : null) ?? Mat(IronColor);
             Shape(PrimitiveType.Cylinder, transform, "Stand", new Vector3(0f, 0.45f, 0f), new Vector3(0.12f, 0.45f, 0.12f), iron);
             Shape(PrimitiveType.Cylinder, transform, "Foot", new Vector3(0f, 0.04f, 0f), new Vector3(0.45f, 0.04f, 0.45f), iron);
             Shape(PrimitiveType.Cylinder, transform, "Bowl", new Vector3(0f, 0.98f, 0f), new Vector3(0.62f, 0.09f, 0.62f), iron);

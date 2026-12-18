@@ -138,6 +138,12 @@ namespace Phazeless.Duel
             bool dark = Phazeless.Looks.Look.DarkOn;
             var floor = dark ? Phazeless.Looks.KayKit.Plain(new Color(0.62f, 0.6f, 0.57f), Phazeless.Looks.KayKit.Surface.Stone) : RuntimeMaterials.Create(new Color(0.42f, 0.40f, 0.37f));
             var wall = dark ? Phazeless.Looks.KayKit.Plain(new Color(0.5f, 0.48f, 0.46f), Phazeless.Looks.KayKit.Surface.Stone) : RuntimeMaterials.Create(new Color(0.30f, 0.29f, 0.28f));
+            if (dark)
+            {
+                // Real cobbles and brick (Poly Haven) where they can be had.
+                floor = Phazeless.Looks.PolyHaven.For(Phazeless.Looks.PolyHaven.Use.Floor) ?? floor;
+                wall = Phazeless.Looks.PolyHaven.For(Phazeless.Looks.PolyHaven.Use.Wall) ?? wall;
+            }
             const float size = ArenaSize, height = 1.2f, thick = 0.5f, off = size * 0.5f + thick * 0.5f;
             if (dark) Torches(off, wall);
             Box("Floor", new Vector3(0f, -0.25f, 0f), new Vector3(size + 2f * thick, 0.5f, size + 2f * thick), floor);
@@ -168,7 +174,8 @@ namespace Phazeless.Duel
                 holder.transform.localRotation = Quaternion.LookRotation(inward);
                 holder.transform.localScale = Vector3.one * 0.9f;
                 var torch = Phazeless.Looks.KayKit.Spawn(Phazeless.Looks.KayKit.Dungeon, "torch_mounted",
-                    Phazeless.Looks.KayKit.Material(Phazeless.Looks.KayKit.Dungeon, Phazeless.Looks.KayKit.DungeonTexture, Color.white, Phazeless.Looks.KayKit.Surface.Fire), holder.transform);
+                    Phazeless.Looks.PolyHaven.For(Phazeless.Looks.PolyHaven.Use.Torch, Phazeless.Looks.KayKit.Atlas(Phazeless.Looks.KayKit.Dungeon, Phazeless.Looks.KayKit.DungeonTexture))
+                    ?? Phazeless.Looks.KayKit.Material(Phazeless.Looks.KayKit.Dungeon, Phazeless.Looks.KayKit.DungeonTexture, Color.white, Phazeless.Looks.KayKit.Surface.Fire), holder.transform);
                 Phazeless.Looks.DarkAtmosphere.NoShadows(torch);
                 Phazeless.Looks.DarkAtmosphere.Torch(transform, at + inward * 0.4f + new Vector3(0f, 0.65f, 0f), 2.6f, 10f);
             }

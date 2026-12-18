@@ -20,3 +20,7 @@
 *.wav binary
 *.ogg binary
 *.mp3 binary
+
+# glTF buffers (Poly Haven models)
+*.bin binary
+*.gltf text eol=lf

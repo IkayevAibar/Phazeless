@@ -107,6 +107,9 @@ namespace Phazeless.Looks
 
         static Texture Texture(string pack, string name) => Resources.Load<Texture2D>("KayKit/" + pack + "/" + name);
 
+        /// <summary>A pack's colour atlas (for the dark look's real surfaces, which read it to tell wood from iron).</summary>
+        public static Texture Atlas(string pack, string name) => Texture(pack, name);
+
         /// <summary>What a material is on, for the dark look's grade (<see cref="Look.DarkOn"/>); the bright look ignores it.</summary>
         public enum Surface { Stone, Shade, Body, Bone, Steel, Fire }
 

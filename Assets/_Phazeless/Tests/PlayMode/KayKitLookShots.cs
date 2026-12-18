@@ -156,6 +156,63 @@ namespace Phazeless.Tests
             Shoot("weapons-back", new Vector3(x * 0.5f, 0.9f, 0f), 5f, 180f, 6.5f);
         }
 
+        /// <summary>The dark look's Poly Haven surfaces and props side by side, lit by two torches (only in the dark look).</summary>
+        [UnityTest]
+        public IEnumerator PolyHavenProps()
+        {
+            if (!Look.DarkOn || !PolyHaven.Present) { Assert.Ignore("dark look with Poly Haven only"); yield break; }
+            var root = new GameObject("Poly Haven");
+            _made.Add(root);
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.SetParent(root.transform, false);
+            floor.transform.localPosition = new Vector3(0f, -0.1f, 0f);
+            floor.transform.localScale = new Vector3(10f, 0.2f, 6f);
+            floor.GetComponent<Renderer>().sharedMaterial = PolyHaven.For(PolyHaven.Use.Floor);
+            var wall = KayKit.Spawn(KayKit.Dungeon, "wall", PolyHaven.For(PolyHaven.Use.Wall), root.transform);
+            wall.transform.localPosition = new Vector3(-2f, 0f, 2.5f);
+            wall.transform.localScale = new Vector3(1f, 0.75f, 0.5f);
+            var wall2 = KayKit.Spawn(KayKit.Dungeon, "wall", PolyHaven.For(PolyHaven.Use.Wall), root.transform);
+            wall2.transform.localPosition = new Vector3(2f, 0f, 2.5f);
+            wall2.transform.localScale = new Vector3(1f, 0.75f, 0.5f);
+            var modules = new KayKitDungeonModules();
+            var crate = new GameObject("Crate");
+            crate.transform.SetParent(root.transform, false);
+            crate.transform.localPosition = new Vector3(-3.6f, 0.4f, 0.5f);
+            modules.Crate(crate.transform, 0.8f);
+            float x = -2.4f;
+            foreach (var (model, scale) in new[] { (PolyHaven.Crate, 1f), (PolyHaven.Drum, 1f), (PolyHaven.FirePit, 0.55f), (PolyHaven.Lantern, 1.3f) })
+            {
+                var holder = new GameObject(model);
+                holder.transform.SetParent(root.transform, false);
+                holder.transform.localPosition = new Vector3(x, model == PolyHaven.FirePit ? 0.1f : 0f, 0.5f);
+                holder.transform.localScale = Vector3.one * scale;
+                PolyHaven.Spawn(model, holder.transform, model == PolyHaven.Drum ? PolyHaven.For(PolyHaven.Use.Iron) : null);
+                x += 1.3f;
+            }
+            var gate = new GameObject("Gate");
+            gate.transform.SetParent(root.transform, false);
+            gate.transform.localPosition = new Vector3(3.4f, 0f, 1.2f);
+            gate.transform.localScale = new Vector3(0.75f, 1f, 1.5f);
+            PolyHaven.Spawn(PolyHaven.Gate, gate.transform);
+            var torch = KayKit.Spawn(KayKit.Dungeon, "torch_mounted", PolyHaven.For(PolyHaven.Use.Torch, KayKit.Atlas(KayKit.Dungeon, KayKit.DungeonTexture)), root.transform);
+            torch.transform.localPosition = new Vector3(0f, 1.35f, 2f);
+            torch.transform.localScale = Vector3.one * 0.9f;
+            var barrel = KayKit.Spawn(KayKit.Dungeon, "barrel_small", PolyHaven.For(PolyHaven.Use.Wood, KayKit.Atlas(KayKit.Dungeon, KayKit.DungeonTexture)), root.transform);
+            barrel.transform.localPosition = new Vector3(-3.6f, 0f, -1.2f);
+            barrel.transform.localScale = Vector3.one * 0.55f;
+            var stand = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            stand.transform.SetParent(root.transform, false);
+            stand.transform.localPosition = new Vector3(-2.2f, 0.45f, -1.2f);
+            stand.transform.localScale = new Vector3(0.12f, 0.45f, 0.12f);
+            stand.GetComponent<Renderer>().sharedMaterial = PolyHaven.For(PolyHaven.Use.Iron);
+            DarkAtmosphere.Torch(root.transform, new Vector3(-1.5f, 2.2f, 1.5f), 2.4f, 9f).shadows = LightShadows.Soft;
+            DarkAtmosphere.Torch(root.transform, new Vector3(2.5f, 2.2f, 1.2f), 2.4f, 9f);
+            yield return null;
+            Shoot("polyhaven-game", new Vector3(0f, 0.3f, 0.4f), 55f, 0f, 9f);
+            Shoot("polyhaven-close", new Vector3(-1f, 0.4f, 0.5f), 35f, 0f, 4.5f);
+            Shoot("polyhaven-gate", new Vector3(3.2f, 1f, 1.2f), 15f, 0f, 4f);
+        }
+
         [UnityTest]
         public IEnumerator Bodies()
         {
