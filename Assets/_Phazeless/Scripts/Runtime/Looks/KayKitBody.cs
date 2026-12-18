@@ -14,7 +14,7 @@ namespace Phazeless.Looks
     /// limbs are stretched to reach.
     /// </summary>
     [DefaultExecutionOrder(10000)]
-    public sealed class KayKitBody : MonoBehaviour
+    public sealed class KayKitBody : BodyModel
     {
         /// <summary>What a KayKit character is made to look like on a body.</summary>
         public struct Choice
@@ -39,8 +39,9 @@ namespace Phazeless.Looks
         readonly List<Bone> _bones = new List<Bone>();
         ActiveRagdoll _ragdoll;
         GameObject _helmet;
+        Transform _hips;
+        public override Transform Hips => _hips;
         public Choice Chosen { get; private set; }
-        public GameObject Model { get; private set; }
         /// <summary>The head's own scale as it ended up (<see cref="Choice.Head"/>, or smaller in the dark look's proportions).</summary>
         public float HeadScale { get; private set; }
         /// <summary>The dark look's proportions were put on (see <see cref="Humanize"/>).</summary>
@@ -94,7 +95,7 @@ namespace Phazeless.Looks
 
             // The model's hips on the ragdoll's pelvis.
             var pelvis = ragdoll.Part(BodyPartId.Pelvis).transform;
-            if (all.TryGetValue("hips", out var hips)) holder.transform.position += pelvis.position - hips.position;
+            if (all.TryGetValue("hips", out var hips)) { holder.transform.position += pelvis.position - hips.position; body._hips = hips; }
             if (all.TryGetValue("head", out var head)) head.localScale = Vector3.one * choice.Head;
 
             // Its arms from straight out to hanging down, as the ragdoll's are built.
@@ -143,11 +144,7 @@ namespace Phazeless.Looks
             }
         }
 
-        /// <summary>
-        /// How much bigger than the ragdoll's primitive the model is around a bone: what is worn on
-        /// that bone (armour, an elite's mark) is made this much bigger, so that it shows outside the model.
-        /// </summary>
-        public Vector3 Bulk(BodyPartId part)
+        public override Vector3 Bulk(BodyPartId part)
         {
             float s = Chosen.Scale / 0.72f;
             switch (part)
@@ -160,19 +157,11 @@ namespace Phazeless.Looks
             }
         }
 
-        /// <summary>Something put on a bone after the model: grown to show over it.</summary>
-        public void Fit(Transform piece, BodyPartId on)
-        {
-            var k = Bulk(on);
-            piece.localPosition = Vector3.Scale(piece.localPosition, k);
-            piece.localScale = Vector3.Scale(piece.localScale, k);
-        }
-
         /// <summary>
         /// The armour on a bone, after it was put on: the model's own helmet if it has one (the
         /// primitives of it are not drawn), otherwise the primitives grown to show over the model.
         /// </summary>
-        public void Wear(GameObject worn, BodyPartId on, bool isHelmet)
+        public override void Wear(GameObject worn, BodyPartId on, bool isHelmet)
         {
             if (isHelmet && _helmet != null)
             {
@@ -191,7 +180,7 @@ namespace Phazeless.Looks
         static void ResetStatics() => WornMaterials.Clear();
 
         /// <summary>Armour in the dark look: its colour as dull steel (grey) or worn leather and cloth (the rest).</summary>
-        static Material Worn(Color c)
+        internal static Material Worn(Color c)
         {
             if (WornMaterials.TryGetValue(c, out var m) && m != null) return m;
             m = KayKit.Plain(c, KayKit.Surface.Steel);
@@ -294,7 +283,7 @@ namespace Phazeless.Looks
         }
 
         /// <summary>The body wears a helmet now, or not.</summary>
-        public void ShowHelmet(bool on)
+        public override void ShowHelmet(bool on)
         {
             if (_helmet != null) _helmet.SetActive(on);
         }

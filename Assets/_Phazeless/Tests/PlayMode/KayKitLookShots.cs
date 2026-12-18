@@ -240,5 +240,93 @@ namespace Phazeless.Tests
                 }
             }
         }
+
+        /// <summary>
+        /// The dark look's realistic bodies (knights, warriors, skeletons), standing:
+        /// in a row from the front and from the game's camera, each close, and the first player
+        /// with the ragdoll's primitives drawn through him (how the model fits the bones).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Knights()
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(60f, 1f, 60f);
+            _made.Add(floor);
+            Physics.SyncTransforms();
+            var red = Phazeless.Net.NetCharacter.DummyColor;
+            var people = new (string Name, Color? Clothes, Outfit Wears)[]
+            {
+                ("player", null, default), ("player2", Phazeless.Net.NetCharacter.PlayerColors[1], default), ("player3", Phazeless.Net.NetCharacter.PlayerColors[2], default),
+                ("player4", Phazeless.Net.NetCharacter.PlayerColors[3], default), ("warrior", red, default),
+                ("warrior-mail-helmet", red, Outfit.Of(ItemKind.Mail, ItemKind.Helmet)), ("warrior-breastplate", red, Outfit.Of(ItemKind.Breastplate)),
+            };
+            var enemies = new (string Name, Phazeless.AI.EnemyKind Kind, bool Elite, Loadout Holds)[]
+            {
+                ("brute", Phazeless.AI.EnemyKind.Brute, false, Loadout.Mace), ("brute-elite", Phazeless.AI.EnemyKind.Brute, true, Loadout.Mace),
+                ("warden", Phazeless.AI.EnemyKind.Warden, false, Loadout.Greatsword),
+                ("skeleton", Phazeless.AI.EnemyKind.Skeleton, false, Loadout.SwordShield), ("skeleton-elite", Phazeless.AI.EnemyKind.Skeleton, true, Loadout.Sword),
+                ("skeleton-mail-helmet", Phazeless.AI.EnemyKind.Skeleton, false, Loadout.Mace),
+                ("ghoul", Phazeless.AI.EnemyKind.Ghoul, false, Loadout.Dagger),
+            };
+            var names = new List<string>();
+            var bodies = new List<ActiveRagdoll>();
+            float x = 0f;
+            foreach (var (name, clothes, wears) in people)
+            {
+                var go = new GameObject(name);
+                go.transform.position = new Vector3(x, 0f, 0f);
+                go.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                _made.Add(go);
+                go.SetActive(false);
+                var body = go.AddComponent<ActiveRagdoll>();
+                if (clothes.HasValue) body.ClothesColor = clothes.Value;
+                go.SetActive(true);
+                go.AddComponent<Health>();
+                var arm = go.AddComponent<SwordArmController>();
+                arm.Equip(Loadout.SwordShield);
+                arm.EnsureInitialized();
+                if (!wears.Nothing) go.AddComponent<Armour>().Wear(wears, asTold: true);
+                names.Add(name); bodies.Add(body);
+                x += 1.6f;
+            }
+            foreach (var (name, kind, elite, holds) in enemies)
+            {
+                var go = new GameObject(name);
+                go.transform.position = new Vector3(x, 0f, 0f);
+                go.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                _made.Add(go);
+                var brain = Phazeless.AI.SkeletonBuilder.Build(go, 3, look: elite ? Phazeless.AI.Elites.Tint(kind) : (Color?)null, loadout: holds, kind: kind,
+                    wears: Phazeless.AI.Enemies.Of(kind).Wears);
+                if (name.EndsWith("mail-helmet")) (go.GetComponent<Armour>() ?? go.AddComponent<Armour>()).Wear(Outfit.Of(ItemKind.Mail, ItemKind.Helmet), asTold: true);
+                brain.enabled = false;
+                var body = go.GetComponent<ActiveRagdoll>();
+                if (elite) Phazeless.AI.Elites.Mark(body, kind, Phazeless.AI.EliteTrait.Quick);
+                names.Add(name); bodies.Add(body);
+                x += kind == Phazeless.AI.EnemyKind.Brute || kind == Phazeless.AI.EnemyKind.Warden ? 2f : 1.6f;
+            }
+            yield return new WaitForSeconds(0.6f);
+            var mid = new Vector3((x - 1.6f) * 0.5f, 1f, 0f);
+            Shoot("knights-row", mid, 8f, 0f, 14f);
+            Shoot("knights-game", mid, 55f, 0f, 16f);
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                var at = bodies[i].Pelvis.position;
+                at.y = 1.05f;
+                Shoot("knight-" + names[i], at, 12f, 0f, 3.2f);
+                Shoot("knight-" + names[i] + "-side", at, 12f, 60f, 3.2f);
+            }
+            // The fit: the first player's primitives drawn through the knight.
+            foreach (var part in bodies[0].Parts) part.transform.Find("Visual").GetComponent<Renderer>().forceRenderingOff = false;
+            var p0 = bodies[0].Pelvis.position;
+            Shoot("knight-fit-front", p0 + Vector3.up * 0.05f, 5f, 0f, 2.8f);
+            Shoot("knight-fit-side", p0 + Vector3.up * 0.05f, 5f, 90f, 2.8f);
+            foreach (var part in bodies[0].Parts) part.transform.Find("Visual").GetComponent<Renderer>().forceRenderingOff = true;
+            var hand = bodies[0].GetComponent<SwordArmController>().Sword.transform.position;
+            Shoot("knight-hand", hand, 20f, 40f, 0.9f);
+            Shoot("knight-hand-out", hand, 10f, -80f, 0.9f);
+            var foot = bodies[0].Part(BodyPartId.FootR).transform.position;
+            Shoot("knight-feet", foot + Vector3.left * 0.1f, 5f, 90f, 1.4f);
+        }
     }
 }

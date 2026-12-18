@@ -1,0 +1,26 @@
+	"Medieval Knight | Sculpture | Game ready" by by__Rx
+
+	Source: https://sketchfab.com/3d-models/6cdd055b4afa41eb9360dbbfe75c7f10
+	Downloaded: 2026-12-18 (through Sketchfab, as the author published it)
+
+			------------------------------
+
+	License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+	https://creativecommons.org/licenses/by/4.0/
+
+	You may share and adapt it, commercially too, if you give appropriate
+	credit, link the license and say whether changes were made.
+
+			------------------------------
+
+	Changes made for Phazeless (Scripts/Editor/ModelBake.cs):
+	- its 44 skinned meshes merged into one (three sub-meshes, one per
+	  texture set) and the crest kept apart; vertices and bones unchanged,
+	  the bones renamed without the "mixamorig:" prefix;
+	- textures downscaled: colour to 1024 px (JPG), normal maps to 512 px
+	  (DirectX green flipped to OpenGL), ambient occlusion, roughness and
+	  metal packed into one 512 px map; the two alpha maps not kept;
+	- the animation in the source file (a Mixamo idle) and the source FBX
+	  are NOT included;
+	- in the game it is tinted, rusted and darkened per character, its
+	  proportions stretched to the game's ragdolls, its fingers closed.

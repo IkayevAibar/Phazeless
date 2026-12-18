@@ -9,7 +9,8 @@
 // With _AtlasMix 1 the KayKit atlas under it says what is what: its brown swatches become set A
 // (wood), its grey ones set B (iron), warm bright ones glow (flames, _Fire), the rest (cloth,
 // candles) keep the atlas's colour graded as Phazeless/Grim would.
-// GRIM_UV: a Poly Haven prop with its own UVs reads set A by them instead.
+// GRIM_UV: a Poly Haven prop (or the knight) with its own UVs reads set A by them instead; _Rust
+// then eats its metal in patches fixed to the UVs (so they stay put on a moving body).
 Shader "Phazeless/GrimPBR"
 {
     Properties
@@ -38,6 +39,7 @@ Shader "Phazeless/GrimPBR"
         _Metal ("Metal map strength", Range(0,1)) = 1
         _Rough ("Roughness floor", Range(0,1)) = 0.35
         _AO ("Occlusion strength", Range(0,1)) = 1
+        _Rust ("Rust on the metal (GRIM_UV)", Range(0,1)) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 2
     }
     SubShader
@@ -54,7 +56,7 @@ Shader "Phazeless/GrimPBR"
 
         sampler2D _MainTex, _AlbedoA, _NormalA, _ArmA, _AlbedoB, _NormalB, _ArmB;
         fixed4 _Color, _ColorB;
-        half _ScaleA, _ScaleB, _BumpScale, _AtlasMix, _ObjectSpace, _Saturation, _Darken, _Noise, _NoiseScale, _Edge, _Low, _Fire, _Metal, _Rough, _AO;
+        half _ScaleA, _ScaleB, _BumpScale, _AtlasMix, _ObjectSpace, _Saturation, _Darken, _Noise, _NoiseScale, _Edge, _Low, _Fire, _Metal, _Rough, _AO, _Rust;
 
         struct Input
         {
@@ -125,6 +127,14 @@ Shader "Phazeless/GrimPBR"
             arm = tex2D(_ArmA, IN.uv_MainTex).rgb;
             float3 tn = UnpackScaleNormal(tex2D(_NormalA, IN.uv_MainTex), _BumpScale);
             worldN = normalize(tn.x * tW + tn.y * bW + tn.z * nW);
+            if (_Rust > 0)
+            {
+                float3 q = float3(IN.uv_MainTex * 23.0, 0.37);
+                float r = saturate((fbm(q) - (1.0 - _Rust)) * 4.0) * saturate(arm.b * 1.5 + 0.15);
+                albedo = lerp(albedo, float3(0.30, 0.15, 0.07) * (0.55 + 0.8 * noise3(q * 3.1)), r);
+                arm.g = lerp(arm.g, 0.92, r);
+                arm.b *= 1.0 - r;
+            }
 #else
             // The projection's frame: the world, or the object in metres (its scale kept, so a stretched crate shows planks of one size).
             float3 p = IN.worldPos, n = nW, scale = 1;

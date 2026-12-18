@@ -1,0 +1,26 @@
+	"Warrior" by kolopolo
+
+	Source: https://sketchfab.com/3d-models/5faf9bb957834d038756c33a28c6e00d
+	Downloaded: 2026-12-18 (through Sketchfab, as the author published it)
+
+			------------------------------
+
+	License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+	https://creativecommons.org/licenses/by/4.0/
+
+	You may share and adapt it, commercially too, if you give appropriate
+	credit, link the license and say whether changes were made.
+
+			------------------------------
+
+	Changes made for Phazeless (Scripts/Editor/ModelBake.cs):
+	- its meshes merged into three: the body (head, coat, trousers, boots,
+	  leg wraps, hands, belts; the strap bound to the chest), the helmet with
+	  its coif, and the mail; vertices and bones unchanged;
+	- its sword, axe, knife, shield and scabbards NOT included;
+	- textures downscaled: colour to 1024 px (JPG), normal maps to 512 px,
+	  roughness and metal packed into one 512 px map; the opacity maps not
+	  kept (the mail is drawn solid);
+	- the animation in the source file and the source FBX are NOT included;
+	- in the game its coat is tinted, its helmet and mail shown only when
+	  worn, its proportions stretched to the game's ragdolls.
