@@ -16,6 +16,12 @@ namespace Phazeless.Combat
     ///  - a loose thing (a kicked crate) into a character: damage by speed.
     /// Friends of the thrower (Factions.CanDamage) are pushed and shaken but never hurt by it. One
     /// slam per throw, one knock per body struck.
+    ///
+    /// A body that was slammed or knocked by a thrown body is "battered" for
+    /// <see cref="BatteredSeconds"/>: the next slam or knock in that time does a quarter of the damage
+    /// and poise, does not fell it, bursts nothing and heals nobody. Without it, kicking one enemy
+    /// into the same wall over and over won a whole floor with no weapon (the run of 18 December).
+    /// The thrower's card heals once per body, however often it is slammed.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class Thrown : MonoBehaviour
@@ -28,6 +34,14 @@ namespace Phazeless.Combat
         /// <summary>The speed of the last slam (m/s into the wall) and its damage.</summary>
         public float LastSlamSpeed { get; private set; }
         public float LastSlamDamage { get; private set; }
+
+        public const float BatteredSeconds = 8f, BatteredShare = 0.25f;
+        /// <summary>Slammed or knocked a moment ago: what comes next is a quarter of itself.</summary>
+        public bool Battered => Time.time < _batteredUntil;
+        float _batteredUntil = float.NegativeInfinity;
+        bool _healedThrower;
+
+        static Thrown Of(Health h) => h.TryGetComponent<Thrown>(out var t) ? t : h.gameObject.AddComponent<Thrown>();
 
         Health _self;
         ActiveRagdoll _ragdoll;
@@ -128,6 +142,9 @@ namespace Phazeless.Combat
         {
             float damage = Mathf.Min(MoveTuning.SlamMaxDamage, MoveTuning.SlamBaseDamage + MoveTuning.SlamDamagePerSpeed * (speed - MoveTuning.SlamMinSpeed));
             bool hurts = MayHurt(_self);
+            bool again = Battered;
+            if (again) damage *= BatteredShare;
+            _batteredUntil = Time.time + BatteredSeconds;
             float dealt = 0f;
             if (hurts)
                 dealt = _self.ApplyHit(new HitInfo
@@ -135,8 +152,8 @@ namespace Phazeless.Combat
                     Part = BodyPartId.Chest, Point = point, Damage = damage, Blunt = damage,
                     Source = HitSource.WallSlam, Attacker = By != null ? By.gameObject : null, // Velocity zero: the wall does not push it again
                 });
-            _self.TakePoise(MoveTuning.SlamPoise);
-            if (speed >= MoveTuning.SlamFellSpeed && !_self.IsDead && !_self.Braced) _ragdoll.SetLimp(true, 1.2f);
+            _self.TakePoise(MoveTuning.SlamPoise * (again ? BatteredShare : 1f));
+            if (!again && speed >= MoveTuning.SlamFellSpeed && !_self.IsDead && !_self.Braced) _ragdoll.SetLimp(true, 1.2f);
             Slams++;
             LastSlamSpeed = speed;
             LastSlamDamage = dealt;
@@ -144,8 +161,12 @@ namespace Phazeless.Combat
             PlayerMoves.DungeonLog?.Invoke($"slam on={_self.name.Replace(' ', '_')} by={(By != null ? By.name.Replace(' ', '_') : "nobody")} speed={speed:F2} damage={dealt:F1} hp={_self.Current:F1}");
             Slammed?.Invoke(_self, By, speed, dealt);
             var perks = PerksOfThrower();
-            if (hurts && perks.SlamBurst > 0f) Burst(point, perks.SlamBurst, _self);
-            if (hurts && perks.HealPerSlam > 0f && By != null && !By.IsDead) By.Heal(perks.HealPerSlam);
+            if (hurts && !again && perks.SlamBurst > 0f) Burst(point, perks.SlamBurst, _self);
+            if (hurts && !again && !_healedThrower && perks.HealPerSlam > 0f && By != null && !By.IsDead)
+            {
+                _healedThrower = true;
+                By.Heal(perks.HealPerSlam);
+            }
         }
 
         MovePerks PerksOfThrower() => By != null && By.TryGetComponent<PlayerMoves>(out var m) ? m.Perks : default;
@@ -161,9 +182,12 @@ namespace Phazeless.Combat
             _later.Add(() =>
             {
                 if (other == null || other.IsDead) return;
+                var mark = Of(other);
+                float share = mark.Battered ? BatteredShare : 1f;
+                mark._batteredUntil = Time.time + BatteredSeconds;
                 if (MayHurt(other))
-                    other.ApplyHit(new HitInfo { Part = part, Point = point, Damage = MoveTuning.BodyDamage, Blunt = MoveTuning.BodyDamage, Source = HitSource.BodyHit, Attacker = By != null ? By.gameObject : null });
-                other.TakePoise(MoveTuning.BodyPoise);
+                    other.ApplyHit(new HitInfo { Part = part, Point = point, Damage = MoveTuning.BodyDamage * share, Blunt = MoveTuning.BodyDamage * share, Source = HitSource.BodyHit, Attacker = By != null ? By.gameObject : null });
+                other.TakePoise(MoveTuning.BodyPoise * share);
                 var arm = other.GetComponent<SwordArmController>();
                 if (arm != null && arm.Swing != null && arm.Swing.WindingUp && !other.Braced) arm.Swing.Break();
                 PlayerMoves.Throw(other, rel * MoveTuning.BodyShoveShare, 0.4f, By);

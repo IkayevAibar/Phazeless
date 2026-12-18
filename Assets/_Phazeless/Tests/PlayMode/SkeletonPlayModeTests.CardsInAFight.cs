@@ -222,5 +222,32 @@ namespace Phazeless.Tests
             Assert.AreEqual(1, thrown.Slams);
             Assert.That(kicker.Health.Current - hp, Is.EqualTo(6f).Within(0.01f));
         }
+
+        /// <summary>The same enemy into the same wall again: a quarter of the slam, no second heal (the kick loop of the run of 18 December).</summary>
+        [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Slam_TheSameBodyAgainSoon_IsAQuarter_AndHealsNoMore()
+        {
+            MakeBox("Wall", new Vector3(0f, 1.25f, 1.1f + 1.1f + 0.25f), new Vector3(6f, 2.5f, 0.5f), loose: false);
+            Fighter kicker = null, target = null; Presses keys = null;
+            yield return KickSetup(1.1f, Faction.Undead, (a, b, k) => { kicker = a; target = b; keys = k; });
+            WithCards(kicker, UpgradeId.BloodOnStone);
+            target.Health.MaxHealth = 1000f;
+            kicker.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Damage = 60f, Cutting = 60f, Point = kicker.Position });
+            yield return Wait(0.8f);
+            float hp = kicker.Health.Current;
+            keys.Kick();
+            yield return Wait(1.5f);
+            var thrown = target.Go.GetComponent<Thrown>();
+            Assert.AreEqual(1, thrown.Slams, "no first slam");
+            float first = thrown.LastSlamDamage;
+            Assert.IsTrue(thrown.Battered);
+            // Straight into the wall again, as a second kick would send it.
+            PlayerMoves.Throw(target.Health, Vector3.forward * 6f, 0.4f, kicker.Health);
+            yield return Wait(1.2f);
+            Debug.Log($"[Moves] slammed again: slams {thrown.Slams}, damage {N(first)} then {N(thrown.LastSlamDamage)}, the kicker {N(hp)} -> {N(kicker.Health.Current)}, limp {target.Ragdoll.IsLimp}");
+            Assert.AreEqual(2, thrown.Slams, "no second slam");
+            Assert.That(thrown.LastSlamDamage, Is.LessThan(first * 0.5f));
+            Assert.That(kicker.Health.Current - hp, Is.EqualTo(6f).Within(0.01f), "the card healed twice for one body");
+        }
     }
 }
