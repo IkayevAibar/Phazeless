@@ -22,12 +22,15 @@ namespace Phazeless.Dungeon
         readonly PrimitiveDungeonModules _primitive = new PrimitiveDungeonModules();
         DungeonLayout _layout;
         List<HazardLayout> _hazards;
-        Material _stone, _dim;
+        Material _stone, _dim, _fire;
+        readonly bool _dark = Look.DarkOn;
 
         /// <summary>The pack's stone, a little darker and warmer: a dungeon, not a bathroom.</summary>
-        Material Stone => _stone != null ? _stone : (_stone = KayKit.Material(P, KayKit.DungeonTexture, new Color(0.86f, 0.82f, 0.78f)));
+        Material Stone => _stone != null ? _stone : (_stone = KayKit.Material(P, KayKit.DungeonTexture, new Color(0.86f, 0.82f, 0.78f), KayKit.Surface.Stone));
         /// <summary>The corridors: the same stone, darker.</summary>
-        Material Dim => _dim != null ? _dim : (_dim = KayKit.Material(P, KayKit.DungeonTexture, new Color(0.66f, 0.64f, 0.63f)));
+        Material Dim => _dim != null ? _dim : (_dim = KayKit.Material(P, KayKit.DungeonTexture, new Color(0.66f, 0.64f, 0.63f), KayKit.Surface.Shade));
+        /// <summary>A torch in the dark look: its flame glows.</summary>
+        Material Fire => _fire != null ? _fire : (_fire = KayKit.Material(P, KayKit.DungeonTexture, Color.white, KayKit.Surface.Fire));
 
         public void Begin(DungeonLayout layout)
         {
@@ -78,7 +81,7 @@ namespace Phazeless.Dungeon
                     float r = Roll(x, z, 11);
                     // Mostly plain; some broken, a few with weeds. The decorated tile has things on it, so not on a corridor.
                     string model = r < 0.08f ? "floor_tile_small_broken_A" : r < 0.15f ? "floor_tile_small_broken_B"
-                        : r < 0.19f ? "floor_tile_small_weeds_A" : r < 0.205f && room >= 0 ? "floor_tile_small_decorated" : "floor_tile_small";
+                        : r < 0.19f ? (_dark ? "floor_tile_small_broken_A" : "floor_tile_small_weeds_A") : r < 0.205f && room >= 0 ? "floor_tile_small_decorated" : "floor_tile_small";
                     float yaw = 90f * Mathf.FloorToInt(Roll(x, z, 12) * 4f);
                     bool turned = Mathf.RoundToInt(yaw / 90f) % 2 == 1;
                     // A tile's top a hair below the floor's collider top at the joints of rooms and corridors.
@@ -133,14 +136,24 @@ namespace Phazeless.Dungeon
                 var spot = alongX ? new Vector2(t, a.Center.y) : new Vector2(a.Center.x, t);
                 if (NearDoor(spot, 2.4f)) continue;
                 float r = Roll(spot.x, spot.y, 31);
+                // The dark look: torches are its light, so more of them, and fewer banners.
+                if (_dark) r = r < 0.5f ? r * 0.6f : r;
                 if (r > 0.55f) continue;
                 var local = new Vector3(spot.x - a.Center.x + normal.x * face, 0f, spot.y - a.Center.y + normal.y * face);
                 float yaw = Mathf.Atan2(normal.x, normal.y) * Mathf.Rad2Deg;
                 if (r < 0.3f)
-                    Put(pivot, "torch_mounted", local + new Vector3(0f, 1.35f, 0f), Vector3.one * 0.9f, yaw);
+                {
+                    var torch = Put(pivot, "torch_mounted", local + new Vector3(0f, 1.35f, 0f), Vector3.one * 0.9f, yaw, _dark ? Fire : null);
+                    if (_dark)
+                    {
+                        DarkAtmosphere.NoShadows(torch);
+                        DarkAtmosphere.Torch(pivot, local + new Vector3(normal.x * 0.75f, 2.15f, normal.y * 0.75f));
+                    }
+                }
                 else
                 {
-                    string[] banners = { "banner_red", "banner_patternA_red", "banner_shield_red", "banner_thin_red", "banner_brown" };
+                    string[] banners = _dark ? new[] { "banner_brown", "banner_thin_red", "banner_brown" }
+                        : new[] { "banner_red", "banner_patternA_red", "banner_shield_red", "banner_thin_red", "banner_brown" };
                     var banner = banners[Mathf.Min(banners.Length - 1, Mathf.FloorToInt(Roll(spot.x, spot.y, 32) * banners.Length))];
                     // Its back is 0.38 m in front of its pivot, its top 3.7 m up: hung from under the wall's top.
                     float sc = 0.55f;
@@ -206,6 +219,14 @@ namespace Phazeless.Dungeon
             // Torchlight rather than daylight.
             light.color = new Color(1f, 0.82f, 0.62f);
             light.intensity = 1.8f;
+            if (_dark)
+            {
+                // Only what the torches throw about the room: dim, warm, falling off before the walls.
+                light.color = new Color(1f, 0.7f, 0.45f);
+                light.intensity = 0.38f;
+                light.range *= 0.75f;
+                light.transform.position += Vector3.down * 1.5f;
+            }
             if (_layout != null) Furnish(go.transform, room);
             return go;
         }

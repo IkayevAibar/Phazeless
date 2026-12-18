@@ -7,19 +7,24 @@ namespace Phazeless.Looks
     /// <summary>
     /// Which look the game has: the KayKit models (CC0, Assets/_Phazeless/ThirdParty/KayKit) or
     /// the old primitives. Only looks: every collider, body, mass and joint is the same either way.
-    /// The built game shows KayKit unless started with <see cref="PrimitiveOption"/>; the editor
-    /// (tests, measurements) shows the primitives unless started with <see cref="KayKitOption"/>
-    /// or a test sets <see cref="KayKitOn"/>. Batch players (the smoke test) build KayKit too.
+    /// The KayKit look comes dark (<see cref="DarkOn"/>: torchlight, a grim grade, muted materials,
+    /// human proportions) unless started with <see cref="BrightOption"/>, which is the KayKit look
+    /// as it was first made, for comparing.
+    /// The built game shows the dark KayKit look unless started with <see cref="PrimitiveOption"/>
+    /// or <see cref="BrightOption"/>; the editor (tests, measurements) shows the primitives unless
+    /// started with <see cref="KayKitOption"/> (dark) or <see cref="BrightOption"/>, or a test sets
+    /// <see cref="KayKitOn"/>. Batch players (the smoke test) build KayKit too.
     /// </summary>
     public static class Look
     {
         public const string PrimitiveOption = "-phazelessPrimitiveLook";
         public const string KayKitOption = "-phazelessKayKitLook";
+        public const string BrightOption = "-phazelessBrightLook";
 
-        static bool? _kayKit;
+        static bool? _kayKit, _dark;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => _kayKit = null;
+        static void ResetStatics() { _kayKit = null; _dark = null; }
 
         /// <summary>True: what is built from now on wears the KayKit models. Set by tests; null-reset on entering Play mode.</summary>
         public static bool KayKitOn
@@ -32,12 +37,29 @@ namespace Phazeless.Looks
             set => _kayKit = value;
         }
 
+        /// <summary>
+        /// True: the KayKit look is on and dark (see <see cref="DarkAtmosphere"/>); false with the
+        /// primitives or the bright KayKit look. Setting it (tests) does not turn KayKit on.
+        /// </summary>
+        public static bool DarkOn
+        {
+            get
+            {
+                if (!_dark.HasValue) _dark = DecideDark(System.Environment.GetCommandLineArgs());
+                return _dark.Value && KayKitOn;
+            }
+            set => _dark = value;
+        }
+
         public static bool Decide(string[] args, bool editor)
         {
             if (System.Array.IndexOf(args, PrimitiveOption) >= 0) return false;
-            if (System.Array.IndexOf(args, KayKitOption) >= 0) return KayKit.Present;
+            if (System.Array.IndexOf(args, KayKitOption) >= 0 || System.Array.IndexOf(args, BrightOption) >= 0) return KayKit.Present;
             return !editor && KayKit.Present;
         }
+
+        /// <summary>Whether a KayKit look would be the dark one: unless <see cref="BrightOption"/> is given.</summary>
+        public static bool DecideDark(string[] args) => System.Array.IndexOf(args, BrightOption) < 0;
     }
 
     /// <summary>
@@ -85,18 +107,63 @@ namespace Phazeless.Looks
 
         static Texture Texture(string pack, string name) => Resources.Load<Texture2D>("KayKit/" + pack + "/" + name);
 
-        /// <summary>One shared material per atlas and tint. White: the atlas as it is.</summary>
-        public static Material Material(string pack, string texture, Color? tint = null)
+        /// <summary>What a material is on, for the dark look's grade (<see cref="Look.DarkOn"/>); the bright look ignores it.</summary>
+        public enum Surface { Stone, Shade, Body, Steel, Fire }
+
+        public const string GrimShaderPath = "Shaders/PhazelessGrim";
+
+        /// <summary>One shared material per atlas and tint (and, in the dark look, surface). White: the atlas as it is.</summary>
+        public static Material Material(string pack, string texture, Color? tint = null, Surface surface = Surface.Stone)
         {
             var c = tint ?? Color.white;
-            string key = $"{pack}/{texture}/{ColorUtility.ToHtmlStringRGBA(c)}";
+            bool dark = Look.DarkOn;
+            string key = $"{pack}/{texture}/{ColorUtility.ToHtmlStringRGBA(c)}" + (dark ? "/dark/" + surface : "");
             if (Materials.TryGetValue(key, out var mat) && mat != null) return mat;
-            var b = RuntimeMaterials.Base;
-            mat = new Material(b) { name = "KayKit " + texture, color = c, mainTexture = Texture(pack, texture) };
-            // The packs are matte: the base's smoothness makes them look wet.
-            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.12f);
+            var grim = dark ? Resources.Load<Shader>(GrimShaderPath) : null;
+            if (grim != null && grim.isSupported)
+            {
+                mat = new Material(grim) { name = "KayKit grim " + texture, color = c, mainTexture = Texture(pack, texture) };
+                Grade(mat, surface);
+            }
+            else
+            {
+                var b = RuntimeMaterials.Base;
+                mat = new Material(b) { name = "KayKit " + texture, color = dark ? c * new Color(0.6f, 0.6f, 0.62f) : c, mainTexture = Texture(pack, texture) };
+                // The packs are matte: the base's smoothness makes them look wet.
+                if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.12f);
+            }
             Materials[key] = mat;
             return mat;
+        }
+
+        /// <summary>A plain colour in the grim shader (stone, iron: no atlas); the base's material where the shader cannot be had. The caller owns it.</summary>
+        public static Material Plain(Color c, Surface surface)
+        {
+            var grim = Resources.Load<Shader>(GrimShaderPath);
+            if (grim == null || !grim.isSupported) return RuntimeMaterials.Create(c * new Color(0.6f, 0.6f, 0.62f));
+            var mat = new Material(grim) { name = "Grim " + surface, color = c };
+            Grade(mat, surface);
+            return mat;
+        }
+
+        /// <summary>The dark look's settings of the grim shader for each surface.</summary>
+        static void Grade(Material m, Surface s)
+        {
+            // Saturation, brightness, steel, world grime, its scale, edges, grime low on walls, glow, smoothness.
+            void Set(float sat, float dark, float metal, float noise, float scale, float edge, float low, float fire, float smooth)
+            {
+                m.SetFloat("_Saturation", sat); m.SetFloat("_Darken", dark); m.SetFloat("_Metal", metal);
+                m.SetFloat("_Noise", noise); m.SetFloat("_NoiseScale", scale); m.SetFloat("_Edge", edge);
+                m.SetFloat("_Low", low); m.SetFloat("_Fire", fire); m.SetFloat("_Smooth", smooth);
+            }
+            switch (s)
+            {
+                case Surface.Stone: Set(0.4f, 0.62f, 0f, 0.8f, 1.1f, 0.25f, 0.7f, 0f, 0.1f); break;
+                case Surface.Shade: Set(0.35f, 0.46f, 0f, 0.8f, 1.1f, 0.25f, 0.7f, 0f, 0.08f); break;
+                case Surface.Body: Set(0.5f, 0.78f, 0.9f, 0f, 1f, 0.45f, 0f, 0f, 0.14f); break;
+                case Surface.Steel: Set(0.45f, 0.75f, 1f, 0f, 1f, 0.3f, 0f, 0f, 0.15f); break;
+                case Surface.Fire: Set(0.5f, 0.38f, 0.6f, 0.3f, 2f, 0.2f, 0f, 3f, 0.1f); break;
+            }
         }
 
         /// <summary>

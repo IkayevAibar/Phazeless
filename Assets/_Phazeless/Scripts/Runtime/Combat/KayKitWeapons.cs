@@ -44,8 +44,11 @@ namespace Phazeless.Combat
         /// <summary>A plain colour, as matte as the packs' atlases.</summary>
         public static Material Plain(Color c)
         {
-            var m = Phazeless.Core.RuntimeMaterials.Create(c);
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.12f);
+            bool dark = Look.DarkOn;
+            var m = Phazeless.Core.RuntimeMaterials.Create(dark ? c * new Color(0.62f, 0.62f, 0.64f) : c);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", dark ? 0.32f : 0.12f);
+            // Dull iron: a little metal, no shine to speak of (there is no sky to reflect).
+            if (dark && m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.35f);
             return m;
         }
 
@@ -73,7 +76,7 @@ namespace Phazeless.Combat
             holder.transform.SetParent(weapon, false);
             holder.transform.localPosition = new Vector3(0f, 0f, f.GripZ);
             holder.transform.localRotation = ModelToWeapon;
-            var model = KayKit.Spawn(f.Pack, f.Model, KayKit.Material(f.Pack, f.Texture), holder.transform);
+            var model = KayKit.Spawn(f.Pack, f.Model, KayKit.Material(f.Pack, f.Texture, null, KayKit.Surface.Steel), holder.transform);
             if (model == null) { Object.Destroy(holder); return; }
             // Its size about its grip, in its own axes (Y along it, X across the edge, Z its thickness).
             var b = KayKit.LocalBounds(model, holder.transform);
@@ -91,7 +94,7 @@ namespace Phazeless.Combat
             holder.transform.localScale = new Vector3(1f / size.x, 1f / size.y, 1f / size.z);
             var inner = new GameObject("Fit");
             inner.transform.SetParent(holder.transform, false);
-            var model = KayKit.Spawn(KayKit.Adventurers, "shield_square", KayKit.Material(KayKit.Adventurers, KayKit.KnightTexture), inner.transform);
+            var model = KayKit.Spawn(KayKit.Adventurers, "shield_square", KayKit.Material(KayKit.Adventurers, KayKit.KnightTexture, null, KayKit.Surface.Steel), inner.transform);
             if (model == null) { Object.Destroy(holder); return; }
             var b = KayKit.LocalBounds(model, inner.transform);
             // Its face looks along +Z as the board's; a little thicker than the board, for its rim and boss.

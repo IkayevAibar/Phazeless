@@ -291,6 +291,7 @@ namespace Phazeless.Dungeon
             _light.range = 4f;
             _light.intensity = 1.6f;
             _light.shadows = LightShadows.None;
+            Phazeless.Looks.DarkAtmosphere.Signal(_light);
         }
 
         void Update()
@@ -365,6 +366,7 @@ namespace Phazeless.Dungeon
             _light.range = 5f;
             _light.intensity = 2f;
             _light.shadows = LightShadows.None;
+            Phazeless.Looks.DarkAtmosphere.Signal(_light);
         }
 
         void Update()

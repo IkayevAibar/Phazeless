@@ -50,6 +50,7 @@ namespace Phazeless.Feedback
             g._intensity = ring ? 3f : 2.5f;
             g._light.intensity = 0f;
             g._light.shadows = LightShadows.None;
+            Phazeless.Looks.DarkAtmosphere.Signal(g._light); // a warning: never dropped among the torches
             Alive++;
             return g;
         }

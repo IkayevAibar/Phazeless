@@ -164,7 +164,8 @@ namespace Phazeless.Dungeon
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.32f, 0.31f, 0.34f);
-            if (FindAnyObjectByType<Light>() == null)
+            if (Phazeless.Looks.Look.DarkOn) Phazeless.Looks.DarkAtmosphere.Scene();
+            else if (FindAnyObjectByType<Light>() == null)
             {
                 var sun = new GameObject("Sun").AddComponent<Light>();
                 sun.type = LightType.Directional;
@@ -189,6 +190,7 @@ namespace Phazeless.Dungeon
                 FollowCamera = cam.GetComponent<FollowCamera>();
                 if (FollowCamera == null) FollowCamera = cam.gameObject.AddComponent<FollowCamera>();
             }
+            if (Phazeless.Looks.Look.DarkOn) Phazeless.Looks.DarkAtmosphere.Camera(FollowCamera.GetComponent<Camera>());
             var cutaway = FollowCamera.GetComponent<WallCutaway>();
             if (cutaway == null) cutaway = FollowCamera.gameObject.AddComponent<WallCutaway>();
 

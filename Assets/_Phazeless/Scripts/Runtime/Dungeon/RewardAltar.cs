@@ -66,6 +66,7 @@ namespace Phazeless.Dungeon
             _light.range = 4.5f;
             _light.intensity = 2.2f;
             _light.shadows = LightShadows.None;
+            Phazeless.Looks.DarkAtmosphere.Signal(_light);
             Show(false);
         }
 
