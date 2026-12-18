@@ -79,7 +79,7 @@ namespace Phazeless.Looks
         /// <item>players: the knight, the first in bright steel with a red crest, the others with their colour on the plate, cloth and crest;</item>
         /// <item>the dummy and the duel's second autopilot (the only people who are not players): the warrior, his coat in their red;</item>
         /// <item>the brute: the knight bigger (as its bones are broader), rusted and dirty, no crest; the warden: bigger, blackened with a purple cast, a dark red crest;</item>
-        /// <item>the skeleton: the skeleton, bone-coloured; the ghoul: the skeleton a little smaller, dark and rotten green (its ragdoll stoops already);</item>
+        /// <item>the skeleton: the skeleton, pale bone, bright (thin bones read poorly from above in the dark); the ghoul: the skeleton a little smaller, dark and rotten green (its ragdoll stoops already);</item>
         /// <item>elites: gold.</item>
         /// </list>
         /// From what every peer knows of the body (its kind and colours): nothing more goes over the wire.
@@ -116,10 +116,10 @@ namespace Phazeless.Looks
                     c = Knight(new Color(0.85f, 0.78f, 0.7f), new Color(0.65f, 0.55f, 0.45f), Color.white, false, 0.65f, 0.95f, size);
                     break;
                 case EnemyKind.Ghoul:
-                    c = new RigBody.Choice { Rig = Rig.Skeleton, Tints = new[] { new Color(0.62f, 0.7f, 0.48f) }, Bright = 0.75f, Size = size };
+                    c = new RigBody.Choice { Rig = Rig.Skeleton, Tints = new[] { new Color(0.7f, 0.8f, 0.55f) }, Bright = 0.95f, Size = size };
                     break;
                 default:
-                    c = new RigBody.Choice { Rig = Rig.Skeleton, Tints = new[] { new Color(0.95f, 0.93f, 0.86f) }, Bright = 0.9f, Size = size };
+                    c = new RigBody.Choice { Rig = Rig.Skeleton, Tints = new[] { new Color(1f, 0.97f, 0.9f) }, Bright = 1.25f, Size = size };
                     break;
             }
             if (elite)
