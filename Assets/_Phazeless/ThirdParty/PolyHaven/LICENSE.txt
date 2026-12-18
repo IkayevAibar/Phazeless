@@ -1,0 +1,31 @@
+	Poly Haven (https://polyhaven.com)
+
+	Downloaded: 2026-12-18
+
+			------------------------------
+
+	License: (Creative Commons Zero, CC0)
+	http://creativecommons.org/publicdomain/zero/1.0/
+	https://polyhaven.com/license ("Our assets are all licensed as CC0")
+
+	You may use these assets in personal and commercial projects.
+	Credit is not required (but appreciated).
+
+			------------------------------
+
+	Textures (https://polyhaven.com/a/<name>), 2K maps downscaled to 1024 px;
+	kept: colour (diff), OpenGL normal (nor_gl), AO/roughness/metal (arm):
+		castle_brick_07
+		cobblestone_floor_001
+		old_planks_02
+		rusty_metal_04
+
+	Models (https://polyhaven.com/a/<name>), the 2K glTF; the .gltf and
+	.bin as downloaded (their texture links point at files not kept here),
+	textures downscaled to 1024 px (the lantern's to 512, its glass not kept;
+	Barrel_01's own textures not kept: they show a red drum with hazard signs):
+		Barrel_01
+		wooden_crate_01
+		wooden_lantern_01
+		stone_fire_pit
+		large_iron_gate

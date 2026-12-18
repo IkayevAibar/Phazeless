@@ -32,6 +32,15 @@ namespace Phazeless.Dungeon
         /// <summary>A torch in the dark look: its flame glows.</summary>
         Material Fire => _fire != null ? _fire : (_fire = KayKit.Material(P, KayKit.DungeonTexture, Color.white, KayKit.Surface.Fire));
 
+        /// <summary>
+        /// The dark look's real surfaces (<see cref="PolyHaven"/>, CC0) on the KayKit pieces; in any
+        /// other look, or where they are missing, the KayKit material in the second argument.
+        /// </summary>
+        Material Real(PolyHaven.Use use, Material otherwise) =>
+            _dark ? PolyHaven.For(use, use == PolyHaven.Use.Wood || use == PolyHaven.Use.LooseWood || use == PolyHaven.Use.Torch ? KayKit.Atlas(P, KayKit.DungeonTexture) : null) ?? otherwise : otherwise;
+        Material WallStone => Real(PolyHaven.Use.Wall, Stone);
+        Material Wood => Real(PolyHaven.Use.Wood, Stone);
+
         public void Begin(DungeonLayout layout)
         {
             _layout = layout;
@@ -73,6 +82,27 @@ namespace Phazeless.Dungeon
             var pivot = Pivot(parent, room < 0 ? "Corridor Floor" : "Floor", area.Center);
             int nx = Mathf.Max(1, Mathf.CeilToInt(area.Width / Tile - 0.01f)), nz = Mathf.Max(1, Mathf.CeilToInt(area.Depth / Tile - 0.01f));
             float sx = area.Width / nx, sz = area.Depth / nz;
+            var real = _dark ? PolyHaven.For(room < 0 ? PolyHaven.Use.CorridorFloor : PolyHaven.Use.Floor) : null;
+            if (real != null)
+            {
+                // The dark look: flat slabs of real cobbles, a tile's size each (a light lights at
+                // most 8 objects' worth: no room-sized slab), the top at the collider's (corridors
+                // a hair lower where they meet a room). The pack's tiles would show their own
+                // chamfered joints through the cobbles.
+                for (int i = 0; i < nx; i++)
+                    for (int j = 0; j < nz; j++)
+                    {
+                        float x = area.MinX + (i + 0.5f) * sx, z = area.MinZ + (j + 0.5f) * sz;
+                        var slab = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        slab.name = "Slab";
+                        Object.DestroyImmediate(slab.GetComponent<Collider>());
+                        slab.transform.SetParent(pivot.transform, false);
+                        slab.transform.localPosition = new Vector3(x - area.Center.x, -0.1f - (room < 0 ? 0.004f : 0f), z - area.Center.y);
+                        slab.transform.localScale = new Vector3(sx, 0.2f, sz);
+                        slab.GetComponent<Renderer>().sharedMaterial = real;
+                    }
+                return pivot;
+            }
             var mat = room < 0 ? Dim : Stone;
             for (int i = 0; i < nx; i++)
                 for (int j = 0; j < nz; j++)
@@ -103,13 +133,27 @@ namespace Phazeless.Dungeon
             float h = height + (alongX ? 0.01f : 0f);
             int n = Mathf.Max(1, Mathf.RoundToInt(length / WallModel));
             float piece = length / n;
+            // The dark look: plain blocks of real brick, a wall model's length each (the pack's
+            // wall has chunky moulded bricks that fight the real ones).
+            var brick = _dark ? PolyHaven.For(PolyHaven.Use.Wall) : null;
             for (int k = 0; k < n; k++)
             {
                 float along = -length * 0.5f + (k + 0.5f) * piece;
                 var at = alongX ? new Vector3(along, 0f, 0f) : new Vector3(0f, 0f, along);
+                if (brick != null)
+                {
+                    var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    block.name = "Brick";
+                    Object.DestroyImmediate(block.GetComponent<Collider>());
+                    block.transform.SetParent(pivot.transform, false);
+                    block.transform.localPosition = at + new Vector3(0f, h * 0.5f, 0f);
+                    block.transform.localScale = alongX ? new Vector3(piece, h, thick) : new Vector3(thick, h, piece);
+                    block.GetComponent<Renderer>().sharedMaterial = brick;
+                    continue;
+                }
                 var world = new Vector2(a.Center.x + at.x, a.Center.y + at.z);
                 string model = Roll(world.x, world.y, 21) < 0.18f ? "wall_cracked" : "wall";
-                Put(pivot.transform, model, at, new Vector3(piece / WallModel, h / WallModel, thick), alongX ? 0f : 90f);
+                Put(pivot.transform, model, at, new Vector3(piece / WallModel, h / WallModel, thick), alongX ? 0f : 90f, WallStone);
             }
             if (wall.Kind == SolidKind.Wall && wall.Room >= 0) Hang(pivot.transform, wall, height);
             return pivot;
@@ -143,7 +187,7 @@ namespace Phazeless.Dungeon
                 float yaw = Mathf.Atan2(normal.x, normal.y) * Mathf.Rad2Deg;
                 if (r < 0.3f)
                 {
-                    var torch = Put(pivot, "torch_mounted", local + new Vector3(0f, 1.35f, 0f), Vector3.one * 0.9f, yaw, _dark ? Fire : null);
+                    var torch = Put(pivot, "torch_mounted", local + new Vector3(0f, 1.35f, 0f), Vector3.one * 0.9f, yaw, _dark ? Real(PolyHaven.Use.Torch, Fire) : null);
                     if (_dark)
                     {
                         DarkAtmosphere.NoShadows(torch);
@@ -174,7 +218,7 @@ namespace Phazeless.Dungeon
         {
             var a = pillar.Area;
             var pivot = Pivot(parent, "Pillar", a.Center);
-            Put(pivot.transform, "pillar", Vector3.zero, new Vector3(a.Width / 1.5f, (height + 0.01f) / WallModel, a.Depth / 1.5f));
+            Put(pivot.transform, "pillar", Vector3.zero, new Vector3(a.Width / 1.5f, (height + 0.01f) / WallModel, a.Depth / 1.5f), 0f, WallStone);
             return pivot;
         }
 
@@ -191,7 +235,7 @@ namespace Phazeless.Dungeon
                     ? new Vector2(side < 0 ? leaf.MinX - off : leaf.MaxX + off, leaf.Center.y)
                     : new Vector2(leaf.Center.x, side < 0 ? leaf.MinZ - off : leaf.MaxZ + off);
                 var p = Pivot(root.transform, "Post", at);
-                Put(p.transform, "pillar", Vector3.zero, new Vector3(post / 1.5f, (height + 0.2f) / WallModel, post / 1.5f));
+                Put(p.transform, "pillar", Vector3.zero, new Vector3(post / 1.5f, (height + 0.2f) / WallModel, post / 1.5f), 0f, WallStone);
                 var cut = p.AddComponent<CutawayVisual>();
                 cut.Init(new Bounds(new Vector3(at.x, (height + 0.2f) * 0.5f, at.y), new Vector3(post, height + 0.2f, post)), height + 0.2f, PrimitiveDungeonModules.CutHeight + 0.1f);
             }
@@ -204,13 +248,25 @@ namespace Phazeless.Dungeon
             var a = door.Leaf;
             bool spansX = Directions.AlongZ(door.Direction);
             float width = spansX ? a.Width : a.Depth, thick = spansX ? a.Depth : a.Width;
+            // The dark look: Poly Haven's iron gate (2.95 m wide, 2.92 m high, a few centimetres
+            // thick) stretched to the doorway, a little thicker so it reads from above.
+            if (_dark && PolyHaven.Present)
+            {
+                var holder = new GameObject(PolyHaven.Gate);
+                holder.transform.SetParent(pivot.transform, false);
+                holder.transform.localRotation = Quaternion.Euler(0f, spansX ? 0f : 90f, 0f);
+                holder.transform.localScale = new Vector3(width / 2.95f, height / 2.92f, Mathf.Clamp(thick / 0.1f, 1f, 2.5f));
+                if (PolyHaven.Spawn(PolyHaven.Gate, holder.transform) != null) return pivot;
+                Object.Destroy(holder);
+            }
             // A barred gate that sinks into the floor: the pack's gated wall, cut to the doorway.
             Put(pivot.transform, "wall_gated", Vector3.zero, new Vector3(width / WallModel, height / WallModel, thick), spansX ? 0f : 90f);
             return pivot;
         }
 
+        /// <summary>A pushable crate: the pack's box (in the dark look in real planks and iron, projected from the box so they stay on it when it is kicked).</summary>
         public GameObject Crate(Transform parent, float size) =>
-            Put(parent, "box_small", new Vector3(0f, -size * 0.5f, 0f), Vector3.one * size);
+            Put(parent, "box_small", new Vector3(0f, -size * 0.5f, 0f), Vector3.one * size, 0f, Real(PolyHaven.Use.LooseWood, Stone));
 
         public GameObject RoomLight(Transform parent, RoomLayout room)
         {
@@ -249,15 +305,81 @@ namespace Phazeless.Dungeon
                 if (Roll(spot.x, spot.y, 41) > 0.6f || !Free(room, spot)) continue;
                 int k = Mathf.Min(kinds.Length - 1, Mathf.FloorToInt(Roll(spot.x, spot.y, 42) * kinds.Length));
                 float yaw = Roll(spot.x, spot.y, 43) * 360f;
-                Put(props.transform, kinds[k], new Vector3(spot.x, 0f, spot.y), Vector3.one * scales[k], yaw);
+                if (_dark && PolyHaven.Present) DarkProp(props.transform, spot, yaw, Roll(spot.x, spot.y, 42));
+                else Put(props.transform, kinds[k], new Vector3(spot.x, 0f, spot.y), Vector3.one * scales[k], yaw);
                 // Sometimes a second thing beside it, along the longer wall.
                 if (Roll(spot.x, spot.y, 44) < 0.45f)
                 {
                     var beside = spot + (r.Width > r.Depth ? new Vector2(into.x, 0f) : new Vector2(0f, into.y)) * 0.75f;
-                    if (Free(room, beside)) Put(props.transform, "barrel_small", new Vector3(beside.x, 0f, beside.y), Vector3.one * 0.5f, yaw * 1.7f);
+                    if (Free(room, beside)) Put(props.transform, "barrel_small", new Vector3(beside.x, 0f, beside.y), Vector3.one * 0.5f, yaw * 1.7f, _dark ? Wood : null);
                 }
             }
         }
+
+        /// <summary>
+        /// The dark look's thing in a corner (<paramref name="roll"/> picks it): Poly Haven crates,
+        /// a stone fire pit with embers, a lantern, the iron drum, or the pack's barrels and keg in
+        /// real wood and iron; rubble in cobbles, candles as they are. No collider, as every prop here.
+        /// </summary>
+        void DarkProp(Transform parent, Vector2 spot, float yaw, float roll)
+        {
+            var at = new Vector3(spot.x, 0f, spot.y);
+            GameObject Prop(string model, float scale, float turn)
+            {
+                var holder = new GameObject(model);
+                holder.transform.SetParent(parent, false);
+                holder.transform.localPosition = at;
+                holder.transform.localRotation = Quaternion.Euler(0f, turn, 0f);
+                holder.transform.localScale = Vector3.one * scale;
+                PolyHaven.Spawn(model, holder.transform, model == PolyHaven.Drum ? PolyHaven.For(PolyHaven.Use.Iron) : null);
+                return holder;
+            }
+            if (roll < 0.14f) Put(parent, "barrel_small", at, Vector3.one * 0.55f, yaw, Wood);
+            else if (roll < 0.24f) Put(parent, "barrel_small_stack", at, Vector3.one * 0.45f, yaw, Wood);
+            else if (roll < 0.36f) Prop(PolyHaven.Crate, 1f, yaw);
+            else if (roll < 0.48f)
+            {
+                // Two crates, the upper one turned a little.
+                Prop(PolyHaven.Crate, 1f, yaw);
+                Prop(PolyHaven.Crate, 0.92f, yaw + 12f + 20f * roll).transform.localPosition += new Vector3(0f, 0.325f, 0f);
+            }
+            else if (roll < 0.56f) Put(parent, "keg", at, Vector3.one * 0.4f, yaw, Wood);
+            else if (roll < 0.64f) Put(parent, "rubble_half", at, Vector3.one * 0.24f, yaw, PolyHaven.For(PolyHaven.Use.Rubble));
+            else if (roll < 0.72f)
+            {
+                // A fire pit (1.45 m across as scanned) with embers in it and their light.
+                var pit = Prop(PolyHaven.FirePit, 0.55f, yaw);
+                pit.transform.localPosition += new Vector3(0f, 0.1f, 0f);
+                var embers = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Object.DestroyImmediate(embers.GetComponent<Collider>());
+                embers.name = "Embers";
+                embers.transform.SetParent(parent, false);
+                embers.transform.localPosition = at + new Vector3(0f, 0.03f, 0f);
+                embers.transform.localScale = new Vector3(0.5f, 0.1f, 0.5f);
+                embers.GetComponent<Renderer>().sharedMaterial = Embers;
+                embers.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                DarkAtmosphere.Torch(parent, at + new Vector3(0f, 0.6f, 0f), 1.5f, 4.5f);
+            }
+            else if (roll < 0.82f)
+            {
+                // A lantern on the floor, lit: a small light of its own, no shadows.
+                Prop(PolyHaven.Lantern, 1.3f, yaw);
+                var l = new GameObject("Lantern Light").AddComponent<Light>();
+                l.transform.SetParent(parent, false);
+                l.transform.localPosition = at + new Vector3(0f, 0.3f, 0f);
+                l.type = LightType.Point;
+                l.color = DarkAtmosphere.FireColor;
+                l.intensity = 1f;
+                l.range = 3f;
+                l.shadows = LightShadows.None;
+            }
+            else if (roll < 0.9f) Prop(PolyHaven.Drum, 1f, yaw);
+            else Put(parent, "candle_triple", at, Vector3.one * 0.7f, yaw);
+        }
+
+        Material _embers;
+        /// <summary>Glowing coals (the grim shader's flame glow).</summary>
+        Material Embers => _embers != null ? _embers : (_embers = KayKit.Plain(new Color(1f, 0.45f, 0.12f), KayKit.Surface.Fire));
 
         /// <summary>No collider stops anybody here: only where nobody needs to go or stand.</summary>
         bool Free(RoomLayout room, Vector2 p)
