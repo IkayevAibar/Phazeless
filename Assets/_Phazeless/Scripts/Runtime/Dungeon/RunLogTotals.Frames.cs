@@ -13,12 +13,17 @@ namespace Phazeless.Dungeon
             /// <summary>Quarter-millisecond buckets up to 250 ms; the last one holds everything longer.</summary>
             public const float Bucket = 0.00025f;
             readonly int[] _hist = new int[1001];
-            public int Count, Over25, Over50, HitStops;
+            public int Count, Over25, Over50, HitStops, Missed;
             public float Seconds, Worst, HitStopSeconds;
+            /// <summary>The longest frame of the floor's first second (it is built and shown then: RunLog.LoadingSeconds), kept apart.</summary>
+            public float LoadingWorst;
 
-            public void Add(float dt, bool hitStop, int newHitStops)
+            public void AddLoading(float dt) { if (dt > LoadingWorst) LoadingWorst = dt; }
+
+            public void Add(float dt, bool hitStop, int newHitStops, bool missed = false)
             {
                 Count++;
+                if (missed) Missed++;
                 Seconds += dt;
                 if (dt > Worst) Worst = dt;
                 if (dt > 0.025f) Over25++;
@@ -60,14 +65,14 @@ namespace Phazeless.Dungeon
         void FramesText(StringBuilder sb)
         {
             if (FramesPerFloor.Count == 0) return;
-            sb.Append("\nКадры (вне меню, по часам): этаж | в среднем к/с | худший 1 % кадров, мс | самый долгий, мс | дольше 25 мс | дольше 50 мс | стоп-кадров (секунд)\n");
+            sb.Append("\nКадры (вне меню, по часам): этаж | в среднем к/с | худший 1 % кадров, мс | самый долгий, мс | пропустили обновление экрана | дольше 25 мс | дольше 50 мс | стоп-кадров (секунд) | первая секунда этажа: самый долгий кадр, мс\n");
             foreach (var pair in FramesPerFloor)
             {
                 var f = pair.Value;
                 sb.Append("  ").Append(pair.Key.ToString(CultureInfo.InvariantCulture)).Append(" | ").Append(N(f.Fps)).Append(" | ").Append(N(1000f * f.WorstPercent, 1))
-                  .Append(" | ").Append(N(1000f * f.Worst, 1)).Append(" | ").Append(f.Over25.ToString(CultureInfo.InvariantCulture))
+                  .Append(" | ").Append(N(1000f * f.Worst, 1)).Append(" | ").Append(f.Missed.ToString(CultureInfo.InvariantCulture)).Append(" | ").Append(f.Over25.ToString(CultureInfo.InvariantCulture))
                   .Append(" | ").Append(f.Over50.ToString(CultureInfo.InvariantCulture)).Append(" | ").Append(f.HitStops.ToString(CultureInfo.InvariantCulture))
-                  .Append(" (").Append(N(f.HitStopSeconds, 1)).Append(")\n");
+                  .Append(" (").Append(N(f.HitStopSeconds, 1)).Append(") | ").Append(N(1000f * f.LoadingWorst, 1)).Append('\n');
             }
         }
     }

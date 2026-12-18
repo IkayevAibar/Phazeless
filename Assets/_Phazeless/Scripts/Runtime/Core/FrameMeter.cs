@@ -1,3 +1,4 @@
+using Unity.Profiling;
 using UnityEngine;
 #if PHAZELESS_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
@@ -25,6 +26,12 @@ namespace Phazeless.Core
         public static int LastSteps { get; private set; }
         /// <summary>Time.frameCount of the frame <see cref="LastSeconds"/> was read in.</summary>
         public static int LastFrame { get; private set; } = -1;
+        /// <summary>Milliseconds of the main thread, the render thread and the GPU for a recent frame (FrameTimingManager: a few frames late; NaN where the platform does not tell).</summary>
+        public static float LastCpuMs { get; private set; } = float.NaN;
+        public static float LastRenderMs { get; private set; } = float.NaN;
+        public static float LastGpuMs { get; private set; } = float.NaN;
+        /// <summary>Bytes of managed memory allocated in the last frame (-1: unknown).</summary>
+        public static long LastAllocBytes { get; private set; } = -1;
         /// <summary>Whether the counter in the corner shows.</summary>
         public static bool Shown;
 
@@ -35,6 +42,8 @@ namespace Phazeless.Core
         float _shownFps, _shownWorstMs;
         GUIStyle _style;
         readonly GUIContent _text = new GUIContent();
+        readonly FrameTiming[] _timings = new FrameTiming[1];
+        ProfilerRecorder _alloc;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -43,6 +52,8 @@ namespace Phazeless.Core
             LastSeconds = 0f;
             LastSteps = 0;
             LastFrame = -1;
+            LastCpuMs = LastRenderMs = LastGpuMs = float.NaN;
+            LastAllocBytes = -1;
             Shown = false;
         }
 
@@ -66,6 +77,10 @@ namespace Phazeless.Core
 
         void Awake() => useGUILayout = false;
 
+        void OnEnable() => _alloc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+
+        void OnDisable() => _alloc.Dispose();
+
         void FixedUpdate() => _steps++;
 
         void Update()
@@ -74,6 +89,15 @@ namespace Phazeless.Core
             LastSteps = _steps;
             LastFrame = Time.frameCount;
             _steps = 0;
+            LastAllocBytes = _alloc.Valid ? _alloc.LastValue : -1;
+            FrameTimingManager.CaptureFrameTimings();
+            if (FrameTimingManager.GetLatestTimings(1, _timings) > 0)
+            {
+                var ft = _timings[0];
+                LastCpuMs = ft.cpuMainThreadFrameTime > 0 ? (float)ft.cpuMainThreadFrameTime : float.NaN;
+                LastRenderMs = ft.cpuRenderThreadFrameTime > 0 ? (float)ft.cpuRenderThreadFrameTime : float.NaN;
+                LastGpuMs = ft.gpuFrameTime > 0 ? (float)ft.gpuFrameTime : float.NaN;
+            }
 
             if (TogglePressed()) Shown = !Shown;
             float now = Time.unscaledTime;
@@ -86,7 +110,10 @@ namespace Phazeless.Core
                 _secondFrames = 0;
                 _secondWorst = 0f;
                 _secondBegan = now;
-                if (Shown) _text.text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} fps   worst {1:0.0} ms", _shownFps, _shownWorstMs);
+                if (Shown)
+                    _text.text = float.IsNaN(LastGpuMs)
+                        ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} fps   worst {1:0.0} ms", _shownFps, _shownWorstMs)
+                        : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} fps   worst {1:0.0} ms   cpu {2:0.0} gpu {3:0.0}", _shownFps, _shownWorstMs, LastCpuMs, LastGpuMs);
             }
         }
 

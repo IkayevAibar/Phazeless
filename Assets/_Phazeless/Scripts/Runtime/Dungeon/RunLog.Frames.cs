@@ -25,9 +25,11 @@ namespace Phazeless.Dungeon
         {
             public readonly List<float> Times = new List<float>(1024);
             public float Sum, Worst;
-            public int WorstSteps = -1, Over25, Over50, HitStops;
+            public int WorstSteps = -1, Over25, Over50, HitStops, Missed;
             public float HitStopSeconds;
             public int Gc;
+            public double Cpu, Render, Gpu, Alloc;
+            public int CpuN, RenderN, GpuN, AllocN;
             public float[] Sorted = new float[1024];
 
             public void Clear()
@@ -35,12 +37,21 @@ namespace Phazeless.Dungeon
                 Times.Clear();
                 Sum = Worst = HitStopSeconds = 0f;
                 WorstSteps = -1;
-                Over25 = Over50 = HitStops = Gc = 0;
+                Over25 = Over50 = HitStops = Gc = Missed = 0;
+                Cpu = Render = Gpu = Alloc = 0;
+                CpuN = RenderN = GpuN = AllocN = 0;
             }
         }
 
         readonly FrameWindow _frames = new FrameWindow();
         int _lastGcCount = -1, _lastHitStops = -1, _frameRead = -1;
+        /// <summary>A frame longer than this missed at least one refresh of the screen (1.5 of its periods).</summary>
+        float _missedOver = 1.5f / 60f;
+        /// <summary>The floor whose frames are counted, and until when (real time) its frames are its loading.</summary>
+        int _framesFloor = -1;
+        float _loadingUntil;
+        /// <summary>Real seconds after a floor begins whose frames count as its loading, not its play.</summary>
+        public const float LoadingSeconds = 1f;
 
         void FramesOpen()
         {
@@ -51,6 +62,7 @@ namespace Phazeless.Dungeon
             FrameMeter.Ensure();
             var l = Line("display");
             var rate = Screen.currentResolution.refreshRateRatio;
+            _missedOver = 1.5f / (rate.value > 1.0 ? (float)rate.value : 60f);
             l.Int("vsync", QualitySettings.vSyncCount).Int("target_fps", Application.targetFrameRate).Num("refresh_hz", (float)rate.value, 1)
              .Str("quality", QualitySettings.names.Length > QualitySettings.GetQualityLevel() ? QualitySettings.names[QualitySettings.GetQualityLevel()] : null)
              .Num("fixed_dt", Time.fixedDeltaTime, 4).Int("w", Screen.width).Int("h", Screen.height).Str("mode", Screen.fullScreenMode.ToString())
@@ -79,15 +91,28 @@ namespace Phazeless.Dungeon
             if (dt > w.Worst) { w.Worst = dt; w.WorstSteps = steps; }
             if (dt > 0.025f) w.Over25++;
             if (dt > 0.05f) w.Over50++;
+            if (dt > _missedOver) w.Missed++;
             w.Gc += gc;
             w.HitStops += newStops;
             if (HitStop.Holding) w.HitStopSeconds += dt;
+            if (fromMeter)
+            {
+                if (!float.IsNaN(FrameMeter.LastCpuMs)) { w.Cpu += FrameMeter.LastCpuMs; w.CpuN++; }
+                if (!float.IsNaN(FrameMeter.LastRenderMs)) { w.Render += FrameMeter.LastRenderMs; w.RenderN++; }
+                if (!float.IsNaN(FrameMeter.LastGpuMs)) { w.Gpu += FrameMeter.LastGpuMs; w.GpuN++; }
+                if (FrameMeter.LastAllocBytes >= 0) { w.Alloc += FrameMeter.LastAllocBytes; w.AllocN++; }
+            }
 
             if (menu) return;
-            Totals.Frames(Totals.Current != null ? Totals.Current.Number : 0).Add(dt, HitStop.Holding, newStops);
+            int floor = Totals.Current != null ? Totals.Current.Number : 0;
+            if (floor != _framesFloor) { _framesFloor = floor; _loadingUntil = Time.realtimeSinceStartup + LoadingSeconds; }
+            bool loading = Time.realtimeSinceStartup < _loadingUntil;
+            var tally = Totals.Frames(floor);
+            if (loading) tally.AddLoading(dt);
+            else tally.Add(dt, HitStop.Holding, newStops, dt > _missedOver);
             if (dt > HitchSeconds)
             {
-                Line("hitch").Num("ms", dt * 1000f, 1).Int("steps", steps).Int("gc", gc).Bool("hitstop", HitStop.Holding).Str("mode", CombatNow() ? "combat" : "walk");
+                Line("hitch").Num("ms", dt * 1000f, 1).Bool("loading", loading).Int("steps", steps).Int("gc", gc).Bool("hitstop", HitStop.Holding).Str("mode", CombatNow() ? "combat" : "walk");
                 Write();
             }
         }
@@ -105,7 +130,12 @@ namespace Phazeless.Dungeon
                 Array.Sort(w.Sorted, 0, n);
                 float p99 = w.Sorted[Mathf.Clamp(Mathf.CeilToInt(0.99f * n) - 1, 0, n - 1)];
                 l.Num("avg_ms", 1000f * w.Sum / n, 2).Num("p99_ms", 1000f * p99, 2).Num("worst_ms", 1000f * w.Worst, 2).Int("worst_steps", w.WorstSteps)
-                 .Int("over25", w.Over25).Int("over50", w.Over50);
+                 .Int("missed", w.Missed).Int("over25", w.Over25).Int("over50", w.Over50);
+                // Where the time goes (averages over the frames that tell; missing where the platform does not).
+                if (w.CpuN > 0) l.Num("cpu_ms", (float)(w.Cpu / w.CpuN), 2);
+                if (w.RenderN > 0) l.Num("render_ms", (float)(w.Render / w.RenderN), 2);
+                if (w.GpuN > 0) l.Num("gpu_ms", (float)(w.Gpu / w.GpuN), 2);
+                if (w.AllocN > 0) l.Num("alloc_kb", (float)(w.Alloc / w.AllocN / 1024.0), 2);
             }
             l.Int("gc", w.Gc).Int("hitstops", w.HitStops).Num("hitstop_s", w.HitStopSeconds, 3).EndObj();
             w.Clear();
