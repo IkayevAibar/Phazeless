@@ -89,7 +89,8 @@ namespace Phazeless.Tests
             for (int seed = 1; seed <= 200 && !coopCard; seed++)
                 foreach (var card in RewardOffers.Make(Context(seed, coop: true)))
                     coopCard |= card.Kind == RewardKind.Upgrade && Upgrades.Of(card.Upgrade).CoopOnly;
-            Assert.IsTrue(coopCard, "the co-op card is never offered in co-op");
+            // (No card is co-op only since 19 December: "Верная рука" was cut with the other plain numbers.)
+            if (System.Array.Exists(Upgrades.All, u => u.CoopOnly)) Assert.IsTrue(coopCard, "the co-op card is never offered in co-op");
             for (int seed = 1; seed <= 40; seed++)
                 foreach (var card in RewardOffers.Make(Context(seed, committed: false)))
                 {
