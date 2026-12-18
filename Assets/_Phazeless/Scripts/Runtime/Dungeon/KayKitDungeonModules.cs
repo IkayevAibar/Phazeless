@@ -39,6 +39,8 @@ namespace Phazeless.Dungeon
         Material Real(PolyHaven.Use use, Material otherwise) =>
             _dark ? PolyHaven.For(use, use == PolyHaven.Use.Wood || use == PolyHaven.Use.LooseWood || use == PolyHaven.Use.Torch ? KayKit.Atlas(P, KayKit.DungeonTexture) : null) ?? otherwise : otherwise;
         Material WallStone => Real(PolyHaven.Use.Wall, Stone);
+        /// <summary>The dark look has the modular dungeon set (walls, portcullis, sconces, posts, alcoves).</summary>
+        bool Set => _dark && DungeonSet.Present;
         Material Wood => Real(PolyHaven.Use.Wood, Stone);
 
         public void Begin(DungeonLayout layout)
@@ -136,6 +138,14 @@ namespace Phazeless.Dungeon
             // The dark look: plain blocks of real brick, a wall model's length each (the pack's
             // wall has chunky moulded bricks that fight the real ones).
             var brick = _dark ? PolyHaven.For(PolyHaven.Use.Wall) : null;
+            // With the modular set: its wall pieces (a carved face, about 2 m long), two back to
+            // back so both sides of the wall have one, and a brick cap over the top between them.
+            int setPieces = Set ? Mathf.Max(1, Mathf.RoundToInt(length / DungeonSet.WallSize.x)) : 0;
+            if (setPieces > 0 && WallFaces(pivot.transform, alongX, length, thick, h, setPieces, brick))
+            {
+                if (wall.Kind == SolidKind.Wall && wall.Room >= 0) Hang(pivot.transform, wall, height);
+                return pivot;
+            }
             for (int k = 0; k < n; k++)
             {
                 float along = -length * 0.5f + (k + 0.5f) * piece;
@@ -157,6 +167,46 @@ namespace Phazeless.Dungeon
             }
             if (wall.Kind == SolidKind.Wall && wall.Room >= 0) Hang(pivot.transform, wall, height);
             return pivot;
+        }
+
+        /// <summary>
+        /// The set's wall faces along a wall's length: <paramref name="count"/> pieces on each side,
+        /// their fronts outwards, each half the wall's thickness deep, and a cap on top. False if the
+        /// set could not be had (nothing is left behind).
+        /// </summary>
+        bool WallFaces(Transform pivot, bool alongX, float length, float thick, float h, int count, Material cap)
+        {
+            float piece = length / count;
+            var size = new Vector3(piece, h, thick * 0.5f);
+            var made = new List<GameObject>();
+            for (int k = 0; k < count; k++)
+            {
+                float along = -length * 0.5f + (k + 0.5f) * piece;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    // Front outwards: +z for side +1 along x; turned 90 degrees for walls along z.
+                    var at = alongX ? new Vector3(along, 0f, side * thick * 0.25f) : new Vector3(side * thick * 0.25f, 0f, along);
+                    float yaw = alongX ? (side > 0 ? 0f : 180f) : (side > 0 ? 90f : 270f);
+                    var face = DungeonSet.Fit(DungeonSet.Wall, pivot, at, size, DungeonSet.WallSize, yaw);
+                    if (face == null)
+                    {
+                        foreach (var m in made) Object.Destroy(m);
+                        return false;
+                    }
+                    made.Add(face);
+                }
+            }
+            if (cap != null)
+            {
+                var top = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                top.name = "Cap";
+                Object.DestroyImmediate(top.GetComponent<Collider>());
+                top.transform.SetParent(pivot, false);
+                top.transform.localPosition = new Vector3(0f, h - 0.03f, 0f);
+                top.transform.localScale = alongX ? new Vector3(length, 0.06f, thick * 0.98f) : new Vector3(thick * 0.98f, 0.06f, length);
+                top.GetComponent<Renderer>().sharedMaterial = cap;
+            }
+            return true;
         }
 
         /// <summary>A torch or a banner on the room's side of an outer wall, here and there, never over a doorway.</summary>
@@ -185,7 +235,8 @@ namespace Phazeless.Dungeon
                 if (r > 0.55f) continue;
                 var local = new Vector3(spot.x - a.Center.x + normal.x * face, 0f, spot.y - a.Center.y + normal.y * face);
                 float yaw = Mathf.Atan2(normal.x, normal.y) * Mathf.Rad2Deg;
-                if (r < 0.3f)
+                if (r < 0.3f && Set && SetTorch(pivot, local, normal)) { }
+                else if (r < 0.3f)
                 {
                     var torch = Put(pivot, "torch_mounted", local + new Vector3(0f, 1.35f, 0f), Vector3.one * 0.9f, yaw, _dark ? Real(PolyHaven.Use.Torch, Fire) : null);
                     if (_dark)
@@ -194,6 +245,7 @@ namespace Phazeless.Dungeon
                         DarkAtmosphere.Torch(pivot, local + new Vector3(normal.x * 0.75f, 2.15f, normal.y * 0.75f));
                     }
                 }
+                else if (Set && Roll(spot.x, spot.y, 33) < 0.6f && SetAlcove(pivot, local, normal)) { }
                 else
                 {
                     string[] banners = _dark ? new[] { "banner_brown", "banner_thin_red", "banner_brown" }
@@ -207,6 +259,57 @@ namespace Phazeless.Dungeon
             }
         }
 
+        /// <summary>
+        /// The set's wall sconce (an iron ring on a bracket, the bracket on the wall) with a flame
+        /// in it, and the torch's light where it always was.
+        /// </summary>
+        bool SetTorch(Transform pivot, Vector3 local, Vector2 normal)
+        {
+            // The sconce's bracket is its +z end: turned to the wall.
+            float yaw = Mathf.Atan2(-normal.x, -normal.y) * Mathf.Rad2Deg;
+            var n3 = new Vector3(normal.x, 0f, normal.y);
+            var sconce = DungeonSet.Fit(DungeonSet.Torch, pivot, local + n3 * 0.34f + new Vector3(0f, 1.55f, 0f), Vector3.one, Vector3.one, yaw);
+            if (sconce == null) return false;
+            DarkAtmosphere.NoShadows(sconce);
+            var flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Object.DestroyImmediate(flame.GetComponent<Collider>());
+            flame.name = "Flame";
+            flame.transform.SetParent(sconce.transform, false);
+            flame.transform.localPosition = new Vector3(0f, 0.52f, -0.12f);
+            flame.transform.localScale = new Vector3(0.16f, 0.3f, 0.16f);
+            var r = flame.GetComponent<Renderer>();
+            r.sharedMaterial = Flame;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            DarkAtmosphere.Torch(pivot, local + new Vector3(normal.x * 0.75f, 2.15f, normal.y * 0.75f));
+            return true;
+        }
+
+        /// <summary>The set's alcove on the wall, its front to the room, with candles on its sill and their small light.</summary>
+        bool SetAlcove(Transform pivot, Vector3 local, Vector2 normal)
+        {
+            float yaw = Mathf.Atan2(normal.x, normal.y) * Mathf.Rad2Deg;
+            var n3 = new Vector3(normal.x, 0f, normal.y);
+            var alcove = DungeonSet.Fit(DungeonSet.Alcove, pivot, local + n3 * (DungeonSet.AlcoveSize.z * 0.5f), DungeonSet.AlcoveSize, DungeonSet.AlcoveSize, yaw);
+            if (alcove == null) return false;
+            var candles = DungeonSet.Fit(DungeonSet.Candle, alcove.transform, new Vector3(0f, CandleSill, 0.08f), new Vector3(0.6f, 0.26f, 0.14f), new Vector3(0.756f, 0.259f, 0.173f));
+            var l = new GameObject("Candle Light").AddComponent<Light>();
+            l.transform.SetParent(pivot, false);
+            l.transform.localPosition = local + n3 * 0.45f + new Vector3(0f, CandleSill + 0.35f, 0f);
+            l.type = LightType.Point;
+            l.color = DarkAtmosphere.FireColor;
+            l.intensity = 0.7f;
+            l.range = 2.6f;
+            l.shadows = LightShadows.None;
+            return true;
+        }
+
+        /// <summary>Metres: the ledge under the alcove's arch, where its candles stand.</summary>
+        const float CandleSill = 1.42f;
+
+        Material _flame;
+        /// <summary>A sconce's flame (the grim shader's flame glow).</summary>
+        Material Flame => _flame != null ? _flame : (_flame = KayKit.Plain(new Color(1f, 0.6f, 0.2f), KayKit.Surface.Fire));
+
         bool NearDoor(Vector2 p, float within)
         {
             foreach (var d in _layout.Doors)
@@ -218,8 +321,44 @@ namespace Phazeless.Dungeon
         {
             var a = pillar.Area;
             var pivot = Pivot(parent, "Pillar", a.Center);
+            // With the set: a square stone pillar, a wall face on each side (their edge pilasters
+            // make its corners) and a cap. (The set's own post is a slim timber: on the door posts.)
+            if (Set && PillarFaces(pivot.transform, a.Width, a.Depth, height + 0.01f)) return pivot;
             Put(pivot.transform, "pillar", Vector3.zero, new Vector3(a.Width / 1.5f, (height + 0.01f) / WallModel, a.Depth / 1.5f), 0f, WallStone);
             return pivot;
+        }
+
+        /// <summary>Four of the set's wall faces round a pillar's box, fronts outwards, and a cap. False (nothing left) if the set cannot be had.</summary>
+        bool PillarFaces(Transform pivot, float width, float depth, float h)
+        {
+            const float skin = 0.12f;
+            var made = new List<GameObject>();
+            for (int i = 0; i < 4; i++)
+            {
+                bool alongX = i < 2;
+                float side = i % 2 == 0 ? 1f : -1f;
+                var at = alongX ? new Vector3(0f, 0f, side * (depth * 0.5f - skin * 0.5f)) : new Vector3(side * (width * 0.5f - skin * 0.5f), 0f, 0f);
+                float yaw = alongX ? (side > 0 ? 0f : 180f) : (side > 0 ? 90f : 270f);
+                var face = DungeonSet.Fit(DungeonSet.Wall, pivot, at, new Vector3(alongX ? width : depth, h, skin), DungeonSet.WallSize, yaw);
+                if (face == null)
+                {
+                    foreach (var m in made) Object.Destroy(m);
+                    return false;
+                }
+                made.Add(face);
+            }
+            var cap = PolyHaven.For(PolyHaven.Use.Wall);
+            if (cap != null)
+            {
+                var top = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                top.name = "Cap";
+                Object.DestroyImmediate(top.GetComponent<Collider>());
+                top.transform.SetParent(pivot, false);
+                top.transform.localPosition = new Vector3(0f, h - 0.03f, 0f);
+                top.transform.localScale = new Vector3(width * 0.98f, 0.06f, depth * 0.98f);
+                top.GetComponent<Renderer>().sharedMaterial = cap;
+            }
+            return true;
         }
 
         public GameObject DoorFrame(Transform parent, DoorLayout door, float height)
@@ -235,7 +374,8 @@ namespace Phazeless.Dungeon
                     ? new Vector2(side < 0 ? leaf.MinX - off : leaf.MaxX + off, leaf.Center.y)
                     : new Vector2(leaf.Center.x, side < 0 ? leaf.MinZ - off : leaf.MaxZ + off);
                 var p = Pivot(root.transform, "Post", at);
-                Put(p.transform, "pillar", Vector3.zero, new Vector3(post / 1.5f, (height + 0.2f) / WallModel, post / 1.5f), 0f, WallStone);
+                if (Set && DungeonSet.Fit(DungeonSet.Pillar, p.transform, Vector3.zero, new Vector3(post, height + 0.2f, post), DungeonSet.PillarSize) != null) { }
+                else Put(p.transform, "pillar", Vector3.zero, new Vector3(post / 1.5f, (height + 0.2f) / WallModel, post / 1.5f), 0f, WallStone);
                 var cut = p.AddComponent<CutawayVisual>();
                 cut.Init(new Bounds(new Vector3(at.x, (height + 0.2f) * 0.5f, at.y), new Vector3(post, height + 0.2f, post)), height + 0.2f, PrimitiveDungeonModules.CutHeight + 0.1f);
             }
@@ -248,6 +388,21 @@ namespace Phazeless.Dungeon
             var a = door.Leaf;
             bool spansX = Directions.AlongZ(door.Direction);
             float width = spansX ? a.Width : a.Depth, thick = spansX ? a.Depth : a.Width;
+            // The dark look with the set: its portcullis (1 m wide as made), three side by side across
+            // the 3 m doorway so the bars keep their spacing, stretched to its height.
+            if (Set)
+            {
+                var holder = new GameObject(DungeonSet.Portcullis);
+                holder.transform.SetParent(pivot.transform, false);
+                holder.transform.localRotation = Quaternion.Euler(0f, spansX ? 0f : 90f, 0f);
+                int bays = Mathf.Max(1, Mathf.RoundToInt(width / DungeonSet.PortcullisSize.x));
+                bool ok = true;
+                for (int b = 0; b < bays && ok; b++)
+                    ok = DungeonSet.Fit(DungeonSet.Portcullis, holder.transform, new Vector3(-width * 0.5f + (b + 0.5f) * width / bays, 0f, 0f),
+                        new Vector3(width / bays, height, Mathf.Min(thick, DungeonSet.PortcullisSize.z * 1.5f)), DungeonSet.PortcullisSize) != null;
+                if (ok) return pivot;
+                Object.Destroy(holder);
+            }
             // The dark look: Poly Haven's iron gate (2.95 m wide, 2.92 m high, a few centimetres
             // thick) stretched to the doorway, a little thicker so it reads from above.
             if (_dark && PolyHaven.Present)

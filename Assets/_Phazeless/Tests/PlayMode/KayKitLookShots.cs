@@ -115,6 +115,75 @@ namespace Phazeless.Tests
             }
         }
 
+        /// <summary>The modular dungeon set's pieces as made, side by side on cobbles, lit by torches (only in the dark look).</summary>
+        [UnityTest]
+        public IEnumerator DungeonSetPieces()
+        {
+            if (!Look.DarkOn || !DungeonSet.Present) { Assert.Ignore("dark look with the dungeon set only"); yield break; }
+            var root = new GameObject("Dungeon set");
+            _made.Add(root);
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.SetParent(root.transform, false);
+            floor.transform.localPosition = new Vector3(0f, -0.1f, 0f);
+            floor.transform.localScale = new Vector3(14f, 0.2f, 8f);
+            floor.GetComponent<Renderer>().sharedMaterial = PolyHaven.For(PolyHaven.Use.Floor);
+            float x = -5.5f;
+            foreach (var piece in new[] { DungeonSet.Wall, "Door", DungeonSet.Alcove, DungeonSet.Portcullis, DungeonSet.Pillar, DungeonSet.Torch, DungeonSet.Candle })
+            {
+                var holder = new GameObject(piece);
+                holder.transform.SetParent(root.transform, false);
+                holder.transform.localPosition = new Vector3(x, 0f, 1.5f);
+                DungeonSet.Spawn(piece, holder.transform);
+                x += piece == DungeonSet.Wall || piece == "Door" ? 2.2f : 1.4f;
+            }
+            DarkAtmosphere.Torch(root.transform, new Vector3(-3f, 2.4f, -0.5f), 2.6f, 10f).shadows = LightShadows.Soft;
+            DarkAtmosphere.Torch(root.transform, new Vector3(2.5f, 2.4f, -0.5f), 2.6f, 10f);
+            yield return null;
+            Shoot("set-front", new Vector3(0f, 1.2f, 1.5f), 12f, 0f, 10f);
+            Shoot("set-back", new Vector3(0f, 1.2f, 1.5f), 12f, 180f, 10f);
+            Shoot("set-game", new Vector3(0f, 0.5f, 1f), 55f, 0f, 12f);
+            Shoot("set-top", new Vector3(0f, 0.5f, 1.5f), 89f, 0f, 12f);
+        }
+
+        /// <summary>The floor of seed 12 close up: the first room's doors (closed, as built), a wall with its torches, a pillar if there is one.</summary>
+        [UnityTest]
+        public IEnumerator CloseUp()
+        {
+            Look.KayKitOn = true;
+            var layout = DungeonGenerator.Generate(12, DungeonParameters.Default);
+            var world = DungeonBuilder.Build(layout, new KayKitDungeonModules(), null);
+            yield return null;
+            yield return new WaitForSeconds(0.5f);
+            int n = 0;
+            foreach (var d in layout.Doors)
+            {
+                if (n >= 2) break;
+                var leaf = d.Leaf.Center;
+                var from = d.InFrontOf - leaf;
+                float yaw = Mathf.Atan2(-from.x, -from.y) * Mathf.Rad2Deg;
+                Shoot($"door{n}", new Vector3(leaf.x, 1.2f, leaf.y), 30f, yaw, 6f);
+                n++;
+            }
+            var room = layout.Rooms[0].Interior;
+            Shoot("wall", new Vector3(room.Center.x, 1.2f, room.MaxZ), 25f, 0f, 7f);
+            foreach (var s in layout.Solids)
+                if (s.Kind == SolidKind.Pillar)
+                {
+                    Shoot("pillar", new Vector3(s.Area.Center.x, 1.2f, s.Area.Center.y), 30f, 30f, 5f);
+                    break;
+                }
+            // The dark look's wall alcove, if the floor has one.
+            foreach (var t in world.GetComponentsInChildren<Transform>())
+                if (t.name == "Alcove")
+                {
+                    var f = t.forward;
+                    Shoot("alcove", t.position + Vector3.up * 1f, 20f, Mathf.Atan2(-f.x, -f.z) * Mathf.Rad2Deg, 3.5f);
+                    break;
+                }
+            Object.Destroy(world.gameObject);
+            yield return null;
+        }
+
         [UnityTest]
         public IEnumerator Weapons()
         {
