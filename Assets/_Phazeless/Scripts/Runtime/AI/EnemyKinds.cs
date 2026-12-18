@@ -277,6 +277,8 @@ namespace Phazeless.AI
         /// <summary>What it wears besides: once the bones are there.</summary>
         public static void Adorn(ActiveRagdoll ragdoll, EnemyKind kind)
         {
+            // The KayKit model is the kind's look: the ornaments were made for the primitive bones.
+            if (ragdoll.GetComponent<Phazeless.Looks.KayKitBody>() != null) return;
             foreach (var o in Of(kind).Ornaments)
             {
                 var bone = ragdoll.Part(o.On);

@@ -62,6 +62,11 @@ namespace Phazeless.Combat
             var iron = RuntimeMaterials.Create(new Color(0.45f, 0.46f, 0.48f));
             var go = Piece(parent, "Shield", PrimitiveType.Cube, wood);
             go.transform.localScale = tuning.Size;
+            if (Phazeless.Looks.Look.KayKitOn)
+            {
+                KayKitWeapons.DressShield(go, tuning.Size);
+                return go;
+            }
             // The rim and the boss are to look at only.
             foreach (float side in new[] { -1f, 1f })
             {

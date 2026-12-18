@@ -183,7 +183,7 @@ namespace Phazeless.Dungeon
             FloorStarting?.Invoke(this, floor);
             Floor = floor;
             Layout = layout;
-            if (Modules == null) Modules = new PrimitiveDungeonModules();
+            if (Modules == null) Modules = Phazeless.Looks.Look.KayKitOn ? new KayKitDungeonModules() : (IDungeonModules)new PrimitiveDungeonModules();
             World = DungeonBuilder.Build(Layout, Modules, transform);
             Nav = new DungeonNavGrid(Layout, doorsClosed: true);
             // The enemies walk round hazards (they can still be shoved onto them).

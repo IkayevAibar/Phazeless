@@ -78,6 +78,11 @@ namespace Phazeless.AI
                 var arm = ragdoll.Part(BodyPartId.UpperArmR);
                 var band = SwordBuilder.Visual(arm.transform, "Elite Band", PrimitiveType.Cylinder, new Vector3(0f, -0.1f, 0f), new Vector3(0.11f, 0.025f, 0.11f), Quaternion.identity, Crest, false);
                 band.layer = arm.gameObject.layer;
+                if (ragdoll.TryGetComponent<Phazeless.Looks.KayKitBody>(out var model))
+                {
+                    model.Fit(crest.transform, BodyPartId.Head);
+                    model.Fit(band.transform, BodyPartId.UpperArmR);
+                }
             }
             string text = trait != EliteTrait.None ? Name(kind, trait) : kind == EnemyKind.Brute ? "Громила" : null;
             if (text == null || ragdoll.GetComponent<EnemyNameplate>() != null) return;

@@ -54,6 +54,7 @@ namespace Phazeless.Dungeon
             var world = root.AddComponent<DungeonWorld>();
             world.Layout = layout;
             world.Modules = modules;
+            modules.Begin(layout);
 
             var colliders = new GameObject("Colliders").transform;
             colliders.SetParent(root.transform, false);
