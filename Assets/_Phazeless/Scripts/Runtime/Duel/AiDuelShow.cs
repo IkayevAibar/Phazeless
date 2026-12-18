@@ -104,7 +104,9 @@ namespace Phazeless.Duel
             if (dark)
             {
                 Phazeless.Looks.DarkAtmosphere.Camera(cam);
-                cam.GetComponent<Phazeless.Looks.Lantern>().Height = 1.8f;
+                var lantern = cam.GetComponent<Phazeless.Looks.Lantern>();
+                lantern.Height = 1.8f;
+                lantern.Intensity = 1.4f;
             }
 
             new GameObject("Health HUD").AddComponent<HealthDebugHud>();

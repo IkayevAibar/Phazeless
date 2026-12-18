@@ -14,7 +14,9 @@ namespace Phazeless.Tests
 {
     /// <summary>
     /// The KayKit look is only a look: the same floor, the same enemy with the same weapon,
-    /// shield and armour, built in either look, have the same colliders, bodies and joints.
+    /// shield and armour, built in either look, have the same colliders, bodies and joints;
+    /// in the KayKit look's dark version (torches, the grim materials, human proportions) and its
+    /// bright one alike.
     /// </summary>
     public class KayKitLookPlayModeTests
     {
@@ -26,7 +28,29 @@ namespace Phazeless.Tests
             foreach (var g in _made) if (g != null) Object.Destroy(g);
             _made.Clear();
             Look.KayKitOn = false;
+            Look.DarkOn = true;
             yield return null;
+        }
+
+        [Test]
+        public void Look_Switches_PickTheLook()
+        {
+            Assume.That(KayKit.Present, "the KayKit packs are not in the project");
+            // The built game: dark KayKit unless told otherwise.
+            Assert.IsTrue(Look.Decide(new string[0], false));
+            Assert.IsTrue(Look.DecideDark(new string[0]));
+            Assert.IsFalse(Look.Decide(new[] { Look.PrimitiveOption }, false));
+            Assert.IsTrue(Look.Decide(new[] { Look.BrightOption }, false));
+            Assert.IsFalse(Look.DecideDark(new[] { Look.BrightOption }));
+            // The editor: primitives unless told otherwise; either KayKit switch turns KayKit on.
+            Assert.IsFalse(Look.Decide(new string[0], true));
+            Assert.IsTrue(Look.Decide(new[] { Look.KayKitOption }, true));
+            Assert.IsTrue(Look.DecideDark(new[] { Look.KayKitOption }));
+            Assert.IsTrue(Look.Decide(new[] { Look.BrightOption }, true));
+            // Dark is only ever a KayKit look's.
+            Look.KayKitOn = false;
+            Look.DarkOn = true;
+            Assert.IsFalse(Look.DarkOn);
         }
 
         static string F(Vector3 v) => string.Format(CultureInfo.InvariantCulture, "({0:F4},{1:F4},{2:F4})", v.x, v.y, v.z);
@@ -61,9 +85,10 @@ namespace Phazeless.Tests
         }
 
         [UnityTest]
-        public IEnumerator KayKit_Floor_HasTheSamePhysics_AndLooksDoNotCollide()
+        public IEnumerator KayKit_Floor_HasTheSamePhysics_AndLooksDoNotCollide([Values] bool dark)
         {
             Assume.That(KayKit.Present, "the KayKit packs are not in the project");
+            Look.DarkOn = dark;
             var layout = DungeonGenerator.Generate(12, DungeonParameters.Default);
             var lists = new List<string>[2];
             for (int i = 0; i < 2; i++)
@@ -86,9 +111,10 @@ namespace Phazeless.Tests
         }
 
         [UnityTest]
-        public IEnumerator KayKit_Bodies_HaveTheSamePhysics_AndShowTheModel([Values(EnemyKind.Skeleton, EnemyKind.Ghoul, EnemyKind.Brute, EnemyKind.Warden)] EnemyKind kind)
+        public IEnumerator KayKit_Bodies_HaveTheSamePhysics_AndShowTheModel([Values(EnemyKind.Skeleton, EnemyKind.Ghoul, EnemyKind.Brute, EnemyKind.Warden)] EnemyKind kind, [Values] bool dark)
         {
             Assume.That(KayKit.Present, "the KayKit packs are not in the project");
+            Look.DarkOn = dark;
             var lists = new List<string>[2];
             for (int i = 0; i < 2; i++)
             {
@@ -125,9 +151,10 @@ namespace Phazeless.Tests
         }
 
         [UnityTest]
-        public IEnumerator KayKit_EveryWeapon_HasTheSameColliders([Values] bool shield)
+        public IEnumerator KayKit_EveryWeapon_HasTheSameColliders([Values] bool shield, [Values] bool dark)
         {
             Assume.That(KayKit.Present, "the KayKit packs are not in the project");
+            Look.DarkOn = dark;
             foreach (var spec in Weapons.All)
             {
                 if (spec.Nothing) continue;

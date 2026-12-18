@@ -108,7 +108,7 @@ namespace Phazeless.Looks
         static Texture Texture(string pack, string name) => Resources.Load<Texture2D>("KayKit/" + pack + "/" + name);
 
         /// <summary>What a material is on, for the dark look's grade (<see cref="Look.DarkOn"/>); the bright look ignores it.</summary>
-        public enum Surface { Stone, Shade, Body, Steel, Fire }
+        public enum Surface { Stone, Shade, Body, Bone, Steel, Fire }
 
         public const string GrimShaderPath = "Shaders/PhazelessGrim";
 
@@ -155,12 +155,15 @@ namespace Phazeless.Looks
                 m.SetFloat("_Saturation", sat); m.SetFloat("_Darken", dark); m.SetFloat("_Metal", metal);
                 m.SetFloat("_Noise", noise); m.SetFloat("_NoiseScale", scale); m.SetFloat("_Edge", edge);
                 m.SetFloat("_Low", low); m.SetFloat("_Fire", fire); m.SetFloat("_Smooth", smooth);
+                // People's pale plate is steel too; a skeleton's pale grey is bone.
+                m.SetFloat("_MetalMax", s == Surface.Bone ? 0.72f : 0.95f);
             }
             switch (s)
             {
                 case Surface.Stone: Set(0.4f, 0.62f, 0f, 0.8f, 1.1f, 0.25f, 0.7f, 0f, 0.1f); break;
                 case Surface.Shade: Set(0.35f, 0.46f, 0f, 0.8f, 1.1f, 0.25f, 0.7f, 0f, 0.08f); break;
                 case Surface.Body: Set(0.5f, 0.78f, 0.9f, 0f, 1f, 0.45f, 0f, 0f, 0.14f); break;
+                case Surface.Bone: Set(0.5f, 0.78f, 0.9f, 0f, 1f, 0.45f, 0f, 0f, 0.14f); break;
                 case Surface.Steel: Set(0.45f, 0.75f, 1f, 0f, 1f, 0.3f, 0f, 0f, 0.15f); break;
                 case Surface.Fire: Set(0.5f, 0.38f, 0.6f, 0.3f, 2f, 0.2f, 0f, 3f, 0.1f); break;
             }

@@ -70,7 +70,7 @@ namespace Phazeless.Looks
             var holder = new GameObject("KayKit Body");
             holder.transform.SetParent(root, false);
             holder.transform.localScale = Vector3.one * choice.Scale;
-            var model = KayKit.Spawn(choice.Pack, choice.Model, KayKit.Material(choice.Pack, choice.Texture, choice.Tint, KayKit.Surface.Body), holder.transform);
+            var model = KayKit.Spawn(choice.Pack, choice.Model, KayKit.Material(choice.Pack, choice.Texture, choice.Tint, choice.Pack == KayKit.Skeletons ? KayKit.Surface.Bone : KayKit.Surface.Body), holder.transform);
             if (model == null) { DestroyImmediate(holder); return null; }
 
             var body = ragdoll.gameObject.AddComponent<KayKitBody>();

@@ -13,6 +13,7 @@ Shader "Phazeless/Grim"
         _Saturation ("Saturation", Range(0,1)) = 0.5
         _Darken ("Brightness", Range(0,1.5)) = 0.75
         _Metal ("Steel from grey swatches", Range(0,1)) = 0
+        _MetalMax ("Brightest grey that is steel (above: bone, cloth)", Range(0,1)) = 0.72
         _Noise ("World grime noise", Range(0,1)) = 0
         _NoiseScale ("Grime noise scale", Float) = 1.3
         _Edge ("Edge darkening", Range(0,1)) = 0.4
@@ -31,7 +32,7 @@ Shader "Phazeless/Grim"
 
         sampler2D _MainTex;
         fixed4 _Color;
-        half _Saturation, _Darken, _Metal, _Noise, _NoiseScale, _Edge, _Low, _Fire, _Smooth;
+        half _Saturation, _Darken, _Metal, _MetalMax, _Noise, _NoiseScale, _Edge, _Low, _Fire, _Smooth;
 
         struct Input
         {
@@ -86,7 +87,7 @@ Shader "Phazeless/Grim"
             // Steel: grey (a hint of blue allowed), neither black nor bone-white.
             float grey = 1.0 - saturate((sat - 0.06) * 8.0);
             float blueish = saturate((c.b - c.r + 0.03) * 12.0);
-            float mid = saturate((luma - 0.12) * 6.0) * (1.0 - saturate((luma - 0.72) * 8.0));
+            float mid = saturate((luma - 0.12) * 6.0) * (1.0 - saturate((luma - _MetalMax) * 8.0));
             float steel = _Metal * grey * mid * lerp(0.6, 1.0, blueish);
 
             // Grime: world noise on what stands still, darker near the floor on upright faces.
