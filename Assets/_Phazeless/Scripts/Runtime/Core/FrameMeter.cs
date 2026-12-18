@@ -94,9 +94,9 @@ namespace Phazeless.Core
             if (FrameTimingManager.GetLatestTimings(1, _timings) > 0)
             {
                 var ft = _timings[0];
-                LastCpuMs = ft.cpuMainThreadFrameTime > 0 ? (float)ft.cpuMainThreadFrameTime : float.NaN;
-                LastRenderMs = ft.cpuRenderThreadFrameTime > 0 ? (float)ft.cpuRenderThreadFrameTime : float.NaN;
-                LastGpuMs = ft.gpuFrameTime > 0 ? (float)ft.gpuFrameTime : float.NaN;
+                LastCpuMs = Sane(ft.cpuMainThreadFrameTime);
+                LastRenderMs = Sane(ft.cpuRenderThreadFrameTime);
+                LastGpuMs = Sane(ft.gpuFrameTime);
             }
 
             if (TogglePressed()) Shown = !Shown;
@@ -116,6 +116,9 @@ namespace Phazeless.Core
                         : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} fps   worst {1:0.0} ms   cpu {2:0.0} gpu {3:0.0}", _shownFps, _shownWorstMs, LastCpuMs, LastGpuMs);
             }
         }
+
+        /// <summary>A timing in ms, or NaN where there is none or it is nonsense (the GPU's has once read 26 million ms).</summary>
+        static float Sane(double ms) => ms > 0 && ms < 10000 ? (float)ms : float.NaN;
 
         static bool TogglePressed()
         {

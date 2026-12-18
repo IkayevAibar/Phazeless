@@ -52,6 +52,10 @@ namespace Phazeless.Dungeon
         float _loadingUntil;
         /// <summary>Real seconds after a floor begins whose frames count as its loading, not its play.</summary>
         public const float LoadingSeconds = 1f;
+        /// <summary>At most this many "hitch" lines a second (a slow machine would write one every frame).</summary>
+        public const int HitchesPerSecond = 4;
+        int _hitchesThisSecond;
+        float _hitchSecond;
 
         void FramesOpen()
         {
@@ -59,6 +63,8 @@ namespace Phazeless.Dungeon
             _lastGcCount = GC.CollectionCount(0);
             _lastHitStops = HitStop.Count;
             _frameRead = Time.frameCount;
+            _framesFloor = -1;
+            _hitchesThisSecond = 0;
             FrameMeter.Ensure();
             var l = Line("display");
             var rate = Screen.currentResolution.refreshRateRatio;
@@ -110,11 +116,18 @@ namespace Phazeless.Dungeon
             var tally = Totals.Frames(floor);
             if (loading) tally.AddLoading(dt);
             else tally.Add(dt, HitStop.Holding, newStops, dt > _missedOver);
-            if (dt > HitchSeconds)
+            if (dt > HitchSeconds && TakeHitchLine())
             {
                 Line("hitch").Num("ms", dt * 1000f, 1).Bool("loading", loading).Int("steps", steps).Int("gc", gc).Bool("hitstop", HitStop.Holding).Str("mode", CombatNow() ? "combat" : "walk");
                 Write();
             }
+        }
+
+        bool TakeHitchLine()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (now - _hitchSecond >= 1f) { _hitchSecond = now; _hitchesThisSecond = 0; }
+            return _hitchesThisSecond++ < HitchesPerSecond;
         }
 
         /// <summary>The "frame" object of a sample: the frames since the previous sample, then a new window.</summary>
