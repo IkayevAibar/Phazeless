@@ -36,6 +36,8 @@ namespace Phazeless.Menu
         {
             Phazeless.Feedback.FeedbackSettings.MuteOption,
             Phazeless.Feedback.FeedbackSettings.NoEffectsOption,
+            Phazeless.Looks.Look.PrimitiveOption,
+            Phazeless.Looks.Look.KayKitOption,
         };
 
         /// <summary>For tests: the command line the Menu scene reads instead of the process's, as if not in batch mode. Null in the game.</summary>

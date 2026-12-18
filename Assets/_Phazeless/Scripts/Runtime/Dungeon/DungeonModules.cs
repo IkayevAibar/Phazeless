@@ -16,6 +16,8 @@ namespace Phazeless.Dungeon
     /// </summary>
     public interface IDungeonModules
     {
+        /// <summary>Called first, with the whole layout, before any piece is made (for looks that depend on what is around a piece).</summary>
+        void Begin(DungeonLayout layout) { }
         /// <summary>The floor of a room (<paramref name="room"/> >= 0) or a corridor (-1), its top at y = 0.</summary>
         GameObject Floor(Transform parent, Box2 area, int room);
         GameObject Wall(Transform parent, Solid wall, float height);

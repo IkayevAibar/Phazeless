@@ -117,6 +117,18 @@ namespace Phazeless.Dungeon
         protected override void Build()
         {
             var a = Layout.Area;
+            if (Phazeless.Looks.Look.KayKitOn)
+            {
+                // The pack's spiked tile (4 m square, spikes 2 m high), pressed down to the bed's size.
+                var look = new GameObject("Bed Look");
+                look.transform.SetParent(transform, false);
+                look.transform.localScale = new Vector3(a.Width / 4f, 0.36f / 2.1f, a.Depth / 4f);
+                Phazeless.Looks.KayKit.Spawn(Phazeless.Looks.KayKit.Dungeon, "floor_tile_big_spikes",
+                    Phazeless.Looks.KayKit.Material(Phazeless.Looks.KayKit.Dungeon, Phazeless.Looks.KayKit.DungeonTexture), look.transform);
+                Cube(transform, "Bed", new Vector3(0f, 0.01f, 0f), new Vector3(a.Width, 0.02f, a.Depth), Mat(BaseColor));
+                Trigger(gameObject, new Vector3(0f, 0.3f, 0f), new Vector3(a.Width, 0.6f, a.Depth));
+                return;
+            }
             Cube(transform, "Bed", new Vector3(0f, 0.04f, 0f), new Vector3(a.Width, 0.08f, a.Depth), Mat(BaseColor));
             var spike = Mat(SpikeColor);
             int nx = Mathf.Max(2, Mathf.RoundToInt(a.Width / 0.22f)), nz = Mathf.Max(2, Mathf.RoundToInt(a.Depth / 0.22f));

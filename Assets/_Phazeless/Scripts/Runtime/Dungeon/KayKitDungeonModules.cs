@@ -1,0 +1,263 @@
+using System.Collections.Generic;
+using Phazeless.Looks;
+using UnityEngine;
+
+namespace Phazeless.Dungeon
+{
+    /// <summary>
+    /// The dungeon in the KayKit «Dungeon Remastered» models (CC0): stone tiles, brick walls,
+    /// pillars, a gate for a door, torches and banners on the walls and a few things in the
+    /// rooms' corners. Only looks, as every <see cref="IDungeonModules"/>: the colliders are the
+    /// builder's, and nothing here has one. Every model is stretched to the box the layout gives
+    /// the piece. What varies (which tile, which corner has a barrel) is decided from the layout and
+    /// the piece's place, never from a random generator, so every peer sees the same floor.
+    /// The way down stays the primitives' (<see cref="PrimitiveDungeonModules"/>): it is a signal.
+    /// </summary>
+    public sealed class KayKitDungeonModules : IDungeonModules
+    {
+        const string P = KayKit.Dungeon;
+        /// <summary>The packs' tiles are 2 m, walls 4 m long, 4 m high and 1 m thick; their tops (tiles) or bottoms (walls) at y = 0 of the model.</summary>
+        const float Tile = 2f, WallModel = 4f, TileTop = 0.05f;
+
+        readonly PrimitiveDungeonModules _primitive = new PrimitiveDungeonModules();
+        DungeonLayout _layout;
+        List<HazardLayout> _hazards;
+        Material _stone, _dim;
+
+        /// <summary>The pack's stone, a little darker and warmer: a dungeon, not a bathroom.</summary>
+        Material Stone => _stone != null ? _stone : (_stone = KayKit.Material(P, KayKit.DungeonTexture, new Color(0.86f, 0.82f, 0.78f)));
+        /// <summary>The corridors: the same stone, darker.</summary>
+        Material Dim => _dim != null ? _dim : (_dim = KayKit.Material(P, KayKit.DungeonTexture, new Color(0.66f, 0.64f, 0.63f)));
+
+        public void Begin(DungeonLayout layout)
+        {
+            _layout = layout;
+            _hazards = DungeonHazards.Make(layout);
+        }
+
+        /// <summary>A number from 0 to 1 that only depends on where something is and what it is.</summary>
+        static float Roll(float x, float z, int salt)
+        {
+            unchecked
+            {
+                uint h = (uint)Mathf.RoundToInt(x * 8f) * 73856093u ^ (uint)Mathf.RoundToInt(z * 8f) * 19349663u ^ (uint)salt * 83492791u;
+                h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+                return (h & 0xffffff) / (float)0x1000000;
+            }
+        }
+
+        static GameObject Pivot(Transform parent, string name, Vector2 at)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = new Vector3(at.x, 0f, at.y);
+            return go;
+        }
+
+        GameObject Put(Transform parent, string model, Vector3 localAt, Vector3 scale, float yaw = 0f, Material mat = null)
+        {
+            var holder = new GameObject(model);
+            holder.transform.SetParent(parent, false);
+            holder.transform.localPosition = localAt;
+            holder.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            holder.transform.localScale = scale;
+            KayKit.Spawn(P, model, mat ?? Stone, holder.transform);
+            return holder;
+        }
+
+        public GameObject Floor(Transform parent, Box2 area, int room)
+        {
+            var pivot = Pivot(parent, room < 0 ? "Corridor Floor" : "Floor", area.Center);
+            int nx = Mathf.Max(1, Mathf.CeilToInt(area.Width / Tile - 0.01f)), nz = Mathf.Max(1, Mathf.CeilToInt(area.Depth / Tile - 0.01f));
+            float sx = area.Width / nx, sz = area.Depth / nz;
+            var mat = room < 0 ? Dim : Stone;
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < nz; j++)
+                {
+                    float x = area.MinX + (i + 0.5f) * sx, z = area.MinZ + (j + 0.5f) * sz;
+                    float r = Roll(x, z, 11);
+                    // Mostly plain; some broken, a few with weeds. The decorated tile has things on it, so not on a corridor.
+                    string model = r < 0.08f ? "floor_tile_small_broken_A" : r < 0.15f ? "floor_tile_small_broken_B"
+                        : r < 0.19f ? "floor_tile_small_weeds_A" : r < 0.205f && room >= 0 ? "floor_tile_small_decorated" : "floor_tile_small";
+                    float yaw = 90f * Mathf.FloorToInt(Roll(x, z, 12) * 4f);
+                    bool turned = Mathf.RoundToInt(yaw / 90f) % 2 == 1;
+                    // A tile's top a hair below the floor's collider top at the joints of rooms and corridors.
+                    var scale = new Vector3((turned ? sz : sx) / Tile, 1f, (turned ? sx : sz) / Tile);
+                    Put(pivot.transform, model, new Vector3(x - area.Center.x, -TileTop - (room < 0 ? 0.004f : 0f), z - area.Center.y), scale, yaw, mat);
+                }
+            return pivot;
+        }
+
+        public GameObject Wall(Transform parent, Solid wall, float height)
+        {
+            var a = wall.Area;
+            var pivot = Pivot(parent, wall.Kind == SolidKind.InnerWall ? "Inner Wall" : "Wall", a.Center);
+            bool alongX = a.Width >= a.Depth;
+            float length = alongX ? a.Width : a.Depth, thick = alongX ? a.Depth : a.Width;
+            // Where two walls meet both cover the corner: the ones along x stand a centimetre out
+            // and up, so that no two faces lie in one plane and flicker.
+            if (alongX) { length += 0.02f; thick += 0.02f; }
+            float h = height + (alongX ? 0.01f : 0f);
+            int n = Mathf.Max(1, Mathf.RoundToInt(length / WallModel));
+            float piece = length / n;
+            for (int k = 0; k < n; k++)
+            {
+                float along = -length * 0.5f + (k + 0.5f) * piece;
+                var at = alongX ? new Vector3(along, 0f, 0f) : new Vector3(0f, 0f, along);
+                var world = new Vector2(a.Center.x + at.x, a.Center.y + at.z);
+                string model = Roll(world.x, world.y, 21) < 0.18f ? "wall_cracked" : "wall";
+                Put(pivot.transform, model, at, new Vector3(piece / WallModel, h / WallModel, thick), alongX ? 0f : 90f);
+            }
+            if (wall.Kind == SolidKind.Wall && wall.Room >= 0) Hang(pivot.transform, wall, height);
+            return pivot;
+        }
+
+        /// <summary>A torch or a banner on the room's side of an outer wall, here and there, never over a doorway.</summary>
+        void Hang(Transform pivot, Solid wall, float height)
+        {
+            if (_layout == null || wall.Room >= _layout.Rooms.Count) return;
+            var inside = _layout.Rooms[wall.Room].Interior;
+            var a = wall.Area;
+            bool alongX = a.Width >= a.Depth;
+            // Which way the room is from the wall.
+            Vector2 normal = alongX ? new Vector2(0f, a.Center.y < inside.Center.y ? 1f : -1f) : new Vector2(a.Center.x < inside.Center.x ? 1f : -1f, 0f);
+            float face = 0.5f * (alongX ? a.Depth : a.Width);
+            // Only along the part that faces the room.
+            float from = alongX ? Mathf.Max(a.MinX, inside.MinX) : Mathf.Max(a.MinZ, inside.MinZ);
+            float to = alongX ? Mathf.Min(a.MaxX, inside.MaxX) : Mathf.Min(a.MaxZ, inside.MaxZ);
+            if (to - from < 2.5f) return;
+            int slots = Mathf.FloorToInt((to - from) / 3.5f);
+            for (int s = 0; s < slots; s++)
+            {
+                float t = from + (to - from) * (s + 0.5f) / slots;
+                var spot = alongX ? new Vector2(t, a.Center.y) : new Vector2(a.Center.x, t);
+                if (NearDoor(spot, 2.4f)) continue;
+                float r = Roll(spot.x, spot.y, 31);
+                if (r > 0.55f) continue;
+                var local = new Vector3(spot.x - a.Center.x + normal.x * face, 0f, spot.y - a.Center.y + normal.y * face);
+                float yaw = Mathf.Atan2(normal.x, normal.y) * Mathf.Rad2Deg;
+                if (r < 0.3f)
+                    Put(pivot, "torch_mounted", local + new Vector3(0f, 1.35f, 0f), Vector3.one * 0.9f, yaw);
+                else
+                {
+                    string[] banners = { "banner_red", "banner_patternA_red", "banner_shield_red", "banner_thin_red", "banner_brown" };
+                    var banner = banners[Mathf.Min(banners.Length - 1, Mathf.FloorToInt(Roll(spot.x, spot.y, 32) * banners.Length))];
+                    // Its back is 0.38 m in front of its pivot, its top 3.7 m up: hung from under the wall's top.
+                    float sc = 0.55f;
+                    Put(pivot, banner, local - new Vector3(normal.x, 0f, normal.y) * (0.36f * sc), Vector3.one * sc, yaw)
+                        .transform.localPosition += new Vector3(0f, height - 0.12f - 3.73f * sc, 0f);
+                }
+            }
+        }
+
+        bool NearDoor(Vector2 p, float within)
+        {
+            foreach (var d in _layout.Doors)
+                if (d.Leaf.DistanceTo(p) < within) return true;
+            return false;
+        }
+
+        public GameObject Pillar(Transform parent, Solid pillar, float height)
+        {
+            var a = pillar.Area;
+            var pivot = Pivot(parent, "Pillar", a.Center);
+            Put(pivot.transform, "pillar", Vector3.zero, new Vector3(a.Width / 1.5f, (height + 0.01f) / WallModel, a.Depth / 1.5f));
+            return pivot;
+        }
+
+        public GameObject DoorFrame(Transform parent, DoorLayout door, float height)
+        {
+            var root = new GameObject("Door Frame");
+            root.transform.SetParent(parent, false);
+            var leaf = door.Leaf;
+            bool spansX = Directions.AlongZ(door.Direction);
+            const float post = 0.6f, proud = 0.02f, off = post * 0.5f - proud;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector2 at = spansX
+                    ? new Vector2(side < 0 ? leaf.MinX - off : leaf.MaxX + off, leaf.Center.y)
+                    : new Vector2(leaf.Center.x, side < 0 ? leaf.MinZ - off : leaf.MaxZ + off);
+                var p = Pivot(root.transform, "Post", at);
+                Put(p.transform, "pillar", Vector3.zero, new Vector3(post / 1.5f, (height + 0.2f) / WallModel, post / 1.5f));
+                var cut = p.AddComponent<CutawayVisual>();
+                cut.Init(new Bounds(new Vector3(at.x, (height + 0.2f) * 0.5f, at.y), new Vector3(post, height + 0.2f, post)), height + 0.2f, PrimitiveDungeonModules.CutHeight + 0.1f);
+            }
+            return root;
+        }
+
+        public GameObject DoorLeaf(Transform parent, DoorLayout door, float height)
+        {
+            var pivot = Pivot(parent, "Door Leaf", door.Leaf.Center);
+            var a = door.Leaf;
+            bool spansX = Directions.AlongZ(door.Direction);
+            float width = spansX ? a.Width : a.Depth, thick = spansX ? a.Depth : a.Width;
+            // A barred gate that sinks into the floor: the pack's gated wall, cut to the doorway.
+            Put(pivot.transform, "wall_gated", Vector3.zero, new Vector3(width / WallModel, height / WallModel, thick), spansX ? 0f : 90f);
+            return pivot;
+        }
+
+        public GameObject Crate(Transform parent, float size) =>
+            Put(parent, "box_small", new Vector3(0f, -size * 0.5f, 0f), Vector3.one * size);
+
+        public GameObject RoomLight(Transform parent, RoomLayout room)
+        {
+            var go = _primitive.RoomLight(parent, room);
+            var light = go.GetComponent<Light>();
+            // Torchlight rather than daylight.
+            light.color = new Color(1f, 0.82f, 0.62f);
+            light.intensity = 1.8f;
+            if (_layout != null) Furnish(go.transform, room);
+            return go;
+        }
+
+        /// <summary>Barrels, crates, rubble and candles in the room's corners that are out of everybody's way.</summary>
+        void Furnish(Transform parent, RoomLayout room)
+        {
+            var props = new GameObject("Props");
+            props.transform.SetParent(parent, false);
+            props.transform.position = Vector3.zero;
+            var r = room.Interior;
+            var corners = new[] { new Vector2(r.MinX, r.MinZ), new Vector2(r.MaxX, r.MinZ), new Vector2(r.MaxX, r.MaxZ), new Vector2(r.MinX, r.MaxZ) };
+            string[] kinds = { "barrel_small", "barrel_small_stack", "box_stacked", "crates_stacked", "keg", "rubble_half", "candle_triple", "barrel_large" };
+            float[] scales = { 0.55f, 0.45f, 0.28f, 0.42f, 0.4f, 0.24f, 0.7f, 0.45f };
+            for (int c = 0; c < 4; c++)
+            {
+                var corner = corners[c];
+                var into = new Vector2(corner.x == r.MinX ? 1f : -1f, corner.y == r.MinZ ? 1f : -1f);
+                var spot = corner + into * 0.55f;
+                if (Roll(spot.x, spot.y, 41) > 0.6f || !Free(room, spot)) continue;
+                int k = Mathf.Min(kinds.Length - 1, Mathf.FloorToInt(Roll(spot.x, spot.y, 42) * kinds.Length));
+                float yaw = Roll(spot.x, spot.y, 43) * 360f;
+                Put(props.transform, kinds[k], new Vector3(spot.x, 0f, spot.y), Vector3.one * scales[k], yaw);
+                // Sometimes a second thing beside it, along the longer wall.
+                if (Roll(spot.x, spot.y, 44) < 0.45f)
+                {
+                    var beside = spot + (r.Width > r.Depth ? new Vector2(into.x, 0f) : new Vector2(0f, into.y)) * 0.75f;
+                    if (Free(room, beside)) Put(props.transform, "barrel_small", new Vector3(beside.x, 0f, beside.y), Vector3.one * 0.5f, yaw * 1.7f);
+                }
+            }
+        }
+
+        /// <summary>No collider stops anybody here: only where nobody needs to go or stand.</summary>
+        bool Free(RoomLayout room, Vector2 p)
+        {
+            const float clear = 1.8f;
+            if (NearDoor(p, 2.8f)) return false;
+            foreach (var d in _layout.Doors) if (Vector2.Distance(d.InFrontOf, p) < 2.8f) return false;
+            foreach (var c in room.Crates) if (Vector2.Distance(c.Position, p) < c.Size + 1f) return false;
+            foreach (var e in room.EnemySpawns) if (Vector2.Distance(e, p) < clear) return false;
+            foreach (var s in _layout.PlayerStarts) if (Vector2.Distance(s, p) < clear) return false;
+            if (Vector2.Distance(_layout.Exit, p) < DungeonLayout.ExitRadius + 2f) return false;
+            foreach (var s in _layout.Solids)
+                if (s.Kind != SolidKind.Wall && s.Area.Inflated(0.6f).Contains(p)) return false;
+            if (_hazards != null)
+                foreach (var h in _hazards) if (h.Area.Inflated(1f).Contains(p)) return false;
+            var altar = RunRewards.AltarPosition(_layout, null, room.Index);
+            if (Vector2.Distance(new Vector2(altar.x, altar.z), p) < 2.5f) return false;
+            return true;
+        }
+
+        public GameObject Exit(Transform parent, Vector2 at, float radius) => _primitive.Exit(parent, at, radius);
+        public void SetExitActive(GameObject exit, bool active) => _primitive.SetExitActive(exit, active);
+    }
+}
