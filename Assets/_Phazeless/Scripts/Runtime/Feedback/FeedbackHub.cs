@@ -167,27 +167,26 @@ namespace Phazeless.Feedback
         void OnEnable()
         {
             MoveCues.Happened += OnMoveCue;
+            PerkCues.Happened += OnPerkCue;
             Phazeless.AI.EnemyCues.Raised += OnCue;
-            PlayerController.DashPressedHere += OnLocalDash;
             PlayerController.KickPressedHere += OnLocalKick;
         }
 
         void OnDisable()
         {
             MoveCues.Happened -= OnMoveCue;
+            PerkCues.Happened -= OnPerkCue;
             Phazeless.AI.EnemyCues.Raised -= OnCue;
-            PlayerController.DashPressedHere -= OnLocalDash;
             PlayerController.KickPressedHere -= OnLocalKick;
             HitStop.End();
         }
 
-        // ------------------------------------------------------------------ the dash, the kick, slams, hazards
+        // ------------------------------------------------------------------ the kick, slams, hazards
 
         /// <summary>
-        /// A co-op client's own dash or kick: heard the frame it is pressed, before the host has done
-        /// it (its body is the host's, a moment behind). Offline and on the host the move itself tells (OnMoveCue).
+        /// A co-op client's own kick: heard the frame it is pressed, before the host has done it (its
+        /// body is the host's, a moment behind). Offline and on the host the move itself tells (OnMoveCue).
         /// </summary>
-        void OnLocalDash(PlayerController who) => LocalPress(who, SoundKind.SwingLight, 0.45f);
         void OnLocalKick(PlayerController who) => LocalPress(who, SoundKind.SwingLight, 0.3f);
 
         void LocalPress(PlayerController who, SoundKind sound, float strength)
@@ -207,9 +206,6 @@ namespace Phazeless.Feedback
             bool mine = me != null && (c.By == me || c.On == me);
             switch (c.Kind)
             {
-                case MoveCueKind.Dash:
-                    Tell(whose, new Told { Sound = SoundKind.SwingLight, Point = c.Point, Strength = 0.45f, Particles = ParticleKind.Dust, Way = -c.Way });
-                    break;
                 case MoveCueKind.Kick:
                     Tell(whose, new Told { Sound = SoundKind.SwingLight, Point = c.Point, Strength = 0.3f });
                     break;
@@ -236,6 +232,73 @@ namespace Phazeless.Feedback
                 case MoveCueKind.Burst:
                     Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = 1f, Particles = ParticleKind.Dust, Way = Vector3.up, KickStrength = 0.8f, KickIf = me });
                     break;
+            }
+        }
+
+        // ------------------------------------------------------------------ a run's cards
+
+        static readonly Color CritGold = new Color(1f, 0.8f, 0.2f), HealGreen = new Color(0.35f, 1f, 0.45f), CleaveRose = new Color(1f, 0.45f, 0.75f);
+
+        /// <summary>Card effects shown here so far (tests).</summary>
+        public int PerksShown { get; private set; }
+
+        /// <summary>
+        /// What a run's card did: each with a sound and something seen, so the player notices it
+        /// firing. The same on a co-op client, which is told by the host (NetCharacter).
+        /// </summary>
+        void OnPerkCue(PerkCue c)
+        {
+            var whose = c.On != null ? c.On : c.By;
+            if (this == null || whose == null || whose.gameObject.scene != gameObject.scene || whose.Ragdoll == null || whose.Ragdoll.Parts == null) return;
+            PerksShown++;
+            var me = LocalPlayer;
+            bool mine = me != null && (c.By == me || c.On == me);
+            bool effects = Presenting && Rules.Effects;
+            switch (c.Kind)
+            {
+                case PerkCueKind.Crit:
+                    // A ring of steel over the blow's own sound, sparks, a gold flash and a short stop.
+                    Tell(whose, new Told { Sound = SoundKind.BladeOnBlade, Point = c.Point, Strength = 1f, Particles = ParticleKind.Sparks, Way = Vector3.up, KickStrength = 0.6f, KickIf = c.By, OrIf = c.On });
+                    if (effects) CueGlint.Show(transform, transform.InverseTransformPoint(c.Point), CritGold, 0.22f, 0.35f);
+                    if (mine && Rules.Effects) HitStop.Request(HitStop.HeavyBlow);
+                    break;
+                case PerkCueKind.Smite:
+                    Tell(whose, new Told { Sound = SoundKind.GuardBroken, Point = c.Point, Strength = 0.8f, Particles = ParticleKind.Sparks, Way = Vector3.up });
+                    if (effects) CueGlint.Show(transform, transform.InverseTransformPoint(c.Point), new Color(1f, 0.95f, 0.6f), 0.3f, 0.5f);
+                    break;
+                case PerkCueKind.Lightning:
+                    // Thunder: a heavy fall and a crack, at once; the bolt and its light.
+                    Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = 1f, Particles = ParticleKind.Sparks, Way = Vector3.up, KickStrength = 0.8f, KickIf = me });
+                    Tell(whose, new Told { Sound = SoundKind.GuardBroken, Point = c.Point, Strength = 1f });
+                    if (effects) LightningBolt.Show(transform, c.Point);
+                    if (Rules.Effects && mine) HitStop.Request(HitStop.Slam);
+                    break;
+                case PerkCueKind.FollowUp:
+                    Tell(whose, new Told { Sound = SoundKind.SwingMedium, Point = c.Point, Strength = 0.7f });
+                    if (effects && whose.TryGetComponent<SwordArmController>(out var arm) && arm.Sword != null && !arm.EmptyHanded)
+                        CueGlint.Show(arm.Sword.transform, new Vector3(0f, 0f, arm.Sword.Length * 0.92f), Color.white, 0.25f, 0.16f);
+                    break;
+                case PerkCueKind.RiposteReady:
+                    Tell(whose, new Told { Sound = SoundKind.BladeOnBlade, Point = c.Point, Strength = 0.4f });
+                    if (effects && whose.TryGetComponent<SwordArmController>(out var guard) && guard.Sword != null && !guard.EmptyHanded)
+                        CueGlint.Show(guard.Sword.transform, new Vector3(0f, 0f, guard.Sword.Length * 0.92f), CritGold, PerkTuning.RiposteSeconds, 0.18f);
+                    break;
+                case PerkCueKind.Cleave:
+                    Tell(whose, new Told { Sound = SoundKind.FleshCut, Point = c.Point, Strength = 0.9f, Particles = ParticleKind.Drops, Way = Vector3.up });
+                    if (effects) CueGlint.Show(transform, transform.InverseTransformPoint(c.Point), CleaveRose, 0.25f, 0.4f);
+                    break;
+                case PerkCueKind.Sweep:
+                    Tell(whose, new Told { Sound = SoundKind.Fall, Point = c.Point, Strength = 0.7f, Particles = ParticleKind.Dust, Way = Vector3.up });
+                    break;
+                case PerkCueKind.Heal:
+                case PerkCueKind.SecondWind:
+                {
+                    var chest = whose.Ragdoll.Part(BodyPartId.Chest).transform;
+                    bool big = c.Kind == PerkCueKind.SecondWind;
+                    Tell(whose, new Told { Sound = big ? SoundKind.GuardBroken : SoundKind.PickUp, Point = chest.position, Strength = big ? 1f : 0.6f });
+                    if (effects) CueGlint.Show(chest, Vector3.zero, HealGreen, big ? 0.6f : 0.35f, big ? 0.9f : 0.45f, ring: big);
+                    break;
+                }
             }
         }
 

@@ -332,7 +332,10 @@ namespace Phazeless.Dungeon
             var u = PlayerUpgrades.Of(killer);
             if (u == null || !(u.HealPerKill > 0f) || killer.IsDead) return;
             float got = killer.Heal(u.HealPerKill);
-            if (got > 0f) DungeonRun.Log(Inv($"bloodthirst slot={SlotOf(killer)} healed={got:F1} hp={killer.Current:F1}"));
+            if (!(got > 0f)) return;
+            DungeonRun.Log(Inv($"bloodthirst slot={SlotOf(killer)} healed={got:F1} hp={killer.Current:F1}"));
+            var at = killer.Ragdoll != null ? killer.Ragdoll.Part(Phazeless.Character.BodyPartId.Chest).Body.position : killer.transform.position;
+            PerkCues.Tell(new PerkCue { Kind = PerkCueKind.Heal, Point = at, Value = got, By = killer, On = victim });
         }
 
         // ------------------------------------------------------------------ choosing

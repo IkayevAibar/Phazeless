@@ -28,7 +28,8 @@ namespace Phazeless.Dungeon
         /// <summary>
         /// Weights of the draw for the cards after a forced healing card: each card that changes the
         /// fight (a path's), each plain number upgrade not at its limit, each piece of gear, the healing
-        /// card. (Before 18 December: no behaviour cards, upgrades 4, gear 2.)
+        /// card. (Before 18 December: no behaviour cards, upgrades 4, gear 2. Since 19 December every
+        /// upgrade changes the fight; the plain number ones are gone.)
         /// </summary>
         public const int BehaviourWeight = 6, UpgradeWeight = 2, GearWeight = 1, HealWeight = 10;
         /// <summary>At least this many cards of an offer change the fight, as long as there are such cards left to offer.</summary>
@@ -114,56 +115,49 @@ namespace Phazeless.Dungeon
             : Kind == RewardKind.Gear ? "gear:" + Item.LogName() : "none";
     }
 
-    /// <summary>The upgrades. The numbers go over the wire: never reuse one.</summary>
+    /// <summary>
+    /// The upgrades. The numbers go over the wire: never reuse one. Retired on 19 December (flat
+    /// numbers, and every card of the kick, the dash and the walls): 1-7, 9-12, 15-22, 24.
+    /// </summary>
     public enum UpgradeId : byte
     {
-        Vigour = 1,
-        QuickHands = 2,
-        HeavyHand = 3,
-        SureFeet = 4,
-        Breaker = 5,
-        LightStep = 6,
-        SecondWind = 7,
         Bloodthirst = 8,
-        SteadyGuard = 9,
-        HelpingHand = 10,
-        ToughSkin = 11,
-        NoRespite = 12,
-        // Cards that change the fight (18 December): one of each, a path each.
+        /// <summary>The block's answer (until 19 December: +60 % damage; since then a sure critical blow).</summary>
         Riposte = 13,
         Sweep = 14,
-        Ram = 15,
-        ThirdDash = 16,
-        ShockWave = 17,
-        HeavyBoot = 18,
-        RattleCrates = 19,
-        Shards = 20,
-        LastPush = 21,
-        SpikeMaster = 22,
         Fury = 23,
-        BloodOnStone = 24,
+        // 19 December: cards that change how a blow goes.
+        FollowUp = 25,
+        Crit = 26,
+        Lightning = 27,
+        Smite = 28,
+        Cleave = 29,
+        SecondWind = 30,
     }
 
-    /// <summary>The way a card changes the fight, shown as a small coloured tag on it. None: a plain number.</summary>
+    /// <summary>The way a card changes the fight, shown as a small coloured tag on it. None: a plain number (none left since 19 December).</summary>
     public enum UpgradePath : byte
     {
         None = 0,
+        /// <summary>How the blade goes: the return cut, the sweep, the cleave.</summary>
         Blade = 1,
-        Dash = 2,
-        Kick = 3,
-        Wall = 4,
-        Blood = 5,
+        /// <summary>Luck and timing: critical blows, the block's answer, the smite.</summary>
+        Fortune = 2,
+        /// <summary>Lightning.</summary>
+        Storm = 3,
+        /// <summary>Health and rage: health for kills, second wind, fury.</summary>
+        Blood = 4,
     }
 
     public static class UpgradePaths
     {
         public static string Word(UpgradePath p) =>
-            p == UpgradePath.Blade ? "клинок" : p == UpgradePath.Dash ? "рывок" : p == UpgradePath.Kick ? "пинок"
-            : p == UpgradePath.Wall ? "стены и шипы" : p == UpgradePath.Blood ? "кровь" : "свойство";
+            p == UpgradePath.Blade ? "клинок" : p == UpgradePath.Fortune ? "удача" : p == UpgradePath.Storm ? "гроза"
+            : p == UpgradePath.Blood ? "кровь" : "свойство";
 
         public static Color Colour(UpgradePath p) =>
-            p == UpgradePath.Blade ? new Color(0.72f, 0.78f, 0.88f) : p == UpgradePath.Dash ? new Color(0.35f, 0.85f, 0.95f)
-            : p == UpgradePath.Kick ? new Color(1f, 0.6f, 0.2f) : p == UpgradePath.Wall ? new Color(0.8f, 0.62f, 0.42f)
+            p == UpgradePath.Blade ? new Color(0.72f, 0.78f, 0.88f) : p == UpgradePath.Fortune ? new Color(1f, 0.8f, 0.3f)
+            : p == UpgradePath.Storm ? new Color(0.45f, 0.75f, 1f)
             : p == UpgradePath.Blood ? new Color(0.95f, 0.3f, 0.3f) : new Color(0.6f, 0.6f, 0.6f);
     }
 
@@ -218,88 +212,42 @@ namespace Phazeless.Dungeon
     /// </summary>
     public static class Upgrades
     {
+        // Numbers: PerkTuning (Combat). A card whose Per is only shown says so; what it does is the perk.
         public static readonly UpgradeSpec[] All =
         {
-            new UpgradeSpec { Id = UpgradeId.Vigour, Name = "Крепость", LogName = "vigour", Line = "здоровье +{0}", Per = 0.25f, Max = 3,
-                Apply = (u, v) => u.Health.MaxHealth = u.Base.MaxHealth * (1f + v) },
-            new UpgradeSpec { Id = UpgradeId.QuickHands, Name = "Быстрые руки", LogName = "quick-hands", Line = "удары быстрее на {0}", Per = 0.1f, Max = 3, CommittedOnly = true,
-                Apply = (u, v) => { if (u.Arm != null) u.Arm.SwingSpeed = u.Base.SwingSpeed * (1f + v); } },
-            new UpgradeSpec { Id = UpgradeId.HeavyHand, Name = "Тяжёлая рука", LogName = "heavy-hand", Line = "урон ваших ударов +{0}", Per = 0.15f, Max = 3, CommittedOnly = true,
-                Apply = (u, v) => { if (u.Arm != null) u.Arm.StrikeBonus = 1f + v; } },
-            new UpgradeSpec { Id = UpgradeId.SureFeet, Name = "Твёрдые ноги", LogName = "sure-feet", Line = "пропущенный удар отнимает на {0} меньше равновесия", Per = 0.2f, Max = 2, CommittedOnly = true,
-                Apply = (u, v) =>
-                {
-                    u.Health.PoiseRules.LossPerBlunt = u.Base.LossPerBlunt * (1f - v);
-                    u.Health.PoiseRules.LossPerPenetrating = u.Base.LossPerPenetrating * (1f - v);
-                } },
-            new UpgradeSpec { Id = UpgradeId.Breaker, Name = "Сокрушитель", LogName = "breaker", Line = "удар по оружию или щиту сбивает защиту и равновесие на {0} сильнее", Per = 0.5f, Max = 2, CommittedOnly = true,
-                Apply = (u, v) => { if (u.Arm != null) u.Arm.GuardBreakBonus = 1f + v; } },
-            new UpgradeSpec { Id = UpgradeId.LightStep, Name = "Лёгкий шаг", LogName = "light-step", Line = "ходьба и бег быстрее на {0}", Per = 0.08f, Max = 2,
-                Apply = (u, v) =>
-                {
-                    if (u.Driver == null) return;
-                    u.Driver.WalkSpeed = u.Base.WalkSpeed * (1f + v);
-                    u.Driver.RunSpeed = u.Base.RunSpeed * (1f + v);
-                } },
-            new UpgradeSpec { Id = UpgradeId.SecondWind, Name = "Второе дыхание", LogName = "second-wind", Line = "равновесие возвращается на {0} быстрее", Per = 0.3f, Max = 2, CommittedOnly = true,
-                Apply = (u, v) => u.Health.PoiseRules.RegenPerSecond = u.Base.PoiseRegen * (1f + v) },
-            new UpgradeSpec { Id = UpgradeId.Bloodthirst, Name = "Жажда крови", LogName = "bloodthirst", Line = "+{0} здоровья за каждого убитого врага", Per = 6f, Percent = false, Max = 3,
-                Apply = (u, v) => u.HealPerKill = v },
-            new UpgradeSpec { Id = UpgradeId.SteadyGuard, Name = "Стойкая защита", LogName = "steady-guard", Line = "удары по вашему оружию и щиту изнашивают защиту на {0} меньше", Per = 0.25f, Max = 2, CommittedOnly = true,
-                Apply = (u, v) => { if (u.Arm != null) u.Arm.GuardWearFactor = Mathf.Max(0.1f, 1f - v); } },
-            new UpgradeSpec { Id = UpgradeId.HelpingHand, Name = "Верная рука", LogName = "helping-hand", Line = "друга поднимаете на {0} быстрее", Per = 0.4f, Max = 2, CoopOnly = true,
-                Apply = (u, v) => u.RaiseRate = 1f + v },
-            new UpgradeSpec { Id = UpgradeId.ToughSkin, Name = "Дублёная кожа", LogName = "tough-skin", Line = "урон по вам −{0}", Per = 0.1f, Max = 2, CommittedOnly = true,
-                Apply = (u, v) =>
-                {
-                    u.Health.Takes.Blunt = u.Base.Takes.Blunt * (1f - v);
-                    u.Health.Takes.Cutting = u.Base.Takes.Cutting * (1f - v);
-                    u.Health.Takes.Piercing = u.Base.Takes.Piercing * (1f - v);
-                } },
-            // ---------------------------------------------------------------- cards that change the fight
-            new UpgradeSpec { Id = UpgradeId.Riposte, Name = "Ответный удар", LogName = "riposte", Path = UpgradePath.Blade, Excludes = UpgradeId.Sweep, Per = 0.6f, Max = 1, CommittedOnly = true,
-                Line = "защита остановила удар — ваш следующий удар в течение 1 с: +{0} урона",
-                Apply = (u, v) => u.Moves.Perks.Riposte = v },
-            new UpgradeSpec { Id = UpgradeId.Sweep, Name = "Размах", LogName = "sweep", Path = UpgradePath.Blade, Excludes = UpgradeId.Riposte, Per = 0.5f, Max = 1, CommittedOnly = true,
+            // ---------------------------------------------------------------- the blade
+            new UpgradeSpec { Id = UpgradeId.FollowUp, Name = "Возвратный удар", LogName = "follow-up", Path = UpgradePath.Blade, Per = CommittedSwing.FollowUpSpeed - 1f, Max = 1, CommittedOnly = true,
+                Line = "удар сбоку, доведённый до конца, сразу продолжается ударом с другой стороны, на {0} быстрее (держите кнопку)",
+                Apply = (u, v) => u.Moves.Perks.FollowUp = true },
+            new UpgradeSpec { Id = UpgradeId.Sweep, Name = "Размах", LogName = "sweep", Path = UpgradePath.Blade, Excludes = UpgradeId.Cleave, Per = 0.5f, Max = 1, CommittedOnly = true,
                 Line = "тяжёлый удар задевает всех врагов в 2 м от цели: каждому {0} его урона",
                 Apply = (u, v) => u.Moves.Perks.Sweep = v },
-            new UpgradeSpec { Id = UpgradeId.Ram, Name = "Таран", LogName = "ram", Path = UpgradePath.Dash, Per = 4f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "рывок сквозь врага сбивает его с ног и наносит {0} урона",
-                Apply = (u, v) => u.Moves.Perks.DashFells = true },
-            new UpgradeSpec { Id = UpgradeId.ThirdDash, Name = "Третий рывок", LogName = "third-dash", Path = UpgradePath.Dash, Per = 1f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "+{0} заряд рывка: три рывка подряд",
-                Apply = (u, v) => u.Moves.ExtraCharges = Mathf.RoundToInt(v) },
-            new UpgradeSpec { Id = UpgradeId.ShockWave, Name = "Ударная волна", LogName = "shock-wave", Path = UpgradePath.Kick, Excludes = UpgradeId.HeavyBoot, Per = 2f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "пинок отбрасывает и всех врагов в {0} м вокруг ноги",
-                Apply = (u, v) => u.Moves.Perks.KickWave = v },
-            new UpgradeSpec { Id = UpgradeId.HeavyBoot, Name = "Тяжёлый сапог", LogName = "heavy-boot", Path = UpgradePath.Kick, Excludes = UpgradeId.ShockWave, Per = 0.35f, Max = 1, CommittedOnly = true,
-                Line = "пинок толкает на {0} сильнее и достаёт дальше",
-                Apply = (u, v) => { u.Moves.Perks.KickShove = 1f + v; u.Moves.Perks.KickReach = 1.15f; } },
-            new UpgradeSpec { Id = UpgradeId.RattleCrates, Name = "Гремучие ящики", LogName = "rattle-crates", Path = UpgradePath.Kick, Per = 15f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "пнутый ящик взрывается, ударившись: {0} урона всем в 2 м",
-                Apply = (u, v) => u.Moves.Perks.CrateBurst = v },
-            new UpgradeSpec { Id = UpgradeId.Shards, Name = "Осколки", LogName = "shards", Path = UpgradePath.Wall, Per = 12f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "враг, ударившийся о стену, разлетается: {0} урона всем врагам в 2 м",
-                Apply = (u, v) => u.Moves.Perks.SlamBurst = v },
-            new UpgradeSpec { Id = UpgradeId.LastPush, Name = "Последний толчок", LogName = "last-push", Path = UpgradePath.Wall, Per = 7f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "добивающий удар швыряет тело ({0} м/с) во врагов за ним",
-                Apply = (u, v) => u.Moves.Perks.KillThrow = v },
-            new UpgradeSpec { Id = UpgradeId.SpikeMaster, Name = "Хозяин шипов", LogName = "spike-master", Path = UpgradePath.Wall, Per = 1f, Max = 1, CommittedOnly = true,
-                Line = "шипы и огонь наносят врагам, которых вы туда толкнули, +{0} урона (вдвое)",
-                Apply = (u, v) => u.Moves.Perks.HazardFactor = 1f + v },
-            new UpgradeSpec { Id = UpgradeId.Fury, Name = "Ярость", LogName = "fury", Path = UpgradePath.Blood, Excludes = UpgradeId.Vigour, Per = 0.25f, Max = 1, CommittedOnly = true,
-                Line = "ниже 35\u00A0% здоровья вы бьёте сильнее и бегаете быстрее на {0}",
+            new UpgradeSpec { Id = UpgradeId.Cleave, Name = "Рассечь", LogName = "cleave", Path = UpgradePath.Blade, Excludes = UpgradeId.Sweep, Per = PerkTuning.CleaveShare, Max = 1, CommittedOnly = true,
+                Line = "добивающий удар идёт дальше: ближайший враг в 2,5 м получает {0} его урона",
+                Apply = (u, v) => u.Moves.Perks.Cleave = true },
+            // ---------------------------------------------------------------- fortune
+            new UpgradeSpec { Id = UpgradeId.Crit, Name = "Верный глаз", LogName = "crit", Path = UpgradePath.Fortune, Per = 0.15f, Max = 2, CommittedOnly = true,
+                Line = "шанс {0}, что удар критический: вдвое больше урона",
+                Apply = (u, v) => u.Moves.Perks.CritChance = v },
+            new UpgradeSpec { Id = UpgradeId.Riposte, Name = "Ответный удар", LogName = "riposte", Path = UpgradePath.Fortune, Per = PerkTuning.CritFactor, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "щит или клинок остановил удар врага — ваш следующий удар в ближайшие 1,5 с критический: урон ×{0}",
+                Apply = (u, v) => u.Moves.Perks.Riposte = true },
+            new UpgradeSpec { Id = UpgradeId.Smite, Name = "Кара", LogName = "smite", Path = UpgradePath.Fortune, Per = PerkTuning.SmiteFactor - 1f, Max = 1, CommittedOnly = true,
+                Line = "первый удар по ещё не раненому врагу: +{0} урона",
+                Apply = (u, v) => u.Moves.Perks.Smite = true },
+            // ---------------------------------------------------------------- the storm
+            new UpgradeSpec { Id = UpgradeId.Lightning, Name = "Гроза", LogName = "lightning", Path = UpgradePath.Storm, Per = 0.12f, Max = 2, CommittedOnly = true,
+                Line = "шанс {0}, что удар призовёт молнию: +12 урона сквозь доспех, враг шатается и теряет замах",
+                Apply = (u, v) => u.Moves.Perks.LightningChance = v },
+            // ---------------------------------------------------------------- blood
+            new UpgradeSpec { Id = UpgradeId.Bloodthirst, Name = "Жажда крови", LogName = "bloodthirst", Path = UpgradePath.Blood, Line = "+{0} здоровья за каждого убитого врага", Per = 8f, Percent = false, Max = 2,
+                Apply = (u, v) => u.HealPerKill = v },
+            new UpgradeSpec { Id = UpgradeId.SecondWind, Name = "Второе дыхание", LogName = "second-wind", Path = UpgradePath.Blood, Per = PerkTuning.SecondWindHeals, Max = 1, CommittedOnly = true,
+                Line = "раз за этаж, когда здоровья меньше 25\u00A0%: +{0} здоровья и равновесие сразу",
+                Apply = (u, v) => u.Moves.Perks.SecondWind = true },
+            new UpgradeSpec { Id = UpgradeId.Fury, Name = "Ярость", LogName = "fury", Path = UpgradePath.Blood, Per = 0.25f, Max = 1, CommittedOnly = true,
+                Line = "ниже 35\u00A0% здоровья вы бьёте сильнее и ходите быстрее на {0}",
                 Apply = (u, v) => u.Moves.Perks.Fury = v },
-            new UpgradeSpec { Id = UpgradeId.BloodOnStone, Name = "Кровь о камень", LogName = "blood-on-stone", Path = UpgradePath.Blood, Per = 6f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "+{0} здоровья за каждый удар врага о стену",
-                Apply = (u, v) => u.Moves.Perks.HealPerSlam = v },
-            new UpgradeSpec { Id = UpgradeId.NoRespite, Name = "Без передышки", LogName = "no-respite", Line = "пауза после удара короче на {0}", Per = 0.3f, Max = 2, CommittedOnly = true,
-                Apply = (u, v) =>
-                {
-                    if (u.Arm == null) return;
-                    u.Arm.SwingRules.CooldownSeconds = u.Base.CooldownSeconds * Mathf.Max(0.1f, 1f - v);
-                    u.Arm.SwingRules.CooldownPerRecovery = u.Base.CooldownPerRecovery * Mathf.Max(0.1f, 1f - v);
-                } },
         };
 
         public static UpgradeSpec Of(UpgradeId id)

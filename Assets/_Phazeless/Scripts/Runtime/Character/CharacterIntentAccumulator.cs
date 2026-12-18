@@ -6,7 +6,7 @@ namespace Phazeless.Character
     /// Collects per-frame <see cref="CharacterIntent"/>s for a consumer that reads less often
     /// than every frame (e.g. a network send tick), so that nothing is lost in between:
     /// held state (Move, Run, HasAim/AimPoint, Attack, Block, Thrust, Heavy, SwingIsWorld, Raise) is the latest added,
-    /// SwingDelta is the sum of the deltas of added intents that had Attack held, ToggleLimp / Shove / Dash / Kick are true if they were set
+    /// SwingDelta is the sum of the deltas of added intents that had Attack held, ToggleLimp / Shove / Kick are true if they were set
     /// in any added intent. <see cref="Consume"/> returns that and clears the deltas and
     /// one-shots; the held state is kept, so consuming again with nothing added returns it with
     /// zero delta and no one-shots.
@@ -30,10 +30,8 @@ namespace Phazeless.Character
             var swing = frame.Attack ? _pending.SwingDelta + frame.SwingDelta : _pending.SwingDelta;
             bool limp = _pending.ToggleLimp || frame.ToggleLimp;
             bool shove = _pending.Shove || frame.Shove;
-            bool dash = _pending.Dash || frame.Dash;
             bool kick = _pending.Kick || frame.Kick;
             _pending = frame;
-            _pending.Dash = dash;
             _pending.Kick = kick;
             _pending.SwingDelta = swing;
             _pending.ToggleLimp = limp;
@@ -46,7 +44,6 @@ namespace Phazeless.Character
             _pending.SwingDelta = Vector2.zero;
             _pending.ToggleLimp = false;
             _pending.Shove = false;
-            _pending.Dash = false;
             _pending.Kick = false;
             return result;
         }

@@ -100,7 +100,8 @@ namespace Phazeless.Tests
         [UnityTest, InCombatMode(CombatMode.Committed)]
         public IEnumerator Hazards_KickedOntoASpikeBed_HurtsALot_TheKickersBlow()
         {
-            var world = HazardWorld(new HazardLayout { Kind = HazardKind.SpikeBed, Room = 1, Area = new Box2(-1.2f, 1.9f, 1.2f, 2.9f) });
+            // The bed's edge just behind the target's heels: since 19 December a kick is a step's push.
+            var world = HazardWorld(new HazardLayout { Kind = HazardKind.SpikeBed, Room = 1, Area = new Box2(-1.2f, 1.45f, 1.2f, 2.45f) });
             Fighter kicker = null, target = null; Presses keys = null;
             yield return KickSetup(1.1f, Faction.Undead, (a, b, k) => { kicker = a; target = b; keys = k; });
             Health by = null;
@@ -110,7 +111,7 @@ namespace Phazeless.Tests
             yield return Wait(1.5f);
             var bed = (SpikeBed)world.Hazards[0];
             float lost = hp - target.Health.Current;
-            Debug.Log($"[Moves] kicked onto a spike bed: {bed.Blows} blow(s) of the spikes, lost {N(lost)} in all (the kick 5)");
+            Debug.Log($"[Moves] kicked onto a spike bed: {bed.Blows} blow(s) of the spikes, lost {N(lost)} in all (the kick itself does nothing)");
             Assert.That(bed.Blows, Is.GreaterThanOrEqualTo(1));
             Assert.That(lost, Is.GreaterThan(HazardDefaults.BedFastDamage), "the spikes hurt little");
             Assert.AreEqual(kicker.Health, by, "the spikes' blow is not the kicker's");

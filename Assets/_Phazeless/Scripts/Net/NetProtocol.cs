@@ -30,9 +30,9 @@ namespace Phazeless.Net
     ///               per body:     Vector3 position, uint rotation
     ///
     ///  phz.intent client -> host, the sender's own character, every <see cref="IntentSendInterval"/>
-    ///             seconds (60 Hz; once per frame below 60 fps), 32 bytes:
+    ///             seconds (60 Hz; once per frame below 60 fps), 31 bytes:
     ///               ushort        sequence number (older or repeated ones are dropped)
-    ///               byte          flags (<see cref="IntentRun"/> ...)
+    ///               byte          flags (<see cref="IntentHasAim"/> ...; <see cref="IntentRun"/> is no longer sent)
     ///               2 x short     Move x, z * 32767
     ///               Vector3       aim point (valid with IntentHasAim)
     ///               2 x int       swing movement since the character spawned, cumulative,
@@ -43,7 +43,6 @@ namespace Phazeless.Net
     ///                             turns over with every press of a key for one. It goes on saying so;
     ///                             the host takes the first as what it starts with and a change as
     ///                             a key pressed (where keys change weapons: NetWorld.WeaponKeys)
-    ///               byte          number of dash presses so far, wrapping (protocol 14)
     ///               byte          number of kick presses so far, wrapping (protocol 14)
     ///             The host takes differences of the cumulative values, so a lost packet loses
     ///             nothing: the next one carries it. The swing total only grows in frames with
@@ -142,11 +141,15 @@ namespace Phazeless.Net
     /// 14 - enemies that press: a reliable RPC for what an enemy shows of a blow to come (its glint,
     /// a slam's shock: AI.EnemyCue and its seconds, 2 bytes), the run's difficulty (two bits of
     /// phz.dstate's flags byte), the brute (EnemyKind.Brute) and an elite's trait (NetCharacterInfo.Elite).
+    /// 15 - no dash and no run for players (19 December): phz.intent loses the dash counter (31 bytes)
+    /// and the host ignores IntentRun in it; a hit's RPC says whether it was a critical blow (a bit
+    /// of its type byte); a reliable RPC for what a reward card did (PerkCue: kind, point, a number);
+    /// the upgrade ids of the new cards.
     /// </summary>
     public static class NetProtocol
     {
         public const uint Magic = 0x315A4850; // "PHZ1"
-        public const ushort Version = 14;
+        public const ushort Version = 15;
         public const ushort DefaultPort = 7777;
         /// <summary>Players in one session, the host included.</summary>
         public const int MaxPlayers = 4;
@@ -190,6 +193,7 @@ namespace Phazeless.Net
         public const byte PoseHasSword = 8;
 
         // phz.intent flags
+        /// <summary>Run instead of walk. Players have none since protocol 15: the host ignores it, clients do not send it.</summary>
         public const byte IntentRun = 1;
         public const byte IntentHasAim = 2;
         public const byte IntentAttack = 4;

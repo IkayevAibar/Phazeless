@@ -7,11 +7,14 @@ using UnityEngine.TestTools;
 
 namespace Phazeless.Tests
 {
-    /// <summary>The dash and the kick of a co-op client: a press in its intent, made by the host, seen by the client.</summary>
+    /// <summary>
+    /// The kick of a co-op client (a press in its intent, made by the host, seen by the client) and a
+    /// run's cards (decided on the host, seen and heard on the client).
+    /// </summary>
     public partial class NetCoopPlayModeTests
     {
         [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Coop_AClientsDash_IsMadeByTheHost_AndTheClientSeesItsBodyGo()
+        public IEnumerator Coop_AClientsCards_CritAndLightning_AreDecidedOnTheHost_AndTheClientSeesThem()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
             var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
@@ -19,26 +22,39 @@ namespace Phazeless.Tests
             yield return Join(host, client);
             var mine = client.Session.LocalPlayer;
             var body = On(host, mine);
-            yield return Run(1f);
-            var from = body.Ragdoll.Pelvis.position;
-            var shownFrom = mine.Ragdoll.Pelvis.transform.position;
-            // Walk one way and press dash once: one dash, however many packets carry the count.
-            mine.Bot.Script = new BotScript { Direction = new Vector2(1f, 0f), WalkSeconds = 0.6f, StartDelay = mine.Bot.Elapsed };
-            yield return Run(0.1f);
-            mine.Bot.PressDash();
-            yield return Run(1.2f);
-            var moves = body.Body.GetComponent<PlayerMoves>();
-            Assert.IsNotNull(moves, "the host made no dash");
-            Assert.AreEqual(1, moves.Dashes, "one press, one dash");
-            float went = body.Ragdoll.Pelvis.position.x - from.x;
-            yield return Run(0.5f);
-            float seen = mine.Ragdoll.Pelvis.transform.position.x - shownFrom.x;
-            Debug.Log($"[TEST] coop dash: the host's body went {N(went)} m, the client saw {N(seen)} m");
-            Assert.That(went, Is.GreaterThan(2.5f), "walk 0.6 s and a dash");
-            Assert.That(seen, Is.EqualTo(went).Within(0.4f));
-            Assert.IsNull(mine.Body.GetComponent<PlayerMoves>(), "the client's own copy dashed");
-            LogErrorsSeen("coop dash");
+            var dummy = DummyOf(host);
+            var shown = On(client, dummy);
+            // The cards are laid on the client's body on the host (as RunRewards does); the dice always fire.
+            var set = new Phazeless.Dungeon.UpgradeSet();
+            set.Add(Phazeless.Dungeon.UpgradeId.Crit);
+            set.Add(Phazeless.Dungeon.UpgradeId.Lightning);
+            var upgrades = Phazeless.Dungeon.PlayerUpgrades.Apply(body.Body, set);
+            Assert.IsNotNull(upgrades);
+            PlayerMoves.Roll = () => 0f;
+            try
+            {
+                int critsSeen = 0, boltsSeen = 0;
+                shown.Health.Damaged += (hit, d) =>
+                {
+                    if ((hit.Mark & HitMark.Crit) != 0) critsSeen++;
+                    if ((hit.Mark & HitMark.Lightning) != 0) boltsSeen++;
+                };
+                yield return Run(1f);
+                var at = dummy.Ragdoll.Pelvis.position;
+                mine.Bot.Script = new BotScript { Hunt = true, Target = new Vector2(at.x, at.z), StartDelay = mine.Bot.Elapsed };
+                yield return RunUntil(() => upgrades.Moves.Crits > 0 && upgrades.Moves.Bolts > 0 && critsSeen > 0 && boltsSeen > 0 && mine.PerksTold >= 2, 20f);
+                Debug.Log($"[TEST] coop cards: on the host crits {upgrades.Moves.Crits}, bolts {upgrades.Moves.Bolts}; the client saw {critsSeen} critical number(s), {boltsSeen} bolt number(s), was told {mine.PerksTold} card effect(s)");
+                Assert.That(upgrades.Moves.Crits, Is.GreaterThan(0), "no critical blow on the host in 20 s");
+                Assert.That(upgrades.Moves.Bolts, Is.GreaterThan(0), "no bolt on the host in 20 s");
+                Assert.That(critsSeen, Is.GreaterThan(0), "the client never saw a critical blow's number");
+                Assert.That(boltsSeen, Is.GreaterThan(0), "the client never saw a bolt's number");
+                Assert.That(mine.PerksTold, Is.GreaterThanOrEqualTo(2), "the client was not told of the cards' effects (sound, flash)");
+                Assert.IsNull(mine.Body.GetComponent<PlayerMoves>(), "the client's own copy decided something");
+                LogErrorsSeen("coop cards");
+            }
+            finally { PlayerMoves.Roll = null; }
         }
+
         [UnityTest, InCombatMode(CombatMode.Committed)]
         public IEnumerator Coop_AClientsKick_PushesTheDummy_OnTheHost_AndTheClientSeesIt()
         {
@@ -70,9 +86,10 @@ namespace Phazeless.Tests
             yield return Run(0.5f);
             Debug.Log($"[TEST] coop kick: kicks landed {moves.KicksLanded}, the dummy went {N(d1.magnitude)} m and lost {N(hp - dummy.Health.Current)}; on the client it stands {N(Vector3.Distance(shown.Ragdoll.Pelvis.transform.position, dummy.Ragdoll.Pelvis.position))} m from the host's");
             Assert.AreEqual(1, moves.KicksLanded, "the kick missed the dummy");
-            Assert.That(d1.magnitude, Is.GreaterThan(0.5f));
+            Assert.That(d1.magnitude, Is.GreaterThan(0.15f), "the kick did not push the dummy");
+            Assert.AreEqual(hp, dummy.Health.Current, "the kick hurt the dummy");
             Assert.That(Vector3.Distance(shown.Ragdoll.Pelvis.transform.position, dummy.Ragdoll.Pelvis.position), Is.LessThan(0.3f));
-            yield return WaitUntil(() => shown.Health.Current == dummy.Health.Current, 5f, "the kick's damage to reach the client");
+            yield return WaitUntil(() => shown.Health.Current == dummy.Health.Current, 5f, "the client to agree on the dummy's health");
             LogErrorsSeen("coop kick");
         }
     }

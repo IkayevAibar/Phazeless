@@ -32,6 +32,9 @@ namespace Phazeless.Combat
             public float Damage;
             public string Text;
             public DamageType Type;
+            /// <summary>What a card made of it (a critical blow...); a heal is shown green, as <see cref="Healed"/>.</summary>
+            public HitMark Mark;
+            public bool Healed;
         }
 
         const int MaxNumbers = 32;
@@ -53,10 +56,12 @@ namespace Phazeless.Combat
         void OnEnable()
         {
             Refresh();
+            PerkCues.Happened += OnPerkCue;
         }
 
         void OnDisable()
         {
+            PerkCues.Happened -= OnPerkCue;
             for (int i = 0; i < _entries.Count; i++)
             {
                 var h = _entries[i].Health;
@@ -110,8 +115,34 @@ namespace Phazeless.Combat
             n.StartTime = Time.time;
             n.Damage = damage;
             n.Type = hit.Type;
-            n.Text = damage.ToString("0.#") + WordFor(hit.Type);
+            n.Mark = hit.Mark;
+            n.Healed = false;
+            n.Text = MarkWord(hit.Mark) + damage.ToString("0.#") + WordFor(hit.Type);
         }
+
+        /// <summary>Health given back by a card (for a kill, second wind): a green number over the one healed.</summary>
+        void OnPerkCue(PerkCue cue)
+        {
+            if ((cue.Kind != PerkCueKind.Heal && cue.Kind != PerkCueKind.SecondWind) || !(cue.Value > 0f)) return;
+            ref var n = ref _numbers[_nextNumber];
+            _nextNumber = (_nextNumber + 1) % MaxNumbers;
+            n.Point = cue.Point + Vector3.up * 0.3f;
+            n.StartTime = Time.time;
+            n.Damage = cue.Value;
+            n.Type = DamageType.None;
+            n.Mark = HitMark.None;
+            n.Healed = true;
+            n.Text = (cue.Kind == PerkCueKind.SecondWind ? "второе дыхание +" : "+") + cue.Value.ToString("0");
+        }
+
+        /// <summary>The word in front of a number that a card changed (the colour says it too, but nobody has to tell colours apart).</summary>
+        static string MarkWord(HitMark mark) =>
+            (mark & HitMark.Lightning) != 0 ? "МОЛНИЯ " : (mark & HitMark.Crit) != 0 ? ((mark & HitMark.Smite) != 0 ? "КАРА КРИТ " : "КРИТ ")
+            : (mark & HitMark.Smite) != 0 ? "КАРА " : (mark & HitMark.Cleave) != 0 ? "РАССЕЧЕНИЕ " : "";
+
+        static Color MarkColor(HitMark mark) =>
+            (mark & HitMark.Lightning) != 0 ? new Color(0.55f, 0.85f, 1f) : (mark & HitMark.Crit) != 0 ? new Color(1f, 0.82f, 0.15f)
+            : (mark & HitMark.Smite) != 0 ? new Color(1f, 0.95f, 0.6f) : new Color(1f, 0.55f, 0.85f);
 
         /// <summary>The word as well as the colour: nobody has to tell colours apart.</summary>
         static string WordFor(DamageType type)
@@ -133,34 +164,6 @@ namespace Phazeless.Combat
                 case DamageType.Cutting: return new Color(1f, 0.35f, 0.25f);
                 case DamageType.Piercing: return new Color(1f, 0.9f, 0.3f);
                 default: return damage >= 25f ? new Color(1f, 0.25f, 0.2f) : new Color(1f, 0.9f, 0.3f);
-            }
-        }
-
-        /// <summary>The character this camera follows (the local player).</summary>
-        static bool IsFollowed(Camera cam, Health h)
-        {
-            var follow = cam.GetComponent<Phazeless.CameraRig.FollowCamera>();
-            return follow != null && follow.Target != null && follow.Target.GetComponentInParent<Health>() == h;
-        }
-
-        /// <summary>Small marks under the local player's bars: the dashes there are now, the next one filling up.</summary>
-        static void DrawDashCharges(Health h, Rect bar, Texture2D tex)
-        {
-            int charges, max;
-            float next;
-            if (h.IsReplica) DashGauge.Local.Read(out charges, out max, out next); // a co-op client: its own count of its presses
-            else PlayerMoves.ChargesOf(h, out charges, out max, out next);
-            const float w = 9f, hgt = 4f, gap = 3f;
-            float y = bar.yMax + (h.HasTwoPools ? bar.height * 0.5f + 4f : 3f);
-            float x = bar.x;
-            for (int i = 0; i < max; i++)
-            {
-                var r = new Rect(x + i * (w + gap), y, w, hgt);
-                GUI.color = new Color(0f, 0f, 0f, 0.7f);
-                GUI.DrawTexture(new Rect(r.x - 1f, r.y - 1f, r.width + 2f, r.height + 2f), tex);
-                GUI.color = new Color(1f, 0.85f, 0.35f);
-                if (i < charges) GUI.DrawTexture(r, tex);
-                else if (i == charges) GUI.DrawTexture(new Rect(r.x, r.y, r.width * Mathf.Clamp01(next), r.height), tex);
             }
         }
 
@@ -234,7 +237,6 @@ namespace Phazeless.Combat
                     GUI.color = new Color(0.55f, 0.7f, 1f);
                     GUI.DrawTexture(new Rect(under.x, under.y, under.width * (h.MaxHealth > 0f ? Mathf.Clamp01(h.Daze / h.MaxHealth) : 0f), under.height), tex);
                 }
-                if (!h.IsDead && h.Mode == CombatMode.Committed && IsFollowed(cam, h)) DrawDashCharges(h, bg, tex);
             }
 
             // Floating damage numbers.
@@ -252,10 +254,12 @@ namespace Phazeless.Combat
                 float alpha = 1f - t * t;
                 var r = new Rect(p.x - 50f, p.y - 14f, 100f, 28f);
                 // With a type the colour is taken, so a big blow is written bigger.
-                _numberStyle.fontSize = _shadowStyle.fontSize = n.Type != DamageType.None && n.Damage >= 25f ? 19 : 14;
+                // A card's blow (a critical one, lightning...) is written biggest, in its own colour; a heal is green.
+                _numberStyle.fontSize = _shadowStyle.fontSize = n.Mark != HitMark.None ? 22 : n.Type != DamageType.None && n.Damage >= 25f ? 19 : 14;
+                if (n.Mark != HitMark.None) r = new Rect(p.x - 110f, p.y - 16f, 220f, 32f);
                 GUI.color = new Color(1f, 1f, 1f, alpha);
                 GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), n.Text, _shadowStyle);
-                _numberStyle.normal.textColor = ColorFor(n.Type, n.Damage);
+                _numberStyle.normal.textColor = n.Healed ? new Color(0.35f, 1f, 0.45f) : n.Mark != HitMark.None ? MarkColor(n.Mark) : ColorFor(n.Type, n.Damage);
                 GUI.Label(r, n.Text, _numberStyle);
             }
 

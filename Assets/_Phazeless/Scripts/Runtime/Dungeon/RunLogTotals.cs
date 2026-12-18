@@ -24,7 +24,9 @@ namespace Phazeless.Dungeon
         public string Role = "solo";
         public string Began = "";
         public string Difficulty = "";
-        public int Dashes, Kicks, KicksLanded;
+        public int Kicks, KicksLanded;
+        /// <summary>How often each run's card did something (PerkCueKind in lower case: crit, lightning...).</summary>
+        public readonly SortedDictionary<string, int> CardsFired = new SortedDictionary<string, int>(System.StringComparer.Ordinal);
         public int Seed, Floors, Players = 1;
         public string Result = "";
         public int FloorReached;
@@ -89,6 +91,23 @@ namespace Phazeless.Dungeon
             }
         }
 
+        static string CardText(string k)
+        {
+            switch (k)
+            {
+                case "crit": return "критических ударов";
+                case "smite": return "кар";
+                case "lightning": return "молний";
+                case "followup": return "возвратных ударов";
+                case "riposteready": return "ответов готово";
+                case "cleave": return "рассечений";
+                case "heal": return "лечений за убийство";
+                case "secondwind": return "вторых дыханий";
+                case "sweep": return "размахов";
+                default: return k;
+            }
+        }
+
         static string CauseText(string k)
         {
             switch (k)
@@ -98,7 +117,8 @@ namespace Phazeless.Dungeon
                 case "body": return "тело в тело";
                 case "crate": return "ящик";
                 case "burst": return "взрыв карточки";
-                case "dash": return "таран";
+                case "lightning": return "молния (карточка)";
+                case "cleave": return "рассечение (карточка)";
                 case "spikes": return "шипы у стены";
                 case "floor-spikes": return "плита с шипами";
                 case "fire": return "огонь";
@@ -143,7 +163,19 @@ namespace Phazeless.Dungeon
               .Append("; мимо ").Append(SwingsMissed.ToString(Inv)).Append("; брошены до удара ").Append(SwingsCancelled.ToString(Inv)).Append(")\n");
             sb.Append("Парирований (ваших): ").Append(Parries.ToString(Inv)).Append("; защита сбита: ").Append(GuardBreaks.ToString(Inv))
               .Append("; сбиты с ног: ").Append(Knockdowns.ToString(Inv)).Append('\n');
-            if (Role != "client") sb.Append("Рывков: ").Append(Dashes.ToString(Inv)).Append("; пинков: ").Append(Kicks.ToString(Inv)).Append(" (попаданий ").Append(KicksLanded.ToString(Inv)).Append(")\n");
+            if (Role != "client") sb.Append("Пинков: ").Append(Kicks.ToString(Inv)).Append(" (попаданий ").Append(KicksLanded.ToString(Inv)).Append("; урона пинок не наносит)\n");
+            if (CardsFired.Count > 0)
+            {
+                sb.Append("Карточки сработали: ");
+                bool first = true;
+                foreach (var kv in CardsFired)
+                {
+                    if (!first) sb.Append(", ");
+                    first = false;
+                    sb.Append(CardText(kv.Key)).Append(' ').Append(kv.Value.ToString(Inv));
+                }
+                sb.Append('\n');
+            }
             sb.Append("Выпало с убитых: ").Append(Drops.ToString(Inv)).Append(", поднято с пола: ").Append(Pickups.ToString(Inv)).Append("; наград взято: ").Append(Rewards.ToString(Inv)).Append('\n');
             float all = CombatSeconds + WalkSeconds + MenuSeconds;
             sb.Append("Время: в бою ").Append(Percent(CombatSeconds, all)).Append(", в пути ").Append(Percent(WalkSeconds, all)).Append(", в меню ").Append(Percent(MenuSeconds, all))

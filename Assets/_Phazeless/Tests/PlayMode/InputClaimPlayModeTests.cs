@@ -22,7 +22,6 @@ namespace Phazeless.Tests
             MouseDelta = new Vector2(7f, -8f),
             Zoom = 1f,
             Orbit = -1f,
-            Run = true,
             AttackHeld = true,
             BlockHeld = true,
             ToggleLimpPressed = true,
@@ -38,7 +37,6 @@ namespace Phazeless.Tests
         {
             Assert.AreEqual(new Vector2(0.6f, -0.8f), f.Move, when + ": Move");
             Assert.AreEqual(-1f, f.Orbit, when + ": Orbit");
-            Assert.IsTrue(f.Run, when + ": Run");
             Assert.IsTrue(f.ToggleLimpPressed, when + ": ToggleLimp");
             Assert.IsTrue(f.ShoveDebugPressed, when + ": Shove");
         }
@@ -47,7 +45,6 @@ namespace Phazeless.Tests
         {
             Assert.AreEqual(Vector2.zero, f.Move, when + ": Move");
             Assert.AreEqual(0f, f.Orbit, when + ": Orbit");
-            Assert.IsFalse(f.Run, when + ": Run");
             Assert.IsFalse(f.ToggleLimpPressed, when + ": ToggleLimp");
             Assert.IsFalse(f.ShoveDebugPressed, when + ": Shove");
         }

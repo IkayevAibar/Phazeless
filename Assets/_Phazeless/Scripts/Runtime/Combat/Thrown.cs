@@ -5,23 +5,22 @@ using UnityEngine;
 namespace Phazeless.Combat
 {
     /// <summary>
-    /// A body or a loose thing that somebody has just sent flying (a kick, a shock wave, a body that
-    /// was knocked into another): for <see cref="MoveTuning.ThrownSeconds"/> what it runs into is on
-    /// that somebody's account. Only on the peer that simulates (the host, offline).
+    /// A body or a loose thing that somebody has just sent flying (a kick, a body that was knocked
+    /// into another): for <see cref="MoveTuning.ThrownSeconds"/> what it runs into is on that
+    /// somebody's account. Only on the peer that simulates (the host, offline).
     ///
     ///  - a character into a wall, a pillar or a closed door (anything fixed, not the floor) fast
-    ///    enough: a slam, damage by speed, poise, from <see cref="MoveTuning.SlamFellSpeed"/> it falls;
+    ///    enough: a slam, poise (a stagger, never a fall);
     ///  - a character into another character: that one is knocked off balance and pushed on (and is
     ///    thrown in its turn, for a shorter while);
-    ///  - a loose thing (a kicked crate) into a character: damage by speed.
-    /// Friends of the thrower (Factions.CanDamage) are pushed and shaken but never hurt by it. One
-    /// slam per throw, one knock per body struck.
+    ///  - a loose thing (a kicked crate) into a character: it is knocked.
+    /// None of it does damage since 19 December (Aibar: the kick is a small push, not one more source
+    /// of damage; until then a slam did 8-25, a body 6, a crate 8-30). What the mark still decides is
+    /// whose a hazard is: a body kicked onto spikes or into fire is hurt there as always, on the
+    /// kicker's account (Hazards). One slam per throw, one knock per body struck.
     ///
     /// A body that was slammed or knocked by a thrown body is "battered" for
-    /// <see cref="BatteredSeconds"/>: the next slam or knock in that time does a quarter of the damage
-    /// and poise, does not fell it, bursts nothing and heals nobody. Without it, kicking one enemy
-    /// into the same wall over and over won a whole floor with no weapon (the run of 18 December).
-    /// The thrower's card heals once per body, however often it is slammed.
+    /// <see cref="BatteredSeconds"/>: the next slam or knock in that time takes a quarter of the poise.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class Thrown : MonoBehaviour
@@ -31,24 +30,21 @@ namespace Phazeless.Combat
         public bool Active => Time.time < Until;
         /// <summary>Slams this body has taken (for tests and the log).</summary>
         public int Slams { get; private set; }
-        /// <summary>The speed of the last slam (m/s into the wall) and its damage.</summary>
+        /// <summary>The speed of the last slam (m/s into the wall).</summary>
         public float LastSlamSpeed { get; private set; }
-        public float LastSlamDamage { get; private set; }
 
         public const float BatteredSeconds = 8f, BatteredShare = 0.25f;
         /// <summary>Slammed or knocked a moment ago: what comes next is a quarter of itself.</summary>
         public bool Battered => Time.time < _batteredUntil;
         float _batteredUntil = float.NegativeInfinity;
-        bool _healedThrower;
 
         static Thrown Of(Health h) => h.TryGetComponent<Thrown>(out var t) ? t : h.gameObject.AddComponent<Thrown>();
 
         Health _self;
         ActiveRagdoll _ragdoll;
         Rigidbody _thing;
-        bool _slammed, _burst;
+        bool _slammed;
         readonly HashSet<Health> _struck = new HashSet<Health>();
-        static readonly Collider[] s_near = new Collider[64];
         // What a contact does is done after the physics step, not within its callback (a death there may
         // destroy things, which Unity forbids inside a contact callback): as the sword collects its blows.
         readonly List<System.Action> _later = new List<System.Action>();
@@ -61,8 +57,8 @@ namespace Phazeless.Combat
             foreach (var a in now) a();
         }
 
-        /// <summary>Every slam anywhere: whom, by whom, how fast, how much (for the run's log and its numbers).</summary>
-        public static event System.Action<Health, Health, float, float> Slammed;
+        /// <summary>Every slam anywhere: whom, by whom, how fast (for the run's log and its numbers).</summary>
+        public static event System.Action<Health, Health, float> Slammed;
 
         /// <summary>
         /// Mark <paramref name="target"/> (a character's root or a loose body's object) as thrown by
@@ -89,7 +85,6 @@ namespace Phazeless.Combat
             By = by;
             Until = Time.time + seconds;
             _slammed = false;
-            _burst = false;
             _struck.Clear();
         }
 
@@ -105,8 +100,6 @@ namespace Phazeless.Combat
         {
             if (_ragdoll != null) _ragdoll.Collided -= OnBoneCollided;
         }
-
-        bool MayHurt(Health h) => PlayerMoves.MayHurt(By, h);
 
         // ------------------------------------------------------------------ a thrown character
 
@@ -140,36 +133,15 @@ namespace Phazeless.Combat
 
         void Slam(float speed, Vector3 point, Vector3 normal)
         {
-            float damage = Mathf.Min(MoveTuning.SlamMaxDamage, MoveTuning.SlamBaseDamage + MoveTuning.SlamDamagePerSpeed * (speed - MoveTuning.SlamMinSpeed));
-            bool hurts = MayHurt(_self);
             bool again = Battered;
-            if (again) damage *= BatteredShare;
             _batteredUntil = Time.time + BatteredSeconds;
-            float dealt = 0f;
-            if (hurts)
-                dealt = _self.ApplyHit(new HitInfo
-                {
-                    Part = BodyPartId.Chest, Point = point, Damage = damage, Blunt = damage,
-                    Source = HitSource.WallSlam, Attacker = By != null ? By.gameObject : null, // Velocity zero: the wall does not push it again
-                });
             _self.TakePoise(MoveTuning.SlamPoise * (again ? BatteredShare : 1f));
-            if (!again && speed >= MoveTuning.SlamFellSpeed && !_self.IsDead && !_self.Braced) _ragdoll.SetLimp(true, 1.2f);
             Slams++;
             LastSlamSpeed = speed;
-            LastSlamDamage = dealt;
             MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Slam, Point = point, Way = -normal, Strength = Mathf.InverseLerp(MoveTuning.SlamMinSpeed, 7f, speed), By = By, On = _self });
-            PlayerMoves.DungeonLog?.Invoke($"slam on={_self.name.Replace(' ', '_')} by={(By != null ? By.name.Replace(' ', '_') : "nobody")} speed={speed:F2} damage={dealt:F1} hp={_self.Current:F1}");
-            Slammed?.Invoke(_self, By, speed, dealt);
-            var perks = PerksOfThrower();
-            if (hurts && !again && perks.SlamBurst > 0f) Burst(point, perks.SlamBurst, _self);
-            if (hurts && !again && !_healedThrower && perks.HealPerSlam > 0f && By != null && !By.IsDead)
-            {
-                _healedThrower = true;
-                By.Heal(perks.HealPerSlam);
-            }
+            PlayerMoves.DungeonLog?.Invoke($"slam on={_self.name.Replace(' ', '_')} by={(By != null ? By.name.Replace(' ', '_') : "nobody")} speed={speed:F2} damage=0.0 hp={_self.Current:F1}");
+            Slammed?.Invoke(_self, By, speed);
         }
-
-        MovePerks PerksOfThrower() => By != null && By.TryGetComponent<PlayerMoves>(out var m) ? m.Perks : default;
 
         void IntoBody(BodyPart mine, Health other, BodyPart theirs, Vector3 point)
         {
@@ -178,15 +150,12 @@ namespace Phazeless.Combat
             rel.y = 0f;
             float speed = rel.magnitude;
             if (speed < MoveTuning.BodyMinSpeed) { _struck.Remove(other); return; }
-            var part = theirs.Id;
             _later.Add(() =>
             {
                 if (other == null || other.IsDead) return;
                 var mark = Of(other);
                 float share = mark.Battered ? BatteredShare : 1f;
                 mark._batteredUntil = Time.time + BatteredSeconds;
-                if (MayHurt(other))
-                    other.ApplyHit(new HitInfo { Part = part, Point = point, Damage = MoveTuning.BodyDamage * share, Blunt = MoveTuning.BodyDamage * share, Source = HitSource.BodyHit, Attacker = By != null ? By.gameObject : null });
                 other.TakePoise(MoveTuning.BodyPoise * share);
                 var arm = other.GetComponent<SwordArmController>();
                 if (arm != null && arm.Swing != null && arm.Swing.WindingUp && !other.Braced) arm.Swing.Break();
@@ -196,7 +165,7 @@ namespace Phazeless.Combat
             });
         }
 
-        // ------------------------------------------------------------------ a thrown thing (a crate)
+        // ------------------------------------------------------------------ a thrown thing (a crate): it knocks, it does not hurt
 
         void OnCollisionEnter(Collision c)
         {
@@ -207,46 +176,17 @@ namespace Phazeless.Combat
             {
                 if (h == By || h.IsDead || !_struck.Add(h)) return;
                 if (speed < MoveTuning.CrateMinSpeed) { _struck.Remove(h); return; }
-                float damage = Mathf.Min(MoveTuning.CrateMaxDamage, MoveTuning.CrateBaseDamage + MoveTuning.CrateDamagePerSpeed * (speed - MoveTuning.CrateMinSpeed));
                 var at = contact.point;
                 var v = _thing.linearVelocity;
-                var id = part.Id;
                 _later.Add(() =>
                 {
                     if (h == null || h.IsDead) return;
-                    if (MayHurt(h))
-                        h.ApplyHit(new HitInfo { Part = id, Point = at, Damage = damage, Blunt = damage, Source = HitSource.Crate, Attacker = By != null ? By.gameObject : null });
                     h.TakePoise(MoveTuning.BodyPoise);
                     PlayerMoves.Throw(h, v * 0.5f, 0.4f, By);
                     MoveCues.Tell(new MoveCue { Kind = MoveCueKind.CrateHit, Point = at, Way = v.normalized, Strength = Mathf.InverseLerp(MoveTuning.CrateMinSpeed, 8f, speed), By = By, On = h });
-                    PlayerMoves.DungeonLog?.Invoke($"crate hit on={h.name.Replace(' ', '_')} speed={speed:F2} damage={damage:F1}");
+                    PlayerMoves.DungeonLog?.Invoke($"crate hit on={h.name.Replace(' ', '_')} speed={speed:F2} damage=0.0");
                 });
             }
-            var perks = PerksOfThrower();
-            if (perks.CrateBurst > 0f && !_burst && speed > MoveTuning.CrateMinSpeed)
-            {
-                _burst = true;
-                var at = contact.point;
-                float d = perks.CrateBurst;
-                _later.Add(() => Burst(at, d, null));
-            }
-        }
-
-        /// <summary>Damage around a point (a slammed body bursting, an exploding crate): blunt, pushes, the thrower's.</summary>
-        void Burst(Vector3 at, float damage, Health spare)
-        {
-            int n = Physics.OverlapSphereNonAlloc(at, 2f, s_near, ~0, QueryTriggerInteraction.Ignore);
-            var done = new HashSet<Health>();
-            for (int i = 0; i < n; i++)
-            {
-                if (!Health.TryFind(s_near[i], out var h, out _) || h == spare || !done.Add(h) || !MayHurt(h)) continue;
-                var away = h.Ragdoll.Pelvis.position - at;
-                away.y = 0f;
-                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = damage, Blunt = damage, Source = HitSource.Burst, Attacker = By != null ? By.gameObject : null });
-                h.TakePoise(0.3f);
-                PlayerMoves.Throw(h, away.normalized * 3f, 0.3f, By);
-            }
-            MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Burst, Point = at, Strength = 1f, By = By, On = spare });
         }
     }
 }

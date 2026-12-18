@@ -64,8 +64,8 @@ namespace Phazeless.Character
         DoubleClick _doubleClick;
         bool _rightHeld; // RMB in the last frame: a kick is the press, not the hold
 
-        /// <summary>This machine's player pressed dash (Space) / kick (RMB) this frame: for what is heard and seen at once, before the host has done it.</summary>
-        public static event System.Action<PlayerController> DashPressedHere, KickPressedHere;
+        /// <summary>This machine's player pressed kick (RMB) this frame: for what is heard and seen at once, before the host has done it.</summary>
+        public static event System.Action<PlayerController> KickPressedHere;
         CharacterIntentAccumulator _pending; // frames since the last ConsumeIntent
 
         void Awake()
@@ -87,7 +87,7 @@ namespace Phazeless.Character
 
         /// <summary>
         /// The intent accumulated since the previous call, for a consumer that reads less often
-        /// than every frame (e.g. a network send tick). Held state (Move, Run, aim, Attack, Block,
+        /// than every frame (e.g. a network send tick). Held state (Move, aim, Attack, Block,
         /// SwingIsWorld) is the latest captured; SwingDelta is the sum of the deltas of frames with
         /// Attack held, and
         /// ToggleLimp / Shove are true if they were pressed in any of those frames. Clears the
@@ -130,7 +130,6 @@ namespace Phazeless.Character
         {
             var intent = new CharacterIntent
             {
-                Run = input.Run,
                 Attack = input.AttackHeld,
                 Block = input.BlockHeld,
                 Thrust = input.ThrustHeld,
@@ -138,18 +137,11 @@ namespace Phazeless.Character
                 ToggleLimp = input.ToggleLimpPressed,
                 Shove = input.ShoveDebugPressed,
                 Raise = input.RaiseHeld,
-                Dash = input.DashPressed,
                 Kick = input.BlockHeld && !_rightHeld,
             };
             _rightHeld = input.BlockHeld;
             // The cues of a press are the Committed mode's only (RMB is the block in FreeAim).
             bool moves = CombatSettings.CurrentMode == CombatMode.Committed;
-            if (intent.Dash && moves)
-            {
-                Phazeless.Feedback.HitStop.End(); // a dash press never waits on a hit-stop
-                if (!ApplyLocally) DashGauge.Local.Pressed(); // a co-op client counts its own charges for its HUD
-                DashPressedHere?.Invoke(this);
-            }
             if (intent.Kick && moves) KickPressedHere?.Invoke(this);
 
             // Camera-relative movement, resolved to world.

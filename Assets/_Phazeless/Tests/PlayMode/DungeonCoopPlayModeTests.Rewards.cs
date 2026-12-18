@@ -135,8 +135,8 @@ namespace Phazeless.Tests
             Assert.AreEqual(0, hostRewards.Of(SlotOf(his)).Have.Total + hostRewards.Of(SlotOf(his)).Heals);
 
             // Both walk to the altar and choose in the same frame.
-            hisOffer.Cards[0] = RewardCard.Of(UpgradeId.Vigour);
-            hostOffer.Cards[0] = RewardCard.Of(UpgradeId.HeavyHand);
+            hisOffer.Cards[0] = RewardCard.Of(UpgradeId.Crit);
+            hostOffer.Cards[0] = RewardCard.Of(UpgradeId.Smite);
             host.Net.Rewards.Send(client.Session.Manager.LocalClientId);
             var altar = hostRewards.AltarAt(room);
             hostSteer.Towards = () => altar + new Vector3(0.6f, 0f, 0f);
@@ -144,29 +144,25 @@ namespace Phazeless.Tests
             yield return RunUntil(() => hostRewards.AtAltar(mine.Health, room, -0.4f) && hostRewards.AtAltar(his.Health, room, -0.4f), 20f);
             hostSteer.Towards = clientSteer.Towards = () => null;
             Assert.IsTrue(hostRewards.AtAltar(his.Health, room), "the client's player did not get to the altar");
-            yield return RunUntil(() => clientRewards.Mine.In(room).Cards[0].Equals(RewardCard.Of(UpgradeId.Vigour)), 2f);
-            float maxBefore = his.Health.MaxHealth;
+            yield return RunUntil(() => clientRewards.Mine.In(room).Cards[0].Equals(RewardCard.Of(UpgradeId.Crit)), 2f);
             Assert.AreEqual(RewardRefusal.None, clientRewards.Ask(room, 0));
             Assert.AreEqual(RewardRefusal.None, hostRewards.Ask(room, 0));
             Assert.AreEqual(RewardRefusal.None, clientRewards.Ask(room, 0), "asking twice"); // (sent: the host says no)
             yield return RunUntil(() => !hisOffer.Open, 3f);
             Assert.AreEqual(0, hisOffer.Taken, "the client's choice was not given");
             Assert.AreEqual(0, hostOffer.Taken, "the host's choice was not given");
-            Assert.AreEqual(1, hostRewards.Of(SlotOf(his)).Have.Count(UpgradeId.Vigour));
-            Assert.AreEqual(1, hostRewards.Of(SlotOf(mine)).Have.Count(UpgradeId.HeavyHand));
-            Assert.AreEqual(0, hostRewards.Of(SlotOf(mine)).Have.Count(UpgradeId.Vigour), "one's card went to the other");
-            Assert.AreEqual(maxBefore * 1.25f, his.Health.MaxHealth, 0.01f, "the upgrade is not on the client's body");
-            Assert.AreEqual(1.15f, mine.SwordArm.StrikeBonus, 1e-5f);
+            Assert.AreEqual(1, hostRewards.Of(SlotOf(his)).Have.Count(UpgradeId.Crit));
+            Assert.AreEqual(1, hostRewards.Of(SlotOf(mine)).Have.Count(UpgradeId.Smite));
+            Assert.AreEqual(0, hostRewards.Of(SlotOf(mine)).Have.Count(UpgradeId.Crit), "one's card went to the other");
+            Assert.AreEqual(0.15f, CritOf(his.Body), 1e-5f, "the upgrade is not on the client's body");
+            Assert.IsTrue(PlayerUpgrades.Of(mine.Health).Moves.Perks.Smite, "the host's upgrade is not on its body");
             yield return WaitUntil(() => host.Net.Rewards.ChoicesRefused >= refused + 5, 3f, "the second ask's refusal");
             Assert.AreEqual(RewardRefusal.Taken, host.Net.Rewards.LastRefusal, "asking twice gave twice");
             Assert.AreEqual(1, hostRewards.Of(SlotOf(his)).Have.Total);
             // The client is told, and sees it.
-            yield return RunUntil(() => clientRewards.Mine.Have.Count(UpgradeId.Vigour) == 1 && !clientRewards.Mine.In(room).Open, 3f);
-            Assert.AreEqual(1, clientRewards.Mine.Have.Count(UpgradeId.Vigour), "the client was not told its upgrade");
+            yield return RunUntil(() => clientRewards.Mine.Have.Count(UpgradeId.Crit) == 1 && !clientRewards.Mine.In(room).Open, 3f);
+            Assert.AreEqual(1, clientRewards.Mine.Have.Count(UpgradeId.Crit), "the client was not told its upgrade");
             Assert.IsFalse(clientRewards.AltarIn(room).Lit, "the client's altar burns after its choice");
-            var shown = client.Session.LocalPlayer;
-            yield return RunUntil(() => Mathf.Abs(shown.Health.MaxHealth - his.Health.MaxHealth) < 0.01f, 2f);
-            Assert.AreEqual(his.Health.MaxHealth, shown.Health.MaxHealth, 0.01f, "the client does not see its new health");
             Assert.AreEqual(RewardRefusal.Taken, hostRewards.Choose(SlotOf(his), room, 1, his.Health, 100f));
 
             // The next floor: both bodies are new, the upgrades are on them, the offers are gone everywhere.
@@ -175,20 +171,27 @@ namespace Phazeless.Tests
             yield return RunFor(0.5f);
             his = OnHost(host, client);
             mine = host.Session.LocalPlayer;
-            Assert.AreEqual(maxBefore * 1.25f, his.Health.MaxHealth, 0.01f, "the client's next body lost its upgrade");
-            Assert.AreEqual(1.15f, mine.SwordArm.StrikeBonus, 1e-5f, "the host's next body lost its upgrade");
+            Assert.AreEqual(0.15f, CritOf(his.Body), 1e-5f, "the client's next body lost its upgrade");
+            Assert.IsTrue(PlayerUpgrades.Of(mine.Health).Moves.Perks.Smite, "the host's next body lost its upgrade");
             Assert.AreEqual(0, clientRewards.Mine.Offers.Count, "the client kept an offer of the old floor");
-            Assert.AreEqual(1, clientRewards.Mine.Have.Count(UpgradeId.Vigour));
+            Assert.AreEqual(1, clientRewards.Mine.Have.Count(UpgradeId.Crit));
 
             // The host goes: the client plays on alone, with its upgrade.
             host.Net.Disconnect();
             yield return WaitUntil(() => client.Net.State == NetSessionState.Offline && client.Bootstrap.Player != null, 25f, "the client offline again");
             yield return RunFor(0.5f);
-            Assert.AreEqual(1, clientRewards.Mine.Have.Count(UpgradeId.Vigour), "the client lost its upgrade with the host");
+            Assert.AreEqual(1, clientRewards.Mine.Have.Count(UpgradeId.Crit), "the client lost its upgrade with the host");
             Assert.AreEqual(0, clientRewards.LocalSlot);
             Assert.IsNull(clientRewards.SendChoice);
-            Assert.AreEqual(client.Bootstrap.PlayerHealth * 1.25f, client.Bootstrap.Player.GetComponent<Health>().MaxHealth, 0.01f, "the offline body is not upgraded");
+            Assert.AreEqual(0.15f, CritOf(client.Bootstrap.Player), 1e-5f, "the offline body is not upgraded");
             AssertNoErrors("rewards in co-op");
+        }
+
+        /// <summary>The chance of a critical blow a run's cards gave this body (0: none, or no upgrades).</summary>
+        static float CritOf(GameObject body)
+        {
+            var u = body != null ? PlayerUpgrades.Of(body.GetComponent<Health>()) : null;
+            return u != null ? u.Moves.Perks.CritChance : 0f;
         }
 
         [UnityTest]

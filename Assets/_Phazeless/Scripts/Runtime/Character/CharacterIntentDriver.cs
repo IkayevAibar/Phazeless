@@ -114,8 +114,8 @@ namespace Phazeless.Character
                 }
             }
 
-            // The dash and the kick: the Committed mode's, made the first time one is asked for.
-            if (_committed && (intent.Dash || intent.Kick || _moves != null))
+            // The kick: the Committed mode's, made the first time one is asked for.
+            if (_committed && (intent.Kick || _moves != null))
             {
                 if (_moves == null && !TryGetComponent(out _moves)) _moves = gameObject.AddComponent<PlayerMoves>();
                 _moves.Take(in intent);

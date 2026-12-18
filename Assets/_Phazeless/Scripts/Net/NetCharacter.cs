@@ -119,7 +119,7 @@ namespace Phazeless.Net
         };
         public static readonly Color DummyColor = new Color(0.55f, 0.18f, 0.16f);
 
-        const int IntentBytes = 32;
+        const int IntentBytes = 31;
 
         NetworkVariable<NetCharacterInfo> _info = new NetworkVariable<NetCharacterInfo>();
         readonly NetworkVariable<NetHealthState> _health = new NetworkVariable<NetHealthState>();
@@ -191,17 +191,17 @@ namespace Phazeless.Net
         double _nextIntentSend;
         ushort _sendSeq;
         double _sentSwingX, _sentSwingY;
-        byte _sentLimpCount, _sentShoveCount, _sentDashCount, _sentKickCount;
+        byte _sentLimpCount, _sentShoveCount, _sentKickCount;
 
         // Host: what has been received from the owner.
         bool _intentAny;
         ushort _lastSeq;
         double _lastIntentTime = double.NegativeInfinity;
         int _lastSwingX, _lastSwingY;
-        byte _lastLimpCount, _lastShoveCount, _lastDashCount, _lastKickCount;
+        byte _lastLimpCount, _lastShoveCount, _lastKickCount;
         CharacterIntent _held;
         Vector2 _pendingSwing;
-        bool _pendingToggleLimp, _pendingShove, _pendingDash, _pendingKick;
+        bool _pendingToggleLimp, _pendingShove, _pendingKick;
         bool _wantKnown; // the owner has said what it starts with
         byte _lastWant;  // the loadout byte of its last packet
         bool _carryingSwing; // Attack is held on for swing that came with its release (see ApplyRemoteIntent)
@@ -218,21 +218,21 @@ namespace Phazeless.Net
         {
             public ushort SendSeq;
             public double SentSwingX, SentSwingY;
-            public byte SentLimp, SentShove, SentDash, SentKick;
+            public byte SentLimp, SentShove, SentKick;
             public bool Any;
             public ushort LastSeq;
             public double LastTime;
             public int LastSwingX, LastSwingY;
-            public byte LastLimp, LastShove, LastDash, LastKick;
+            public byte LastLimp, LastShove, LastKick;
             public bool WantKnown;
             public byte LastWant;
         }
 
         internal IntentCounters SaveIntentCounters() => new IntentCounters
         {
-            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount, SentDash = _sentDashCount, SentKick = _sentKickCount,
+            SendSeq = _sendSeq, SentSwingX = _sentSwingX, SentSwingY = _sentSwingY, SentLimp = _sentLimpCount, SentShove = _sentShoveCount, SentKick = _sentKickCount,
             Any = _intentAny, LastSeq = _lastSeq, LastTime = _lastIntentTime, LastSwingX = _lastSwingX, LastSwingY = _lastSwingY,
-            LastLimp = _lastLimpCount, LastShove = _lastShoveCount, LastDash = _lastDashCount, LastKick = _lastKickCount, WantKnown = _wantKnown, LastWant = _lastWant,
+            LastLimp = _lastLimpCount, LastShove = _lastShoveCount, LastKick = _lastKickCount, WantKnown = _wantKnown, LastWant = _lastWant,
         };
 
         internal void RestoreIntentCounters(in IntentCounters c)
@@ -242,7 +242,6 @@ namespace Phazeless.Net
             _sentSwingY = c.SentSwingY;
             _sentLimpCount = c.SentLimp;
             _sentShoveCount = c.SentShove;
-            _sentDashCount = c.SentDash;
             _sentKickCount = c.SentKick;
             _intentAny = c.Any;
             _lastSeq = c.LastSeq;
@@ -251,7 +250,6 @@ namespace Phazeless.Net
             _lastSwingY = c.LastSwingY;
             _lastLimpCount = c.LastLimp;
             _lastShoveCount = c.LastShove;
-            _lastDashCount = c.LastDash;
             _lastKickCount = c.LastKick;
             _wantKnown = c.WantKnown;
             _lastWant = c.LastWant;
@@ -302,7 +300,11 @@ namespace Phazeless.Net
             var info = _info.Value;
             name = info.Kind == NetCharacterKind.Player ? $"Net Player {info.Slot} (client {OwnerClientId})" : $"Net {info.Kind}";
             BuildBody(info);
-            if (IsServer) EnemyCues.Raised += OnHostCue;
+            if (IsServer)
+            {
+                EnemyCues.Raised += OnHostCue;
+                PerkCues.Happened += OnHostPerkCue;
+            }
             Session.OnCharacterSpawned(this);
         }
 
@@ -311,6 +313,7 @@ namespace Phazeless.Net
             _health.OnValueChanged -= OnHealthChanged;
             _info.OnValueChanged -= OnInfoChanged;
             EnemyCues.Raised -= OnHostCue;
+            PerkCues.Happened -= OnHostPerkCue;
             if (SwordArm != null)
             {
                 SwordArm.Rearmed -= OnHostRearmed;
@@ -558,7 +561,8 @@ namespace Phazeless.Net
         {
             if (!IsSpawned) return;
             PushHealth();
-            DamagedRpc((byte)hit.Part, hit.Point, finalDamage, (byte)hit.Type, PlayerSlotOf(hit.Attacker));
+            // The type in the low four bits, what a card made of the blow (HitMark: a critical one...) in the high four (protocol 15).
+            DamagedRpc((byte)hit.Part, hit.Point, finalDamage, (byte)(((byte)hit.Type & 0x0F) | (((byte)hit.Mark & 0x0F) << 4)), PlayerSlotOf(hit.Attacker));
         }
 
         /// <summary>
@@ -571,7 +575,8 @@ namespace Phazeless.Net
         {
             // No damage number in the air over a character this peer does not show yet (no first pose).
             if (Health == null || !HasPose) return;
-            var hit = new HitInfo { Part = (BodyPartId)part, Point = point, Damage = finalDamage };
+            var hit = new HitInfo { Part = (BodyPartId)part, Point = point, Damage = finalDamage, Mark = (HitMark)(type >> 4) };
+            type &= 0x0F;
             if (byPlayer != NoPlayer)
                 foreach (var c in Session.Characters)
                     if (c != null && c.Info.Kind == NetCharacterKind.Player && c.Info.Slot == byPlayer) hit.Attacker = c.Body;
@@ -608,6 +613,35 @@ namespace Phazeless.Net
             if (Health == null || !HasPose || cue == 0 || cue > (byte)EnemyCue.Rage) return;
             EnemyCues.Raise(Health, (EnemyCue)cue, 0.01f * hundredths);
         }
+
+        // ------------------------------------------------------------------ what a run's card did (protocol 15)
+
+        void OnHostPerkCue(PerkCue cue)
+        {
+            if (!IsSpawned || !IsServer || cue.By == null || cue.By != Health || cue.Kind == PerkCueKind.None) return;
+            var on = cue.On != null ? cue.On.GetComponentInParent<NetCharacter>() : null;
+            PerkRpc((byte)cue.Kind, cue.Point, cue.Value, on != null && on.IsSpawned ? on.NetworkObjectId : 0ul);
+        }
+
+        /// <summary>
+        /// Host -> clients: a card of this character's did something (a critical blow, lightning, health
+        /// back...), to be heard and seen; what it did to health comes as ever (the hit's RPC, the
+        /// health NetworkVariable). Only the host may send it.
+        /// </summary>
+        [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
+        void PerkRpc(byte kind, Vector3 point, float value, ulong on)
+        {
+            if (Health == null || !HasPose || kind == 0 || kind > (byte)PerkCueKind.Sweep || !NetProtocol.IsFinite(point) || float.IsNaN(value)) return;
+            Health target = null;
+            if (on != 0ul)
+                foreach (var c in Session.Characters)
+                    if (c != null && c.NetworkObjectId == on) { target = c.Health; break; }
+            PerksTold++;
+            PerkCues.Tell(new PerkCue { Kind = (PerkCueKind)kind, Point = point, Value = Mathf.Clamp(value, 0f, 10000f), By = Health, On = target });
+        }
+
+        /// <summary>Card effects this client was told of for this character (tests).</summary>
+        public int PerksTold { get; private set; }
 
         // ------------------------------------------------------------------ weapon on weapon: only heard and seen
 
@@ -790,12 +824,10 @@ namespace Phazeless.Net
             _sentSwingY += intent.SwingDelta.y;
             if (intent.ToggleLimp) _sentLimpCount++;
             if (intent.Shove) _sentShoveCount++;
-            if (intent.Dash) _sentDashCount++;
             if (intent.Kick) _sentKickCount++;
             _sendSeq++;
 
             byte flags = 0;
-            if (intent.Run) flags |= NetProtocol.IntentRun;
             if (intent.HasAim) flags |= NetProtocol.IntentHasAim;
             if (intent.Attack) flags |= NetProtocol.IntentAttack;
             if (intent.Block) flags |= NetProtocol.IntentBlock;
@@ -817,7 +849,6 @@ namespace Phazeless.Net
                 writer.WriteValueSafe(_sentLimpCount);
                 writer.WriteValueSafe(_sentShoveCount);
                 writer.WriteValueSafe((byte)((int)(WantedLoadout ?? Loadouts.Choice) | ((Loadouts.Presses & 1) != 0 ? NetProtocol.LoadoutPressed : 0)));
-                writer.WriteValueSafe(_sentDashCount);
                 writer.WriteValueSafe(_sentKickCount);
                 if (Session.SendIntent(writer)) IntentsSent++;
             }
@@ -847,7 +878,6 @@ namespace Phazeless.Net
             reader.ReadValueSafe(out byte limpCount);
             reader.ReadValueSafe(out byte shoveCount);
             reader.ReadValueSafe(out byte loadout);
-            reader.ReadValueSafe(out byte dashCount);
             reader.ReadValueSafe(out byte kickCount);
 
             if (_intentAny && unchecked((short)(seq - _lastSeq)) <= 0)
@@ -880,9 +910,7 @@ namespace Phazeless.Net
             _lastLimpCount = limpCount;
             _lastShoveCount = shoveCount;
             // As a shove: any number of presses since the last packet is one (the body buffers no more than one anyway).
-            if (dashCount != _lastDashCount) _pendingDash = true;
             if (kickCount != _lastKickCount) _pendingKick = true;
-            _lastDashCount = dashCount;
             _lastKickCount = kickCount;
             // It goes on saying the same, so that no lost packet matters: only a change of it is a
             // key pressed. (Taken for a wish every time, it would undo every weapon picked up.)
@@ -900,7 +928,7 @@ namespace Phazeless.Net
             _held = new CharacterIntent
             {
                 Move = Vector2.ClampMagnitude(new Vector2(moveX, moveZ) / short.MaxValue, 1f),
-                Run = (flags & NetProtocol.IntentRun) != 0,
+                // (No Run: a player walks. IntentRun is not taken from anybody.)
                 HasAim = hasAim,
                 AimPoint = hasAim ? aim : Vector3.zero,
                 Attack = (flags & NetProtocol.IntentAttack) != 0,
@@ -927,7 +955,6 @@ namespace Phazeless.Net
                 intent.SwingDelta = _pendingSwing;
                 intent.ToggleLimp = _pendingToggleLimp;
                 intent.Shove = _pendingShove;
-                intent.Dash = _pendingDash;
                 intent.Kick = _pendingKick;
 
                 // The owner only counts swing in frames with Attack held, so swing that arrives
@@ -962,7 +989,6 @@ namespace Phazeless.Net
             _pendingSwing = Vector2.zero;
             _pendingToggleLimp = false;
             _pendingShove = false;
-            _pendingDash = false;
             _pendingKick = false;
             Driver.Apply(in intent, Time.deltaTime);
         }

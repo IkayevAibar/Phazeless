@@ -11,18 +11,18 @@ namespace Phazeless.Combat
         public const float KickSeconds = 0.4f;
         /// <summary>Seconds from the press to the moment the foot lands on whoever is in front.</summary>
         public const float KickLandsAt = 0.14f;
-        /// <summary>Seconds from one kick to the next. (At 1.1 one who only kicked was struck 0-2 times in 20 s; at 2.2, 1-9 times, mostly 4-8: Measure_KickingNonStop.)</summary>
+        /// <summary>Seconds from one kick to the next.</summary>
         public const float KickCooldown = 2.2f;
         /// <summary>Metres from pelvis to pelvis within which the foot reaches, and degrees either side of where the body points.</summary>
         public const float KickReach = 1.45f, KickArc = 55f;
-        /// <summary>Damage of the foot itself (blunt): little.</summary>
-        public const float KickDamage = 5f;
-        /// <summary>m/s the kicked body is driven away with (all of it, whatever it holds), and seconds its feet find little hold.</summary>
-        public const float KickShove = 5.2f, KickShoveSeconds = 0.55f;
-        /// <summary>Share of its poise a kicked body loses (one kick on a steady body: 1 -> 0.55; a second one fells it).</summary>
-        public const float KickPoise = 0.25f;
+        // (No damage of its own since 19 December, Aibar: "a small push, not one more source of damage,
+        // and no upgrade may touch it". It was 5 blunt, the push 5.2 m/s for 0.55 s, the poise 0.25.)
+        /// <summary>m/s the kicked body is driven away with (all of it, whatever it holds), and seconds its feet find little hold: about a step back.</summary>
+        public const float KickShove = 2.6f, KickShoveSeconds = 0.4f;
+        /// <summary>Share of its poise a kicked body loses: a stagger, not a fall (it takes four kicks in a row, which <see cref="KickShakeEvery"/> forbids).</summary>
+        public const float KickPoise = 0.15f;
         /// <summary>m/s a kicked crate or brazier is given (level), and upwards.</summary>
-        public const float KickThing = 6.5f, KickThingUp = 1.5f;
+        public const float KickThing = 4f, KickThingUp = 1f;
         /// <summary>A kicked thing heavier than this (kg) moves as if it were this heavy (less).</summary>
         public const float KickThingMass = 25f;
         /// <summary>Seconds a kicked body or thing counts as thrown by the kicker (for slams, hazards, and whose kill it is).</summary>
@@ -31,7 +31,7 @@ namespace Phazeless.Combat
         public const float MaxThrowSpeed = 8f;
         /// <summary>
         /// Seconds after a kick broke a body's guard, cut its wind-up and took its poise in which further
-        /// kicks (anybody's) only push it and hurt it: no stun-lock by kicking alone.
+        /// kicks (anybody's) only push it: no stun-lock by kicking alone.
         /// </summary>
         public const float KickShakeEvery = 4f;
         /// <summary>A kick within that time on the same body pushes it only this much (it stays in reach and can strike back).</summary>
@@ -39,23 +39,21 @@ namespace Phazeless.Combat
         /// <summary>With a shield in the left hand the kick is a shove of the shield: this much harder.</summary>
         public const float ShieldShoveFactor = 1.2f;
 
-        // ------------------------------------------------------------------ slams
-        /// <summary>m/s into a wall, a pillar or a door below which a thrown body is not hurt by it.</summary>
+        // ------------------------------------------------------------------ slams (no damage since 19 December)
+        /// <summary>m/s into a wall, a pillar or a door below which a thrown body is not shaken by it.</summary>
         public const float SlamMinSpeed = 2.5f;
-        /// <summary>Damage of a slam at <see cref="SlamMinSpeed"/>, more per m/s above it, and the most it can be (blunt).</summary>
-        public const float SlamBaseDamage = 8f, SlamDamagePerSpeed = 4f, SlamMaxDamage = 25f;
-        /// <summary>Share of poise a slam takes; from this speed it fells the body outright.</summary>
-        public const float SlamPoise = 0.5f, SlamFellSpeed = 4f;
+        /// <summary>Share of poise a slam takes (it never fells the body: that was damage by another name).</summary>
+        public const float SlamPoise = 0.25f;
         /// <summary>m/s between a thrown body and another one below which the other is not knocked about.</summary>
         public const float BodyMinSpeed = 2.2f;
-        /// <summary>The other body: damage, share of poise, and the share of the speed it is driven with.</summary>
-        public const float BodyDamage = 6f, BodyPoise = 0.4f, BodyShoveShare = 0.7f;
-        /// <summary>A kicked crate: m/s from which it hurts whom it strikes, damage then and per m/s more, the most.</summary>
-        public const float CrateMinSpeed = 3f, CrateBaseDamage = 8f, CrateDamagePerSpeed = 4f, CrateMaxDamage = 30f;
+        /// <summary>The other body: share of poise, and the share of the speed it is driven with.</summary>
+        public const float BodyPoise = 0.2f, BodyShoveShare = 0.7f;
+        /// <summary>A kicked crate: m/s from which it knocks whom it strikes.</summary>
+        public const float CrateMinSpeed = 3f;
     }
 
     // The kick (RMB): a short forward kick, its leg seen (ProceduralGait.KickPose). The foot is not a
-    // weapon: at KickLandsAt whatever is in front within reach is found and pushed, as the rules say.
+    // weapon: at KickLandsAt whatever is in front within reach is found and pushed a little, never hurt.
     public sealed partial class PlayerMoves
     {
         float _kickAskedAt = float.NegativeInfinity;
@@ -74,12 +72,9 @@ namespace Phazeless.Combat
         /// <summary>A kick met this character: who kicked, whom.</summary>
         public event System.Action<PlayerMoves, Health> KickedSomebody;
 
-        /// <summary>Upgrades of a run (PlayerUpgrades.Perks): what the kick does beyond the rules.</summary>
-        [System.NonSerialized] public MovePerks Perks;
-
         bool TryKick()
         {
-            if (!Able() || Kicking || Dashing || Time.time - _kickStarted < MoveTuning.KickCooldown) return false;
+            if (!Able() || Kicking || Time.time - _kickStarted < MoveTuning.KickCooldown) return false;
             if (!OwnSwingAllows()) return false;
             _kickStarted = Time.time;
             _kickDone = false;
@@ -125,7 +120,7 @@ namespace Phazeless.Combat
         {
             var forward = Forward;
             var from = _ragdoll.Pelvis.position;
-            float reach = MoveTuning.KickReach * (Perks.KickReach > 0f ? Perks.KickReach : 1f);
+            float reach = MoveTuning.KickReach;
             int n = Physics.OverlapSphereNonAlloc(from + forward * (reach * 0.5f), reach * 0.75f, s_found, ~0, QueryTriggerInteraction.Ignore);
             _kickedNow.Clear();
             _pushedNow.Clear();
@@ -151,7 +146,6 @@ namespace Phazeless.Combat
                 if (at.magnitude > reach + 0.3f || Vector3.Angle(forward, at) > MoveTuning.KickArc) continue;
                 KickThing(rb, forward);
             }
-            if (_kickedNow.Count > 0 && Perks.KickWave > 0f) Wave(from + forward * 0.8f, forward);
         }
 
         static readonly Dictionary<Health, float> s_shakenAt = new Dictionary<Health, float>();
@@ -179,7 +173,6 @@ namespace Phazeless.Combat
         void KickCharacter(Health h, Vector3 dir, bool shield)
         {
             KicksLanded++;
-            bool hurts = MayHurt(_health, h);
             var arm = h.GetComponent<SwordArmController>();
             bool broke = false, interrupted = false;
             bool shakes = !RecentlyShaken(h);
@@ -198,13 +191,8 @@ namespace Phazeless.Combat
                 }
             }
             var point = h.Ragdoll.Part(BodyPartId.Chest).Body.position;
-            if (hurts)
-                h.ApplyHit(new HitInfo
-                {
-                    Part = BodyPartId.Chest, Point = point, Damage = MoveTuning.KickDamage, Blunt = MoveTuning.KickDamage,
-                    Source = HitSource.Kick, Attacker = gameObject, // Velocity zero: no second push from the blow itself (Health.Push)
-                });
-            float push = MoveTuning.KickShove * (shield ? MoveTuning.ShieldShoveFactor : 1f) * (Perks.KickShove > 0f ? Perks.KickShove : 1f) * (shakes ? 1f : MoveTuning.KickRepeatPush) * (h.Braced ? Health.BracedTakes : 1f);
+            // (No HitInfo: the foot does no damage at all.)
+            float push = MoveTuning.KickShove * (shield ? MoveTuning.ShieldShoveFactor : 1f) * (shakes ? 1f : MoveTuning.KickRepeatPush) * (h.Braced ? Health.BracedTakes : 1f);
             Throw(h, dir * push, MoveTuning.KickShoveSeconds, _health);
             if (shakes) h.TakePoise(MoveTuning.KickPoise * (interrupted ? 1.3f : 1f));
             MoveCues.Tell(new MoveCue { Kind = MoveCueKind.KickLanded, Point = point, Way = dir, Strength = broke || interrupted ? 1f : 0.7f, By = _health, On = h });
@@ -215,29 +203,11 @@ namespace Phazeless.Combat
         void KickThing(Rigidbody rb, Vector3 forward)
         {
             float scale = Mathf.Min(1f, MoveTuning.KickThingMass / Mathf.Max(1f, rb.mass));
-            var v = (forward * MoveTuning.KickThing + Vector3.up * MoveTuning.KickThingUp) * scale * (Perks.KickShove > 0f ? Perks.KickShove : 1f);
+            var v = (forward * MoveTuning.KickThing + Vector3.up * MoveTuning.KickThingUp) * scale;
             rb.AddForce(Vector3.ClampMagnitude(v, MoveTuning.MaxThrowSpeed), ForceMode.VelocityChange);
             rb.AddTorque(Vector3.Cross(Vector3.up, forward) * (7f * scale), ForceMode.VelocityChange); // over, away from the kicker (a brazier spills)
             Thrown.Mark(rb.gameObject, _health, MoveTuning.ThrownSeconds);
             MoveCues.Tell(new MoveCue { Kind = MoveCueKind.CrateHit, Point = rb.worldCenterOfMass, Way = forward, Strength = 0.6f, By = _health });
-        }
-
-        /// <summary>A kick card: a shock wave around the foot that pushes everyone near (but those already kicked) a little.</summary>
-        void Wave(Vector3 at, Vector3 forward)
-        {
-            int n = Physics.OverlapSphereNonAlloc(at, Perks.KickWave, s_found, ~0, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < n; i++)
-            {
-                if (!Health.TryFind(s_found[i], out var h, out _) || h == _health || h.IsDead || !_kickedNow.Add(h)) continue;
-                var to = h.Ragdoll.Pelvis.position - at;
-                to.y = 0f;
-                var dir = to.sqrMagnitude > 1e-4f ? to.normalized : forward;
-                if (MayHurt(_health, h))
-                    h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject, Source = HitSource.Burst });
-                Throw(h, dir * (MoveTuning.KickShove * 0.6f), MoveTuning.KickShoveSeconds, _health);
-                h.TakePoise(MoveTuning.KickPoise * 0.6f);
-            }
-            MoveCues.Tell(new MoveCue { Kind = MoveCueKind.Burst, Point = at, Way = forward, Strength = 0.7f, By = _health });
         }
 
         /// <summary>
@@ -257,8 +227,8 @@ namespace Phazeless.Combat
             Thrown.Mark(h.gameObject, by, MoveTuning.ThrownSeconds);
         }
 
-        // A card: a dash through an enemy throws it down.
-        readonly HashSet<Health> _felledThisDash = new HashSet<Health>();
+        // Things to do after the physics step (a death inside a contact callback may destroy things,
+        // which Unity forbids there).
         readonly List<System.Action> _later = new List<System.Action>();
 
         void RunLater()
@@ -268,41 +238,12 @@ namespace Phazeless.Combat
             _later.Clear();
             foreach (var a in now) a();
         }
-        float _felledDash = float.NegativeInfinity;
-
-        void Start()
-        {
-            if (_ragdoll != null) _ragdoll.Collided += OnOwnBoneCollided;
-        }
-
-        void OnDestroy()
-        {
-            if (_ragdoll != null) _ragdoll.Collided -= OnOwnBoneCollided;
-        }
-
-        void OnOwnBoneCollided(BodyPart part, Collision c)
-        {
-            if (!Perks.DashFells || !Dashing || !Health.TryFind(c.collider, out var h, out _) || h == _health || h.IsDead) return;
-            if (!MayHurt(_health, h)) return;
-            if (_felledDash != _lastDash) { _felledThisDash.Clear(); _felledDash = _lastDash; }
-            if (!_felledThisDash.Add(h)) return;
-            _later.Add(() =>
-            {
-                // (After the physics step: a death within a contact callback may destroy things, which Unity forbids there.)
-                if (h == null || h.IsDead) return;
-                var side = h.Ragdoll.Pelvis.position - _ragdoll.Pelvis.position;
-                side.y = 0f;
-                h.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 4f, Blunt = 4f, Attacker = gameObject, Source = HitSource.Dash });
-                Throw(h, side.normalized * 3.5f, 0.5f, _health);
-                h.TakePoise(1f);
-                MoveCues.Tell(new MoveCue { Kind = MoveCueKind.BodyHit, Point = h.Ragdoll.Pelvis.position, Way = side.normalized, Strength = 0.8f, By = _health, On = h });
-            });
-        }
 
         /// <summary>
-        /// Do a kick, a slam, a thrown crate of <paramref name="by"/>'s hurt <paramref name="h"/>? Not its
-        /// own side: friends in co-op are pushed and shaken, never hurt (a blade between players still
-        /// hurts, as it always did); nor enemies of one kind each other (Factions). Nobody's (null): yes.
+        /// May what <paramref name="by"/> set going (a card's sweep, cleave, lightning; a hazard it drove
+        /// a body into) hurt <paramref name="h"/>? Not its own side: friends in co-op are pushed and
+        /// shaken, never hurt (a blade between players still hurts, as it always did); nor enemies of
+        /// one kind each other (Factions). Nobody's (null): yes.
         /// </summary>
         public static bool MayHurt(Health by, Health h) => h != null && !h.IsDead && (by == null || (h != by && by.Faction != h.Faction));
 
@@ -310,31 +251,4 @@ namespace Phazeless.Combat
         public static System.Action<string> DungeonLog;
     }
 
-    /// <summary>
-    /// What a run's cards add to the dash, the kick and what they set going (written by
-    /// PlayerUpgrades on a player's body; all 0 / false without them: the rules as written).
-    /// </summary>
-    public struct MovePerks
-    {
-        /// <summary>Kick: factor on the push (0 = 1), radius of a shock wave around the foot (0 = none), factor on the reach (0 = 1).</summary>
-        public float KickShove, KickWave, KickReach;
-        /// <summary>A dash through an enemy throws it down.</summary>
-        public bool DashFells;
-        /// <summary>Damage a slammed enemy bursts with (around it, to others), 0 none.</summary>
-        public float SlamBurst;
-        /// <summary>Health back to the thrower for each slam.</summary>
-        public float HealPerSlam;
-        /// <summary>A kicked crate bursts where it lands: damage around, 0 none.</summary>
-        public float CrateBurst;
-        /// <summary>Factor on what hazards do to enemies this player threw (0 = 1).</summary>
-        public float HazardFactor;
-        /// <summary>A blow within a second after the guard stopped one: this much more damage (0.6 = +60 %); 0 none.</summary>
-        public float Riposte;
-        /// <summary>A heavy blow's share of damage for every other enemy within 2 m of the one struck; 0 none.</summary>
-        public float Sweep;
-        /// <summary>m/s a killing blow throws the body with; 0 none.</summary>
-        public float KillThrow;
-        /// <summary>Below 35 % health: this much faster and harder; 0 none.</summary>
-        public float Fury;
-    }
 }
