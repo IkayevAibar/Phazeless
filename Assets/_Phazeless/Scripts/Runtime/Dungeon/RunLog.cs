@@ -703,7 +703,7 @@ namespace Phazeless.Dungeon
         {
             foreach (var w in _list)
             {
-                if (!w.Player || w.Arm == null) continue;
+                if (w.Arm == null) continue; // enemies too: their swings are "enemy_swing" lines, outside the totals
                 PollSwing(w);
                 if (end && w.Swing.Active) EndSwing(w);
             }
@@ -716,6 +716,13 @@ namespace Phazeless.Dungeon
             if (!_open) return;
             float liveFrom = w.Arm != null && w.Arm.Swing != null ? w.Arm.Swing.ActiveFrom(r.Kind) : 0f;
             string result = r.Hit ? "hit" : r.Parried && r.Clashed ? "parried" : r.Clashed ? (r.OnShield ? "blocked" : "clashed") : r.MaxProgress < liveFrom ? "cancelled" : "missed";
+            if (!w.Player)
+            {
+                // What the enemies tried, so that a run shows how often they attacked and how it ended.
+                Line("enemy_swing").Str("who", w.Id).Str("kind", w.Kind).Str("attack", AttackOf(r.Kind)).Str("weapon", r.Weapon).Num("t0", r.T0, 2).Num("dur", _t - r.T0, 2).Str("result", result);
+                Write();
+                return;
+            }
             Line("swing").Str("who", w.Id).Str("attack", AttackOf(r.Kind)).Str("weapon", r.Weapon).Num("t0", r.T0, 2).Num("dur", _t - r.T0, 2).Str("result", result);
             Write();
             var f = Totals.Current;
@@ -738,7 +745,7 @@ namespace Phazeless.Dungeon
         {
             if (!_open) { victim.Wounds = victim.H.Wounds; victim.Daze = victim.H.Daze; return; }
             var by = Of(hit.Attacker);
-            if (by != null && by.Player && by.Arm != null) PollSwing(by);
+            if (by != null && by.Arm != null) PollSwing(by);
             var h = victim.H;
             float wound = Mathf.Max(0f, victim.Wounds - h.Wounds), daze = Mathf.Max(0f, victim.Daze - h.Daze);
             victim.Wounds = h.Wounds;
@@ -789,16 +796,17 @@ namespace Phazeless.Dungeon
                 RunLogTotals.Add(Totals.DealtByWeapon, weapon, lost);
                 if (own && by.Swing.Active) by.Swing.Hit = true;
             }
+            if (by != null && !by.Player && own && by.Swing.Active) by.Swing.Hit = true;
         }
 
         void Clashed(Who w, in ClashInfo clash)
         {
             if (!_open) return;
-            if (w.Player && w.Arm != null) PollSwing(w);
+            if (w.Arm != null) PollSwing(w);
             Line("clash").Str("who", w.Id).Str("kind", w.Kind).Str("weapon", Weapon(w)).Bool("on_shield", clash.OnShield).Bool("broke_guard", clash.BrokeGuard).Num("speed", clash.Speed, 1)
                 .Bool("swinging", w.Swing.Active);
             Write();
-            if (w.Player && w.Swing.Active)
+            if (w.Swing.Active)
             {
                 w.Swing.Clashed = true;
                 w.Swing.OnShield |= clash.OnShield;
