@@ -62,7 +62,9 @@ def summarize(events):
     r["custom"] = {}
     own = {"run_begin", "run_end", "floor_begin", "floor_end", "body", "room_woke", "room_cleared", "boss_begin", "boss_end", "hit", "swing",
            "clash", "parry", "block", "guard_break", "knockdown", "death", "raised", "heal", "loot", "drop", "pickup", "reward_offer",
-           "reward_choice", "sample"}
+           "reward_choice", "sample", "display", "hitch"}
+    frames = frame_ms = worst = 0.0
+    hitches = 0
     for e in events:
         ev = e.get("ev")
         if ev not in own:
@@ -100,6 +102,13 @@ def summarize(events):
         elif ev == "sample":
             for p in e.get("players", []):
                 players.add(p.get("id"))
+            f = e.get("frame") or {}
+            if f.get("n") and e.get("mode") != "menu":
+                frames += f["n"]
+                frame_ms += f["n"] * f.get("avg_ms", 0.0)
+                worst = max(worst, f.get("worst_ms", 0.0))
+        elif ev == "hitch":
+            hitches += 1
         elif ev == "run_end":
             r["result"] = e.get("result", "?")
             r["seconds"] = e.get("seconds", 0.0)
@@ -111,6 +120,9 @@ def summarize(events):
         r["seconds"] = events[-1].get("t", 0.0)
         r["result"] = "cut-short"
     r["players"] = max(1, len(players))
+    r["fps"] = (1000.0 * frames / frame_ms) if frame_ms > 0 else None  # (logs from before frame times: none)
+    r["worst_frame"] = worst
+    r["hitches"] = hitches
     return r
 
 
@@ -184,7 +196,7 @@ def main(argv):
     if not rows:
         print("no runs found")
         return 1
-    head = ("run", "role", "result", "floor", "time", "kills", "deaths", "taken", "dealt", "accuracy", "parries", "fight/walk/menu", "drops", "slowest kill", "boss fight")
+    head = ("run", "role", "result", "floor", "time", "kills", "deaths", "taken", "dealt", "accuracy", "parries", "fight/walk/menu", "drops", "slowest kill", "boss fight", "fps", "worst frame", "hitches")
     table = []
     for s in rows:
         counted = s["swings"] - s["cancelled"]
@@ -195,6 +207,7 @@ def main(argv):
             ("%d%%" % round(100.0 * s["hits"] / counted)) if counted else "-", str(s["parries"]),
             "%d/%d/%d%%" % (round(100 * s["combat"] / all_t), round(100 * s["walk"] / all_t), round(100 * s["menu"] / all_t)),
             str(s["drops"]), "%.1f s" % s["slowest_kill"], ("%.0f s" % s["boss"]) if s["boss"] is not None else "-",
+            ("%.0f" % s["fps"]) if s["fps"] else "-", ("%.0f ms" % s["worst_frame"]) if s["fps"] else "-", str(s["hitches"]) if s["fps"] else "-",
         ))
     widths = [max(len(h), *(len(row[i]) for row in table)) for i, h in enumerate(head)]
     print("  ".join(h.ljust(w) for h, w in zip(head, widths)))

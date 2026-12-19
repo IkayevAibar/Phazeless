@@ -232,7 +232,11 @@ namespace Phazeless.Tests
                 var end = Events(lines, "run_end").Single();
                 Assert.AreEqual("abandoned", Text(end, "result"));
                 Assert.That(Events(lines, "sample").Count(), Is.GreaterThanOrEqualTo(3), "a sample a second");
+                // Frame times: every sample has its frames, and there is one "display" line.
+                Assert.That(Events(lines, "sample").Skip(1).All(l => l.Contains("\"frame\":{\"n\":") && l.Contains("\"p99_ms\":")), "a sample without its frame times");
+                Assert.AreEqual(1, Events(lines, "display").Count(), "one display line");
                 var summary = File.ReadAllText(Path.ChangeExtension(path, ".txt"));
+                StringAssert.Contains("Кадры (вне меню", summary);
                 Debug.Log("[TEST] abandoned summary:\n" + summary);
                 StringAssert.Contains("Итог: брошен", summary);
                 StringAssert.Contains("зерно 7", summary);

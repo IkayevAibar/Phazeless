@@ -132,6 +132,7 @@ namespace Phazeless.Looks
             var p = transform.position;
             _seed = Mathf.Repeat(p.x * 7.13f + p.z * 3.71f, 100f);
             All.Add(this);
+            if (_light != null && LookProbe.Off("torches")) _light.enabled = false;
         }
 
         void OnDisable() => All.Remove(this);
@@ -152,7 +153,7 @@ namespace Phazeless.Looks
                 if (t != null && t._light != null) near.Add(((t.transform.position - focus).sqrMagnitude, t));
             near.Sort((a, b) => a.Item1.CompareTo(b.Item1));
             for (int i = 0; i < near.Count; i++)
-                near[i].Item2._light.shadows = i < ShadowCasters && near[i].Item1 < 15f * 15f ? LightShadows.Soft : LightShadows.None;
+                near[i].Item2._light.shadows = i < ShadowCasters && near[i].Item1 < 15f * 15f && !LookProbe.Off("shadows") ? LightShadows.Soft : LightShadows.None;
         }
     }
 
@@ -216,11 +217,13 @@ namespace Phazeless.Looks
         public float Threshold = 1.05f, Bloom = 0.8f, Exposure = 1.25f, Saturation = 0.66f, Contrast = 1.12f, Vignette = 0.55f, Grain = 0.035f;
         public Color Shadows = new Color(0.8f, 0.9f, 1.12f), Highlights = new Color(1.08f, 1f, 0.88f);
         Material _mat;
+        const int Levels = 5;
+        readonly RenderTexture[] _chain = new RenderTexture[Levels]; // (kept: no new array every frame)
 
         void OnEnable()
         {
             var s = Resources.Load<Shader>(ShaderPath);
-            if (s == null || !s.isSupported || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) { enabled = false; return; }
+            if (LookProbe.Off("grade") || s == null || !s.isSupported || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) { enabled = false; return; }
             _mat = new Material(s) { hideFlags = HideFlags.HideAndDontSave };
             GetComponent<Camera>().allowHDR = true;
         }
@@ -247,8 +250,8 @@ namespace Phazeless.Looks
 
             var fmt = src.format;
             int w = src.width / 2, h = src.height / 2;
-            const int levels = 5;
-            var chain = new RenderTexture[levels];
+            const int levels = Levels;
+            var chain = _chain;
             chain[0] = RenderTexture.GetTemporary(w, h, 0, fmt);
             Graphics.Blit(src, chain[0], _mat, 0);
             int n = 1;
@@ -262,7 +265,7 @@ namespace Phazeless.Looks
             for (int i = n - 1; i > 0; i--) Graphics.Blit(chain[i], chain[i - 1], _mat, 2);
             _mat.SetTexture("_Bloom", chain[0]);
             Graphics.Blit(src, dst, _mat, 3);
-            for (int i = 0; i < n; i++) RenderTexture.ReleaseTemporary(chain[i]);
+            for (int i = 0; i < n; i++) { RenderTexture.ReleaseTemporary(chain[i]); chain[i] = null; }
         }
     }
 }

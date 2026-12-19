@@ -9,7 +9,7 @@ namespace Phazeless.Dungeon
     /// summary itself in Russian (<see cref="Text"/>). Counts the players' side: everything the
     /// players took and dealt, together; the per-player numbers are in the events.
     /// </summary>
-    public sealed class RunLogTotals
+    public sealed partial class RunLogTotals
     {
         public sealed class Floor
         {
@@ -225,6 +225,7 @@ namespace Phazeless.Dungeon
             }
             if (BossBegin >= 0f)
                 sb.Append("Бой с боссом: ").Append(Clock((BossEnd >= 0f ? BossEnd : Seconds) - BossBegin)).Append(BossEnd >= 0f ? " (до его смерти)" : " (не убит)").Append('\n');
+            FramesText(sb);
             return sb.ToString();
         }
     }

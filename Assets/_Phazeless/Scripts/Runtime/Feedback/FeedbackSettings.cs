@@ -60,7 +60,8 @@ namespace Phazeless.Feedback
         /// <summary>What the command line says on top.</summary>
         public void Apply(string[] args)
         {
-            if (System.Array.IndexOf(args, MuteOption) >= 0 || Unattended(args)) MasterVolume = 0f;
+            if (Phazeless.Looks.LookProbe.SilentSound) AudioListener.volume = 0f; // measuring the sound's cost: made, played, not heard
+            else if (System.Array.IndexOf(args, MuteOption) >= 0 || Unattended(args)) MasterVolume = 0f;
             if (System.Array.IndexOf(args, NoEffectsOption) >= 0) Effects = false;
         }
     }
