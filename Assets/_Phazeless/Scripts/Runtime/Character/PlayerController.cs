@@ -138,6 +138,7 @@ namespace Phazeless.Character
                 Shove = input.ShoveDebugPressed,
                 Raise = input.RaiseHeld,
                 Kick = input.BlockHeld && !_rightHeld,
+                NextStance = input.StancePressed,
             };
             _rightHeld = input.BlockHeld;
             // The cues of a press are the Committed mode's only (RMB is the block in FreeAim).

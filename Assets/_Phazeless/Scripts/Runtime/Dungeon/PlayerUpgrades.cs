@@ -94,7 +94,12 @@ namespace Phazeless.Dungeon
             }
             HealPerKill = 0f;
             RaiseRate = 1f;
-            if (Moves != null) Moves.Perks = default;
+            if (Moves != null)
+            {
+                Moves.Perks = default;
+                Moves.Paths = default;
+                Moves.StanceTaken = null;
+            }
         }
 
         /// <summary>
@@ -118,6 +123,13 @@ namespace Phazeless.Dungeon
             u.Applied.CopyFrom(set);
             foreach (var (spec, n) in set.Taken())
                 spec.Apply?.Invoke(u, spec.Per * Mathf.Min(n, spec.Max));
+            // The stance it fought in (kept in the run's set, so the next floor's body takes it up too).
+            if (u.Moves != null)
+            {
+                if (u.Arm != null && !u.Moves.Paths.Has(u.Arm.Stance)) u.Arm.Stance = Stance.Normal;
+                if (u.Moves.Paths.Has(set.Stance)) u.Moves.TakeStance(set.Stance, quiet: true);
+                u.Moves.StanceTaken = s => set.Stance = s;
+            }
             return u;
         }
 

@@ -88,6 +88,11 @@ namespace Phazeless.Combat
         /// to meet a body); the return cut does not itself make another. Off for everybody else.
         /// </summary>
         public bool FollowUp;
+        /// <summary>How this wielder holds itself (a player's path; Normal for everybody else): see <see cref="Stance"/> and <see cref="StanceTuning"/>.</summary>
+        public Stance Stance;
+        /// <summary>Swings begun in each stance (tests).</summary>
+        public readonly int[] BegunIn = new int[StanceTuning.Count];
+        float _hastenBy = 1f, _hasteReady = 1f, _haste = 1f;
         /// <summary>Times the speed of a return cut; seconds after the first cut ended in which the button may still be pressed for it.</summary>
         public const float FollowUpSpeed = 1.5f, FollowUpWindow = 0.35f;
         /// <summary>The swing under way is a return cut.</summary>
@@ -99,7 +104,7 @@ namespace Phazeless.Combat
 
         public bool SteeringLocked => IsSwinging && Progress >= _rules.SteerUntil;
         public bool IsLive => IsSwinging && Progress >= ActiveFrom(Kind) && Progress < _rules.FollowThroughFrom;
-        public float DamageMultiplier => Kind == SwingKind.Heavy ? _rules.HeavyMultiplier : Kind == SwingKind.Thrust ? _rules.ThrustMultiplier : 1f;
+        public float DamageMultiplier => (Kind == SwingKind.Heavy ? _rules.HeavyMultiplier : Kind == SwingKind.Thrust ? _rules.ThrustMultiplier : 1f) * StanceTuning.Damage(Stance);
 
         public float ActiveFrom(SwingKind kind) =>
             kind == SwingKind.Thrust ? _rules.ThrustActiveFrom : kind == SwingKind.Heavy ? _rules.HeavyActiveFrom : _rules.ActiveFrom;
@@ -116,7 +121,7 @@ namespace Phazeless.Combat
 
         /// <summary>Which swing a press makes.</summary>
         public SwingKind Choose(bool thrust, bool heavy, float cursorAngle) =>
-            heavy ? SwingKind.Heavy
+            Stance == Stance.Heavy || (heavy && Stance != Stance.Quick) ? SwingKind.Heavy
             : thrust && _weapon.CanThrust ? SwingKind.Thrust
             : cursorAngle > _rules.SideAngle ? SwingKind.Backhand
             : SwingKind.Forehand;
@@ -146,6 +151,7 @@ namespace Phazeless.Combat
             if (request.Heavy && !_heavyHeld) _heavyDue = true;
             else if (!request.Heavy || !request.Attack) _heavyDue = false;
             _heavyHeld = request.Heavy;
+            if (Stance == Stance.Quick || Stance == Stance.Heavy) _heavyDue = false; // (Quick has no heavy blow; in Heavy every blow is one)
             LockLeft = Mathf.Max(0f, LockLeft - dt);
 
             if (IsSwinging)
@@ -165,9 +171,9 @@ namespace Phazeless.Combat
                 }
                 // A shaken body swings slower.
                 float steadiness = request.Poise < 1f ? request.Poise * request.Poise : 1f;
-                Progress += RateAt(Kind, Progress) * Mathf.Max(0.01f, speed) * steadiness * (IsFollowUp ? FollowUpSpeed : 1f) * dt;
+                Progress += RateAt(Kind, Progress) * Mathf.Max(0.01f, speed) * steadiness * (IsFollowUp ? FollowUpSpeed : 1f) * StanceTuning.Speed(Stance) * _haste * dt;
                 if (Progress < 1f) return SwingEvent.None;
-                bool answerable = FollowUp && !IsFollowUp && (Kind == SwingKind.Forehand || Kind == SwingKind.Backhand);
+                bool answerable = (FollowUp || Stance == Stance.Quick) && !IsFollowUp && (Kind == SwingKind.Forehand || Kind == SwingKind.Backhand);
                 var finished = Kind;
                 End(Cooldown);
                 if (answerable)
@@ -204,6 +210,15 @@ namespace Phazeless.Combat
             _followUpLeft = 0f;
         }
 
+        /// <summary>
+        /// The swing under way, once over, lets the next begin at once (no pause after it) and that one
+        /// goes this many times faster (Flourish). Kept until the swing ends.
+        /// </summary>
+        public void Hasten(float factor) => _hastenBy = Mathf.Max(_hastenBy, factor);
+
+        /// <summary>The next swing is a hastened one (Hasten was called on the one before).</summary>
+        public bool Hastened => _hasteReady > 1f;
+
         /// <summary>Is the swing under way still winding up (its blade not live yet)?</summary>
         public bool WindingUp => IsSwinging && Progress < ActiveFrom(Kind);
 
@@ -231,12 +246,22 @@ namespace Phazeless.Combat
             LockLeft = 0f;
             _lockedByFeint = false;
             _heavyDue = false; // one heavy swing per double-click, however long the button stays down
+            _haste = _hasteReady;
+            _hasteReady = 1f;
+            BegunIn[(int)Stance % StanceTuning.Count]++;
             Count++;
             return SwingEvent.Began;
         }
 
         void End(float lockSeconds)
         {
+            if (_hastenBy > 1f)
+            {
+                lockSeconds = 0f;
+                _hasteReady = _hastenBy;
+                _hastenBy = 1f;
+            }
+            _haste = 1f;
             IsFollowUp = false;
             _followUpLeft = 0f;
             Kind = SwingKind.None;

@@ -325,6 +325,9 @@ namespace Phazeless.Tests
             Assert.IsFalse(committed.Any(l => l.Keys == "Пробел") || free.Any(l => l.Keys == "Пробел"), "a dash is still on the controls page");
             Assert.IsFalse(committed.Any(l => l.Keys == "Shift") || free.Any(l => l.Keys == "Shift"), "a run is still on the controls page");
             Assert.AreEqual("блок", free.First(l => l.Keys == "Правая кнопка мыши").Action);
+            // The stances and the path screen (protocol 16): the Committed mode's only.
+            Assert.IsTrue(committed.Any(l => l.Keys == "Tab") && !free.Any(l => l.Keys == "Tab"), "Tab (the stance) is not the Committed mode's");
+            Assert.IsTrue(committed.Any(l => l.Keys == "P"), "P (the path screen) is not on the controls page");
             Assert.IsTrue(committed.Any(l => l.Keys.StartsWith("Левый Alt")) && !free.Any(l => l.Keys.StartsWith("Левый Alt")), "the thrust is the Committed mode's only");
             foreach (var b in PlayerInputReader.Bindings)
                 Assert.IsTrue(committed.Any(l => l.Keys == b.Keys) || free.Any(l => l.Keys == b.Keys), b.Keys + " is on no controls page");

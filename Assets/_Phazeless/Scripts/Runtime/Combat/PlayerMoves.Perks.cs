@@ -70,6 +70,17 @@ namespace Phazeless.Combat
         /// <summary>Second wind (Value: how much health came back).</summary>
         SecondWind = 8,
         Sweep = 9,
+        // The paths (protocol 16).
+        /// <summary>A stance taken (Value: the Stance).</summary>
+        StanceChanged = 10,
+        /// <summary>The storm stance's charge grew (Value: charges now).</summary>
+        Charge = 11,
+        /// <summary>Flourish: a crit hastened the next swing.</summary>
+        Flourish = 12,
+        /// <summary>Tempest: the bolt's wave round the one struck (Value: how many it reached).</summary>
+        Tempest = 13,
+        /// <summary>The executioner's killing blow steadied the one who struck.</summary>
+        Execution = 14,
     }
 
     public struct PerkCue
@@ -89,6 +100,8 @@ namespace Phazeless.Combat
     public static class PerkCues
     {
         public static event System.Action<PerkCue> Happened;
+        /// <summary>The largest kind (a client checks what it is told against it). Below 16: <see cref="Told"/>.</summary>
+        public const PerkCueKind LastKind = PerkCueKind.Execution;
         /// <summary>Cues told so far, of each kind (tests).</summary>
         public static readonly int[] Told = new int[16];
         public static void Tell(in PerkCue cue)
@@ -143,6 +156,8 @@ namespace Phazeless.Combat
             var arm = Arm;
             if (arm == null || _health == null) return;
             Hook(arm.Sword);
+            HookClashes(arm.Sword);
+            KeepStanceHonest();
             if (arm.Swing != null)
             {
                 arm.Swing.FollowUp = Perks.FollowUp;
@@ -156,6 +171,7 @@ namespace Phazeless.Combat
             }
             // The guard stopped a blow (on the weapon or the shield): the answer is ready.
             int guard = arm.BlowsAbsorbed;
+            if (_guardSeen >= 0 && guard > _guardSeen) PathsOnGuard();
             if (Perks.Riposte && _guardSeen >= 0 && guard > _guardSeen)
             {
                 _riposteUntil = Time.time + PerkTuning.RiposteSeconds;
@@ -201,6 +217,7 @@ namespace Phazeless.Combat
         void OnDisable()
         {
             Unhook();
+            UnhookClashes();
             if (_hookedHealth != null) _hookedHealth.Damaged -= OnOwnDamaged;
             _hookedHealth = null;
         }
@@ -221,7 +238,8 @@ namespace Phazeless.Combat
                 Log("smite", target, 0f);
             }
             bool crit = false;
-            if (RiposteReady)
+            if (PathCrit()) crit = true;
+            else if (RiposteReady)
             {
                 crit = true;
                 Ripostes++;
@@ -253,6 +271,7 @@ namespace Phazeless.Combat
                 Sweep(hit, target);
             }
             if (target == null) return;
+            PathsOnOwnHit(in hit, target);
             if (Perks.Cleave && target.IsDead) Cleave(hit, target, final);
             if (Perks.LightningChance > 0f && !target.IsDead && MayHurt(_health, target) && Dice() < Perks.LightningChance) Bolt(target);
         }

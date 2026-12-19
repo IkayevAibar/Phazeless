@@ -393,6 +393,8 @@ namespace Phazeless.Dungeon
                 {
                     float before = who.MaxHealth;
                     mine.Have.Add(c.Upgrade);
+                    // A stance's card: one fights in it at once (Tab goes on to the others).
+                    if (Upgrades.Of(c.Upgrade) is UpgradeSpec spec && spec.Opens != Stance.Normal) mine.Have.Stance = spec.Opens;
                     ApplyTo(who.gameObject, slot);
                     // More health to have: the more is there at once.
                     if (who.MaxHealth > before) who.Heal(who.MaxHealth - before);

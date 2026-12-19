@@ -57,10 +57,10 @@ namespace Phazeless.Tests
                         RunSeed = seed, Floor = i / 2, Room = i % 2 == 0 ? 2 : 5, Health = 1f, Have = have, Holds = Phazeless.Combat.Loadout.Sword,
                         Committed = true, Armour = true, Seen = seen,
                     });
-                    // Cards of a path it could still be offered and has not seen: while there are any, none comes back.
+                    // Cards of a path it could still be offered (open to it, for one player) and has not seen: while there are any, none comes back.
                     int unseen = 0;
                     foreach (var u in Upgrades.All)
-                        if (u.Behaviour && have.Count(u.Id) < u.Max && !Upgrades.ShutOut(u, have) && !seen.Contains(RewardCard.Of(u.Id).GetHashCode())) unseen++;
+                        if (u.Behaviour && Upgrades.Fits(u, true, false) && Upgrades.Open(u, have) && have.Count(u.Id) < u.Max && !Upgrades.ShutOut(u, have) && !seen.Contains(RewardCard.Of(u.Id).GetHashCode())) unseen++;
                     int again = 0, paths = 0;
                     foreach (var c in offer)
                     {

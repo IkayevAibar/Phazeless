@@ -185,6 +185,14 @@ namespace Phazeless.Combat
         public float GuardStability { get; private set; } = 1f;
         /// <summary>Committed mode: the swing under way and the pauses between swings. Null before <see cref="EnsureInitialized"/>.</summary>
         public CommittedSwing Swing { get; private set; }
+
+        Stance _stance;
+        /// <summary>How this wielder holds itself (Committed mode; a player's path). Kept across a new weapon; Normal without a swing.</summary>
+        public Stance Stance
+        {
+            get => _stance;
+            set { _stance = value; if (Swing != null) Swing.Stance = value; }
+        }
         public bool IsSwinging => Swing != null && Swing.IsSwinging;
         /// <summary>The automatic parry is up, against this kind of swing (None: it is not).</summary>
         public SwingKind Parrying { get; private set; }
@@ -612,7 +620,7 @@ namespace Phazeless.Combat
             _upperLeftSpring0 = _upperLeft.BaseSpring; _upperLeftDamper0 = _upperLeft.BaseDamper;
             _foreLeftSpring0 = _foreLeft.BaseSpring; _foreLeftDamper0 = _foreLeft.BaseDamper;
             TakeInHand(null);
-            Swing = new CommittedSwing(SwingRules, Sword.Stats);
+            Swing = new CommittedSwing(SwingRules, Sword.Stats) { Stance = _stance };
 
             _upperSpring0 = _upper.BaseSpring; _upperDamper0 = _upper.BaseDamper;
             _foreSpring0 = _fore.BaseSpring; _foreDamper0 = _fore.BaseDamper;

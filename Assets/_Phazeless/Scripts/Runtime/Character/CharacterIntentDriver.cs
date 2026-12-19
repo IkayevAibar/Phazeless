@@ -114,8 +114,8 @@ namespace Phazeless.Character
                 }
             }
 
-            // The kick: the Committed mode's, made the first time one is asked for.
-            if (_committed && (intent.Kick || _moves != null))
+            // The kick and the stances: the Committed mode's, made the first time one is asked for.
+            if (_committed && (intent.Kick || intent.NextStance || _moves != null))
             {
                 if (_moves == null && !TryGetComponent(out _moves)) _moves = gameObject.AddComponent<PlayerMoves>();
                 _moves.Take(in intent);

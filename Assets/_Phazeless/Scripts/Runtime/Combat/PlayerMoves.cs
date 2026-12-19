@@ -47,6 +47,7 @@ namespace Phazeless.Combat
         /// <summary>One frame's intent (from the driver): the press in it is taken or kept.</summary>
         public void Take(in CharacterIntent intent)
         {
+            if (intent.NextStance && _health != null && !_health.IsDead && !_health.IsReplica && _health.Mode == CombatMode.Committed) TakeStance(NextStance());
             if (intent.Kick) _kickAskedAt = Time.time;
             TryPending();
         }

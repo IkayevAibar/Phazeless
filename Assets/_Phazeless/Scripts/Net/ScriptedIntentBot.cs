@@ -206,6 +206,10 @@ namespace Phazeless.Net
         /// <summary>The next frame's intent has a kick press (RMB) in it.</summary>
         public void PressKick() => _kick = true;
 
+        bool _stance;
+        /// <summary>The next frame's intent has a Tab press (the next stance) in it.</summary>
+        public void PressStance() => _stance = true;
+
         /// <summary>As PlayerController.ConsumeIntent: what was collected since the previous call.</summary>
         public CharacterIntent ConsumeIntent() => _pending.Consume();
 
@@ -216,6 +220,8 @@ namespace Phazeless.Net
             var intent = Script.Evaluate(Elapsed, dt, _ragdoll.Pelvis.position, ref _state);
             intent.Kick = _kick;
             _kick = false;
+            intent.NextStance = _stance;
+            _stance = false;
             LastIntent = intent;
             _pending.Add(intent);
             if (!ApplyLocally) return;

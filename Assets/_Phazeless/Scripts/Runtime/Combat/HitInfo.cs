@@ -82,5 +82,7 @@ namespace Phazeless.Combat
         public bool Bare;
         /// <summary>It met a wooden shaft, or was one (<see cref="WeaponSpec.WoodTo"/>): no sparks.</summary>
         public bool Wood;
+        /// <summary>Whose weapon or shield it met (the one whose guard <see cref="BrokeGuard"/> is about); null on a co-op client.</summary>
+        public Health Against;
     }
 }

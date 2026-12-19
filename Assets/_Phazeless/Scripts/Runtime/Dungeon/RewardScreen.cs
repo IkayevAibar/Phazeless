@@ -23,6 +23,10 @@ namespace Phazeless.Dungeon
     [DefaultExecutionOrder(-50)] // before ItemHands and PlayerController: the claims are made before they read the keys
     public sealed class RewardScreen : MonoBehaviour
     {
+        /// <summary>The step of its path a card is, after the path's word ("" for blood and the cards of two paths).</summary>
+        public static string StepWord(UpgradeSpec spec) =>
+            spec.Path == UpgradePath.Blood || spec.Path == UpgradePath.Duo ? "" : spec.Opens != Phazeless.Combat.Stance.Normal ? " · стойка" : spec.Tier == 3 ? " · вершина" : " · шаг 2";
+
         public const string OpenKey = ItemHands.TakeKey;
 
         public RunRewards Rewards;
@@ -256,9 +260,9 @@ namespace Phazeless.Dungeon
                 if (card.Kind == RewardKind.Upgrade && Upgrades.Of(card.Upgrade) is UpgradeSpec spec)
                 {
                     // The path's tag: a small coloured label, so cards of one way of fighting are seen together.
-                    var tag = new Rect(r.x + 50f, r.y + 44f, 112f, 17f);
+                    var tag = new Rect(r.x + 50f, r.y + 44f, 150f, 17f);
                     Fill(tag, UpgradePaths.Colour(spec.Path));
-                    GUI.Label(tag, UpgradePaths.Word(spec.Path), _tag);
+                    GUI.Label(tag, UpgradePaths.Word(spec.Path) + StepWord(spec), _tag);
                 }
                 GUI.Label(new Rect(r.x + 10f, r.y + 60f, r.width - 20f, 64f), RewardText.Title(card), _name);
                 GUI.Label(new Rect(r.x + 16f, r.y + 128f, r.width - 32f, ch - 136f), RewardText.Line(card, holds, wears, have), _line);
