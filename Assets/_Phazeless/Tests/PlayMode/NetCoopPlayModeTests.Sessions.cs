@@ -449,9 +449,10 @@ namespace Phazeless.Tests
                 writer.WriteValueSafe((byte)1);
                 writer.WriteValueSafe((byte)Loadout.Mace);
                 writer.WriteValueSafe((byte)0); // kick presses
+                writer.WriteValueSafe((byte)0); // Tab presses (protocol 16)
                 intent = writer.ToArray();
             }
-            Assert.AreEqual(31, intent.Length); // protocol 15: no dash counter
+            Assert.AreEqual(32, intent.Length); // protocol 16: Tab presses
             int intentsDropped = body.IntentsDropped;
             for (int length = 0; length < intent.Length; length++) SendBytes(client.Session, NetProtocol.IntentMessage, NetworkManager.ServerClientId, intent, length);
             yield return RunUntil(() => body.IntentsDropped >= intentsDropped + intent.Length, 3f);

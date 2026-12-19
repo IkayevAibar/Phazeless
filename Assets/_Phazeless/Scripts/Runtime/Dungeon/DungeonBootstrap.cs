@@ -236,6 +236,12 @@ namespace Phazeless.Dungeon
                 tour.Dir = CommandLine.MovesTourDir;
                 tour.Boot = this;
             }
+            if (CommandLine.PathsTourDir != null)
+            {
+                var paths = gameObject.AddComponent<PathsTour>();
+                paths.Dir = CommandLine.PathsTourDir;
+                paths.Boot = this;
+            }
             hud.Holder = () => follow.Target != null ? follow.Target.GetComponentInParent<SwordArmController>() : null;
             var screen = gameObject.AddComponent<RunScreen>();
             screen.Rules = Rules;

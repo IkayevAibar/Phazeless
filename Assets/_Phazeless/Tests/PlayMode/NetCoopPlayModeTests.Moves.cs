@@ -56,6 +56,39 @@ namespace Phazeless.Tests
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
+        public IEnumerator Coop_AClientsTab_ChangesItsStanceOnTheHost_AndEveryPeerShowsIt()
+        {
+            var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());
+            var client = MakePeer("Client", ownPhysics: true, bot: new BotScript());
+            yield return StartHost(host);
+            yield return Join(host, client);
+            var mine = client.Session.LocalPlayer;
+            var body = On(host, mine);
+            var set = new Phazeless.Dungeon.UpgradeSet();
+            set.Add(Phazeless.Dungeon.UpgradeId.StanceStorm);
+            var upgrades = Phazeless.Dungeon.PlayerUpgrades.Apply(body.Body, set);
+            Assert.IsNotNull(upgrades);
+            yield return Run(0.5f);
+            Assert.AreEqual(Stance.Normal, body.SwordArm.Stance);
+            int told = mine.PerksTold;
+            mine.Bot.PressStance();
+            yield return RunUntil(() => body.SwordArm.Stance == Stance.Storm && mine.SwordArm.Stance == Stance.Storm, 5f);
+            Debug.Log($"[TEST] coop stance: on the host {body.SwordArm.Stance} (swing {body.SwordArm.Swing.Stance}), on the client {mine.SwordArm.Stance}, told {mine.PerksTold - told} effect(s)");
+            Assert.AreEqual(Stance.Storm, body.SwordArm.Stance, "the client's Tab did not change its stance on the host");
+            Assert.AreEqual(Stance.Storm, body.SwordArm.Swing.Stance, "the host's swing does not go by the stance");
+            Assert.AreEqual(Stance.Storm, mine.SwordArm.Stance, "the client does not show its own stance");
+            Assert.AreEqual(Stance.Storm, On(host, mine).Info.Stance);
+            yield return RunUntil(() => mine.PerksTold > told, 3f);
+            Assert.That(mine.PerksTold, Is.GreaterThan(told), "the change of stance was not shown on the client");
+            Assert.AreEqual(Stance.Storm, set.Stance, "the run did not keep the client's stance for the next floor");
+            // Tab again: back to the normal stance (the only other one it has).
+            mine.Bot.PressStance();
+            yield return RunUntil(() => body.SwordArm.Stance == Stance.Normal && mine.SwordArm.Stance == Stance.Normal, 5f);
+            Assert.AreEqual(Stance.Normal, mine.SwordArm.Stance, "the second Tab did not go round");
+            LogErrorsSeen("coop stance");
+        }
+
+        [UnityTest, InCombatMode(CombatMode.Committed)]
         public IEnumerator Coop_AClientsKick_PushesTheDummy_OnTheHost_AndTheClientSeesIt()
         {
             var host = MakePeer("Host", ownPhysics: false, bot: new BotScript());

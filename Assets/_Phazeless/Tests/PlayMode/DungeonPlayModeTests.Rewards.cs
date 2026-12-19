@@ -125,8 +125,8 @@ namespace Phazeless.Tests
                 Assert.AreSame(u, Upgrades.Of(u.Id));
             }
             foreach (UpgradeId id in System.Enum.GetValues(typeof(UpgradeId))) Assert.IsNotNull(Upgrades.Of(id), "no entry for " + id);
-            Assert.AreEqual("шанс 15\u00A0%, что удар критический: вдвое больше урона", Upgrades.Of(UpgradeId.Crit).CardLine);
-            Assert.AreEqual("шанс 30\u00A0%, что удар критический: вдвое больше урона", Upgrades.Of(UpgradeId.Crit).LineFor(2));
+            Assert.AreEqual("в любой стойке: шанс 15\u00A0%, что удар критический — вдвое больше урона", Upgrades.Of(UpgradeId.Crit).CardLine);
+            Assert.AreEqual("в любой стойке: шанс 30\u00A0%, что удар критический — вдвое больше урона", Upgrades.Of(UpgradeId.Crit).LineFor(2));
             // Nothing in the table touches the kick, and nothing is left of the dash (19 December).
             foreach (var u in Upgrades.All)
             {
@@ -145,6 +145,7 @@ namespace Phazeless.Tests
         }
 
         static MovePerks Perks(GameObject body) => body.TryGetComponent<PlayerMoves>(out var m) ? m.Perks : default;
+        static PathPerks Paths(GameObject body) => body.TryGetComponent<PlayerMoves>(out var m) ? m.Paths : default;
 
         /// <summary>Every number an upgrade may touch, by name, on one body.</summary>
         static Dictionary<string, float> Numbers(GameObject body)
@@ -181,6 +182,15 @@ namespace Phazeless.Tests
                 ["Smite"] = Perks(body).Smite ? 1f : 0f,
                 ["Cleave"] = Perks(body).Cleave ? 1f : 0f,
                 ["SecondWind"] = Perks(body).SecondWind ? 1f : 0f,
+                ["Stances"] = Paths(body).Stances,
+                ["Flourish"] = Paths(body).Flourish ? 1f : 0f,
+                ["Executioner"] = Paths(body).Executioner ? 1f : 0f,
+                ["Chain"] = Paths(body).Chain ? 1f : 0f,
+                ["ThunderGuard"] = Paths(body).ThunderGuard ? 1f : 0f,
+                ["Tempest"] = Paths(body).Tempest ? 1f : 0f,
+                ["Spark"] = Paths(body).Spark ? 1f : 0f,
+                ["Thunderclap"] = Paths(body).Thunderclap ? 1f : 0f,
+                ["BladeMaster"] = Paths(body).BladeMaster ? 1f : 0f,
             };
         }
 
@@ -196,8 +206,19 @@ namespace Phazeless.Tests
             [UpgradeId.Crit] = new[] { ("CritChance", float.NaN) },
             [UpgradeId.Lightning] = new[] { ("LightningChance", float.NaN) },
             [UpgradeId.Smite] = new[] { ("Smite", 1f) },
-            [UpgradeId.Cleave] = new[] { ("Cleave", 1f) },
+            [UpgradeId.Cleave] = new[] { ("Cleave", 1f), ("Executioner", 1f) },
             [UpgradeId.SecondWind] = new[] { ("SecondWind", 1f) },
+            // The paths (protocol 16): a stance is a bit of Stances; the later steps a switch each.
+            [UpgradeId.StanceQuick] = new[] { ("Stances", (float)PathPerks.Bit(Stance.Quick)) },
+            [UpgradeId.StanceHeavy] = new[] { ("Stances", (float)PathPerks.Bit(Stance.Heavy)) },
+            [UpgradeId.StanceStorm] = new[] { ("Stances", (float)PathPerks.Bit(Stance.Storm)) },
+            [UpgradeId.Flourish] = new[] { ("Flourish", 1f) },
+            [UpgradeId.ChainLightning] = new[] { ("Chain", 1f) },
+            [UpgradeId.ThunderGuard] = new[] { ("ThunderGuard", 1f) },
+            [UpgradeId.Tempest] = new[] { ("Tempest", 1f) },
+            [UpgradeId.Spark] = new[] { ("Spark", 1f) },
+            [UpgradeId.Thunderclap] = new[] { ("Thunderclap", 1f) },
+            [UpgradeId.BladeMaster] = new[] { ("BladeMaster", 1f) },
         };
 
         [UnityTest, InCombatMode(CombatMode.Committed)]

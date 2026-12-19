@@ -48,6 +48,8 @@ namespace Phazeless.Dungeon
     ///                                    old rule; LootRules: the host's counts in co-op)
     ///   -phazelessMovesTour dir          photograph the dash, the kick, a slam, the spikes and a brazier
     ///                                    in the first room (MovesTour), then quit
+    ///   -phazelessPathsTour dir          photograph the path screen, the storm stance's charges and bolt,
+    ///                                    a change of stance (PathsTour), then quit
     ///   -phazelessNoHazards              no hazards in the rooms (every peer of a co-op game must say it)
     ///   -phazelessNoRewards              no rewards between rooms (to compare with the game
     ///                                    without them; the host's counts in co-op)
@@ -93,6 +95,7 @@ namespace Phazeless.Dungeon
         public const string NoRewardsOption = "-phazelessNoRewards";
         public const string NoHazardsOption = "-phazelessNoHazards";
         public const string MovesTourOption = "-phazelessMovesTour";
+        public const string PathsTourOption = "-phazelessPathsTour";
         public const string CarefulOption = "-phazelessCareful";
         // Options only the sandbox has: they mean the sandbox.
         static readonly string[] SandboxOnlyOptions = { "-phazelessBot", "-phazelessSkeletons", "-phazelessTestEvents", ArmourSettings.PlayerOption, ArmourSettings.SkeletonOption };
@@ -114,6 +117,8 @@ namespace Phazeless.Dungeon
         public string ScreenshotDir;
         /// <summary>-phazelessMovesTour dir: photograph the dash, the kick and the hazards (MovesTour) and quit.</summary>
         public string MovesTourDir;
+        /// <summary>-phazelessPathsTour dir: photograph the paths (PathsTour) and quit.</summary>
+        public string PathsTourDir;
         public float ScreenshotEvery;
         public float QuitAfter = -1f;
         public bool Autopilot;
@@ -138,7 +143,7 @@ namespace Phazeless.Dungeon
 
         /// <summary>True if any option for the dungeon itself was given.</summary>
         public bool Any => Seed.HasValue || Rooms.HasValue || PlayerHealth.HasValue || Floors.HasValue || StartFloor.HasValue || AutoRestart >= 0f ||
-                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || NoHazards || MovesTourDir != null || Problems.Count > 0;
+                           Screenshots.Count > 0 || ScreenshotDir != null || QuitAfter >= 0f || Autopilot || NoRewards || NoHazards || MovesTourDir != null || PathsTourDir != null || Problems.Count > 0;
 
         static bool IsOption(string arg) => arg.Length > 1 && arg[0] == '-' && char.IsLetter(arg[1]);
         static bool TryFloat(string s, out float v) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
@@ -215,6 +220,10 @@ namespace Phazeless.Dungeon
                         i++;
                         if (after != null && TryFloat(after, out float s)) { at = s; i++; }
                         o.Screenshots.Add((next, at));
+                        break;
+                    case PathsTourOption:
+                        if (next != null) { o.PathsTourDir = next; i++; }
+                        else o.Problems.Add($"{PathsTourOption} wants a folder");
                         break;
                     case MovesTourOption:
                         if (next != null) { o.MovesTourDir = next; i++; }
