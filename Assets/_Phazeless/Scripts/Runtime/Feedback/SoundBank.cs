@@ -256,11 +256,27 @@ namespace Phazeless.Feedback
             return names.Count;
         }
 
+        /// <summary>
+        /// The prepared samples, waiting for <see cref="Prepare"/>'s work if it is still running: what
+        /// is left of it is shorter than doing it all again here, on the main thread (about 3 s in the
+        /// built game, at the first sound of a run). False: there is none (not prepared, or it failed).
+        /// </summary>
+        static bool WorkDone()
+        {
+            if (s_samples == null) return false;
+            if (!s_samples.IsCompleted)
+            {
+                try { s_samples.Wait(); }
+                catch (System.AggregateException) { return false; }
+            }
+            return s_samples.Status == TaskStatus.RanToCompletion;
+        }
+
         static Dictionary<int, Sound[]> Recorded()
         {
             if (s_recorded != null) return s_recorded;
             Dictionary<int, (float[] Samples, string Name, bool Layered)[]> samples;
-            if (s_samples != null && s_samples.Status == TaskStatus.RanToCompletion) samples = s_samples.Result.Recorded;
+            if (WorkDone()) samples = s_samples.Result.Recorded;
             else
             {
                 Gather();

@@ -144,7 +144,7 @@ namespace Phazeless.Looks
             body.Model = holder;
             foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                r.updateWhenOffscreen = true;
+                r.updateWhenOffscreen = !LookProbe.Off("offscreen");
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 var mats = new Material[r.sharedMesh != null ? r.sharedMesh.subMeshCount : 1];
                 for (int s = 0; s < mats.Length; s++)

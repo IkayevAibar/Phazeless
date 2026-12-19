@@ -142,6 +142,9 @@ namespace Phazeless.Menu
             Settings = GameSettings.Load();
             Settings.Apply(args);
             Settings.ApplyScreen(args);
+            // The sounds' recordings are read once a process, on the main thread (~3 s): here, as the
+            // game starts, and not when the first floor has just appeared (FeedbackHub asks again then: nothing to do).
+            if (!Application.isBatchMode && Phazeless.Feedback.FeedbackSettings.Active.MasterVolume > 0f) Phazeless.Feedback.SoundBank.Prepare();
             Log(Inv($"settings volume={Settings.Volume:F2} effects={(Settings.Effects ? "on" : "off")} kick={Settings.CameraKick:F2} fullscreen={(Settings.Fullscreen ? "on" : "off")} from {GameSettings.FilePath}"));
         }
 

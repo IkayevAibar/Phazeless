@@ -25,7 +25,7 @@ namespace Phazeless.Dungeon
     /// of, but no drops or kills decided by the host. Nothing here throws into the game.
     /// </summary>
     [DefaultExecutionOrder(600)]
-    public sealed class RunLog : MonoBehaviour
+    public sealed partial class RunLog : MonoBehaviour
     {
         /// <summary>Seconds of the run between two "sample" lines.</summary>
         public const float SampleEvery = 1f;
@@ -282,6 +282,7 @@ namespace Phazeless.Dungeon
             l.EndArr();
             l.Int("players", CountPlayers()).Obj("screen").Int("w", Screen.width).Int("h", Screen.height).Bool("full", Screen.fullScreen).EndObj();
             Write(flush: true);
+            FramesOpen();
             _wantOpen = false;
             // The floor: FloorStarted (a run that begins builds one next), or the next frame (a client).
         }
@@ -374,6 +375,7 @@ namespace Phazeless.Dungeon
             float dt = Time.deltaTime;
             _t += dt;
             CountTime(Time.unscaledDeltaTime);
+            FramesTick(InAMenu);
             PollRooms();
             foreach (var w in _list) Poll(w);
             if (_t >= _nextSample)
@@ -918,6 +920,7 @@ namespace Phazeless.Dungeon
                  .Num("poise", h.Poise, 2).Bool("limp", h.Ragdoll.IsLimp).Bool("down", h.IsDead).Int("room", Run.AreaAt(p)).Int("awake", awake).Int("near", near).EndObj();
             }
             l.EndArr().Str("mode", InAMenu ? "menu" : CombatNow() ? "combat" : "walk");
+            FramesSample(l);
             Write();
         }
 
