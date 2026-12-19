@@ -10,7 +10,7 @@ namespace Phazeless.Dungeon
     /// <summary>
     /// -phazelessMovesTour dir: a built game photographs the new moves by itself in the first room of
     /// its floor (no enemies there; the tour brings its own skeleton, standing still) and quits: a
-    /// dash, a kick into the wall, a kick onto a spike bed, a brazier kicked over, a plate of floor
+    /// kick towards the wall (a small push since 19 December), a kick onto a spike bed, a brazier kicked over, a plate of floor
     /// spikes going through its cycle. The player is driven by the tour's own intents (the devices
     /// are not read), through the same CharacterIntentDriver as a player's input.
     /// </summary>
@@ -19,7 +19,7 @@ namespace Phazeless.Dungeon
         public string Dir;
         public DungeonBootstrap Boot;
         CharacterIntent _intent;
-        bool _dash, _kick;
+        bool _kick;
 
         sealed class Feed : MonoBehaviour
         {
@@ -29,9 +29,8 @@ namespace Phazeless.Dungeon
             {
                 if (_driver == null) _driver = GetComponent<CharacterIntentDriver>();
                 var i = Tour._intent;
-                i.Dash = Tour._dash;
                 i.Kick = Tour._kick;
-                Tour._dash = Tour._kick = false;
+                Tour._kick = false;
                 _driver.Apply(in i, Time.deltaTime);
             }
         }
@@ -50,20 +49,6 @@ namespace Phazeless.Dungeon
             player.AddComponent<Feed>().Tour = this;
             var room = run.Layout.FirstRoom.Interior;
             var mid = room.Center;
-            var floorY = 0f;
-
-            // 1. The dash: standing in the middle, then a dash to the right.
-            Put(player, new Vector3(mid.x - 2f, floorY, mid.y), Vector3.forward);
-            Face(player, new Vector3(mid.x - 2f, 0f, mid.y + 6f));
-            yield return new WaitForSeconds(1.2f);
-            yield return Shot("1-dash-0-before");
-            _intent.Move = new Vector2(1f, 0f);
-            _dash = true;
-            yield return new WaitForSeconds(0.1f);
-            yield return Shot("1-dash-1-under-way");
-            yield return new WaitForSeconds(0.5f);
-            _intent.Move = Vector2.zero;
-            yield return Shot("1-dash-2-after");
 
             // 2. A kick into the wall: a skeleton 1.1 m in front, the north wall a metre behind it.
             var skeleton = Skeleton("Tour Skeleton");

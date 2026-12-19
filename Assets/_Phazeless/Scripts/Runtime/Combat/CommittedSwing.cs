@@ -80,6 +80,23 @@ namespace Phazeless.Combat
         /// <summary>Seconds since the last swing ended, however it ended.</summary>
         public float SinceAttack { get; private set; } = float.PositiveInfinity;
 
+        // ------------------------------------------------------------------ a run's card: the return cut
+        /// <summary>
+        /// A run's card (PlayerMoves sets it): a cut from one side that is finished (not called off,
+        /// not broken) may be answered at once by the cut from the other side, with no pause between
+        /// and faster: right to left, then left to right. It is a swing like any other (the blade has
+        /// to meet a body); the return cut does not itself make another. Off for everybody else.
+        /// </summary>
+        public bool FollowUp;
+        /// <summary>Times the speed of a return cut; seconds after the first cut ended in which the button may still be pressed for it.</summary>
+        public const float FollowUpSpeed = 1.5f, FollowUpWindow = 0.35f;
+        /// <summary>The swing under way is a return cut.</summary>
+        public bool IsFollowUp { get; private set; }
+        /// <summary>Return cuts begun so far.</summary>
+        public int FollowUps { get; private set; }
+        SwingKind _followUpKind;
+        float _followUpLeft;
+
         public bool SteeringLocked => IsSwinging && Progress >= _rules.SteerUntil;
         public bool IsLive => IsSwinging && Progress >= ActiveFrom(Kind) && Progress < _rules.FollowThroughFrom;
         public float DamageMultiplier => Kind == SwingKind.Heavy ? _rules.HeavyMultiplier : Kind == SwingKind.Thrust ? _rules.ThrustMultiplier : 1f;
@@ -148,13 +165,32 @@ namespace Phazeless.Combat
                 }
                 // A shaken body swings slower.
                 float steadiness = request.Poise < 1f ? request.Poise * request.Poise : 1f;
-                Progress += RateAt(Kind, Progress) * Mathf.Max(0.01f, speed) * steadiness * dt;
+                Progress += RateAt(Kind, Progress) * Mathf.Max(0.01f, speed) * steadiness * (IsFollowUp ? FollowUpSpeed : 1f) * dt;
                 if (Progress < 1f) return SwingEvent.None;
+                bool answerable = FollowUp && !IsFollowUp && (Kind == SwingKind.Forehand || Kind == SwingKind.Backhand);
+                var finished = Kind;
                 End(Cooldown);
+                if (answerable)
+                {
+                    _followUpKind = finished == SwingKind.Forehand ? SwingKind.Backhand : SwingKind.Forehand;
+                    _followUpLeft = FollowUpWindow;
+                }
                 return SwingEvent.Finished;
             }
 
             SinceAttack += dt;
+            if (_followUpLeft > 0f)
+            {
+                _followUpLeft -= dt;
+                if (request.Attack && request.CanBegin && request.Poise >= request.AttackPoise && !_heavyDue && !request.Thrust)
+                {
+                    _followUpLeft = 0f;
+                    var ev = Begin(_followUpKind);
+                    IsFollowUp = true;
+                    FollowUps++;
+                    return ev;
+                }
+            }
             if (!request.Attack || !request.CanBegin || request.Poise < request.AttackPoise) return SwingEvent.None;
             // The lock of the first click's feint does not hold up the second click of a double-click.
             if (LockLeft > 0f && !(_heavyDue && _lockedByFeint)) return SwingEvent.None;
@@ -162,7 +198,11 @@ namespace Phazeless.Combat
         }
 
         /// <summary>No attack begins for at least this long (a dash, a kick).</summary>
-        public void Hold(float seconds) => LockLeft = Mathf.Max(LockLeft, seconds);
+        public void Hold(float seconds)
+        {
+            LockLeft = Mathf.Max(LockLeft, seconds);
+            _followUpLeft = 0f;
+        }
 
         /// <summary>Is the swing under way still winding up (its blade not live yet)?</summary>
         public bool WindingUp => IsSwinging && Progress < ActiveFrom(Kind);
@@ -179,10 +219,13 @@ namespace Phazeless.Combat
         public void Break()
         {
             if (IsSwinging) End(Cooldown);
+            _followUpLeft = 0f; // no return cut after a swing that was stopped
         }
 
         SwingEvent Begin(SwingKind kind)
         {
+            IsFollowUp = false;
+            _followUpLeft = 0f;
             Kind = kind;
             Progress = 0f;
             LockLeft = 0f;
@@ -194,6 +237,8 @@ namespace Phazeless.Combat
 
         void End(float lockSeconds)
         {
+            IsFollowUp = false;
+            _followUpLeft = 0f;
             Kind = SwingKind.None;
             Progress = 0f;
             SinceAttack = 0f;

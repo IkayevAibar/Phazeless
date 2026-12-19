@@ -8,25 +8,24 @@ using UnityEngine.TestTools;
 namespace Phazeless.Tests
 {
     /// <summary>
-    /// The kick must not beat the weapon on its own: the time to kill a guarding body of a skeleton's
-    /// health (60) by kicks only, on a bare floor and against a long wall, and with the sword.
+    /// The kick is no weapon (since 19 December it does no damage at all): kicking a body for a long
+    /// while, on a bare floor and against a long wall, takes nothing from it; and a player who only
+    /// kicks does not keep a skeleton from striking.
     /// </summary>
     public partial class SkeletonPlayModeTests
     {
-        IEnumerator TimeToKill(string how, bool wall, System.Action<float, float> done)
+        IEnumerator KickFor(float seconds, bool wall, System.Action<float, int> done)
         {
-            var off = new Vector3(how == "sword" ? -20f : wall ? 20f : 0f, 0f, -10f);
+            var off = new Vector3(wall ? 20f : 0f, 0f, -10f);
             if (wall) MakeBox("Long Wall", off + new Vector3(0f, 1.25f, 2.45f), new Vector3(20f, 2.5f, 0.5f), loose: false);
-            var p = MakeCharacter("Attacker " + how, off, 0f, Faction.Players);
-            var t = MakeCharacter("Target " + how, off + new Vector3(0f, 0f, 1.1f), 180f, Faction.Undead);
+            var p = MakeCharacter("Kicker " + (wall ? "wall" : "bare"), off, 0f, Faction.Players);
+            var t = MakeCharacter("Target " + (wall ? "wall" : "bare"), off + new Vector3(0f, 0f, 1.1f), 180f, Faction.Undead);
             t.Health.MaxHealth = 60f;
             yield return Wait(1f);
             var walk = WalkInto(p, t);
-            var hunt = Hunt(p, t);
             bool kickNow = false;
             p.Feed.Source = dt =>
             {
-                if (how == "sword") return hunt(dt);
                 var i = walk(dt);
                 var to = t.Position - p.Position; to.y = 0f;
                 if (to.magnitude < 1.2f) i.Move = Vector2.zero;
@@ -34,31 +33,34 @@ namespace Phazeless.Tests
                 kickNow = false;
                 return i;
             };
-            float began = Time.time;
-            while (!t.Health.IsDead && Time.time - began < 45f)
+            double end = EndOf(seconds);
+            while (Time.timeAsDouble < end)
             {
                 var to = t.Position - p.Position; to.y = 0f;
-                if (how == "kick" && to.magnitude < MoveTuning.KickReach - 0.1f) kickNow = true;
+                if (to.magnitude < MoveTuning.KickReach - 0.1f) kickNow = true;
                 yield return null;
             }
-            done(t.Health.IsDead ? Time.time - began : float.PositiveInfinity, t.Health.Current);
+            var moves = p.Go.GetComponent<PlayerMoves>();
+            done(60f - t.Health.Current, moves != null ? moves.KicksLanded : 0);
         }
 
-        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(300000)]
-        public IEnumerator Measure_KicksAlone_DoNotBeatTheSword_WithoutAWall()
+        [UnityTest, InCombatMode(CombatMode.Committed), Timeout(120000)]
+        public IEnumerator Kick_NonStopFor15Seconds_BareOrAgainstAWall_TakesNoHealth()
         {
-            float bare = 0f, bareLeft = 0f, walled = 0f, walledLeft = 0f, sword = 0f, swordLeft = 0f;
-            yield return TimeToKill("kick", false, (s, l) => { bare = s; bareLeft = l; });
-            yield return TimeToKill("kick", true, (s, l) => { walled = s; walledLeft = l; });
-            yield return TimeToKill("sword", false, (s, l) => { sword = s; swordLeft = l; });
-            Debug.Log($"[Moves] time to kill 60 health: kicks on a bare floor {N(bare)} s (left {N(bareLeft)}), kicks against a wall {N(walled)} s (left {N(walledLeft)}), the sword {N(sword)} s (left {N(swordLeft)})");
-            Assert.That(sword, Is.LessThan(45f), "the sword did not kill in 45 s");
-            Assert.That(bare, Is.GreaterThan(sword), "kicks alone on a bare floor beat the sword");
+            float bare = 0f, walled = 0f;
+            int bareKicks = 0, walledKicks = 0;
+            yield return KickFor(15f, false, (lost, n) => { bare = lost; bareKicks = n; });
+            yield return KickFor(15f, true, (lost, n) => { walled = lost; walledKicks = n; });
+            Debug.Log($"[Moves] kicking for 15 s: on a bare floor {bareKicks} kicks landed, {N(bare)} health lost; against a wall {walledKicks} landed, {N(walled)} lost");
+            Assert.That(bareKicks + walledKicks, Is.GreaterThan(6), "hardly a kick landed");
+            Assert.AreEqual(0f, bare, "kicks on a bare floor took health");
+            Assert.AreEqual(0f, walled, "kicks against a wall took health");
         }
 
         /// <summary>
         /// No stun-lock: a player who only kicks, every time it may, against a skeleton that fights back, still takes blows.
-        /// (With a kick every 1.1 s the skeleton struck 0-2 times in 20 s; with one every 2.2 s, 1-9 times, mostly 4-8.)
+        /// (With a kick every 1.1 s the skeleton struck 0-2 times in 20 s; with one every 2.2 s, 1-9 times, mostly 4-8.
+        /// Kept on 19 December, when the kick lost its damage and most of its push: it still says no kicking alone holds an enemy off.)
         /// </summary>
         [UnityTest, InCombatMode(CombatMode.Committed), Timeout(120000)]
         public IEnumerator Measure_KickingNonStop_DoesNotKeepASkeletonFromStriking([Values(Difficulty.Calm, Difficulty.Normal, Difficulty.Brutal)] Difficulty difficulty, [Values(4, 5)] int seed)

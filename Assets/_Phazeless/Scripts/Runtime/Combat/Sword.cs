@@ -374,15 +374,25 @@ namespace Phazeless.Combat
             return _lastHitTime.TryGetValue(target, out float last) && Time.time - last < HitCooldown;
         }
 
+        /// <summary>Changes a blow before it lands (<see cref="Shape"/>).</summary>
+        public delegate void BlowShaper(Health target, ref HitInfo hit);
+        /// <summary>
+        /// A run's cards of the wielder (PlayerMoves.Perks): may change a blow just before it lands (a
+        /// critical blow, a smite) and mark it so (<see cref="HitInfo.Mark"/>). Null: none.
+        /// </summary>
+        [System.NonSerialized] public BlowShaper Shape;
+
         void Land(in HitInfo hit, Health target)
         {
-            float final = target.ApplyHit(in hit);
+            var blow = hit;
+            Shape?.Invoke(target, ref blow);
+            float final = target.ApplyHit(in blow);
             if (final <= 0f) return;
 
             if (_lastHitTime.Count > 32) PruneCooldowns();
             _lastHitTime[target] = Time.time;
             if (Arm != null && Arm.Swing != null) _lastHitSwing[target] = Arm.Swing.Count;
-            Hit?.Invoke(hit, target, final);
+            Hit?.Invoke(blow, target, final);
         }
 
         /// <summary>

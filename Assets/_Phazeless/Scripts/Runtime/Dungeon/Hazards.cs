@@ -16,11 +16,10 @@ namespace Phazeless.Dungeon
         protected bool Decides => World == null || World.Simulates;
         protected double Clock => World != null && World.Clock != null ? World.Clock() : Time.timeAsDouble;
 
-        /// <summary>A hazard's blow: whoever threw the body there is the one who struck it (a kick onto spikes is the kicker's kill), and a card may make it worse for enemies.</summary>
+        /// <summary>A hazard's blow: whoever threw the body there is the one who struck it (a kick onto spikes is the kicker's kill).</summary>
         protected static float Hurt(Health h, BodyPartId part, Vector3 point, float damage, bool piercing, float poise, HitSource source)
         {
             var by = Thrown.ByOf(h);
-            if (by != null && by.TryGetComponent<PlayerMoves>(out var m) && m.Perks.HazardFactor > 0f && PlayerMoves.MayHurt(by, h)) damage *= m.Perks.HazardFactor;
             if (by != null && !PlayerMoves.MayHurt(by, h)) by = null; // a friend pushed there: the hazard's own blow, nobody's
             var hit = new HitInfo { Part = part, Point = point, Damage = damage, Source = source, Attacker = by != null ? by.gameObject : null };
             if (piercing) hit.Piercing = damage;
@@ -400,7 +399,6 @@ namespace Phazeless.Dungeon
                 _next[h] = Time.time + HazardDefaults.FireTick;
                 var by = _by != null && PlayerMoves.MayHurt(_by, h) ? _by : null;
                 float damage = HazardDefaults.FireDamage;
-                if (by != null && by.TryGetComponent<PlayerMoves>(out var m) && m.Perks.HazardFactor > 0f) damage *= m.Perks.HazardFactor;
                 h.ApplyHit(new HitInfo { Part = BodyPartId.Pelvis, Point = h.Ragdoll.Pelvis.position, Damage = damage, Source = HitSource.Fire, Attacker = by != null ? by.gameObject : null });
                 Blows++;
             }

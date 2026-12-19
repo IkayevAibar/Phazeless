@@ -17,7 +17,7 @@ namespace Phazeless.Character
         /// </summary>
         public Vector2 Move;
 
-        /// <summary>Run instead of walk (Shift).</summary>
+        /// <summary>Run instead of walk: the AI's (a player has no run since 19 December; the host ignores it in a player's intent).</summary>
         public bool Run;
 
         /// <summary>
@@ -74,13 +74,7 @@ namespace Phazeless.Character
         /// <summary>One-shot debug command: shove yourself in a random direction (F).</summary>
         public bool Shove;
 
-        /// <summary>
-        /// One-shot, the Committed combat mode: a dash the way <see cref="Move"/> points, backwards
-        /// if it points nowhere (Space). See <see cref="Phazeless.Combat.PlayerMoves"/>.
-        /// </summary>
-        public bool Dash;
-
-        /// <summary>One-shot, the Committed combat mode: a kick forward (RMB pressed).</summary>
+        /// <summary>One-shot, the Committed combat mode: a kick forward (RMB pressed): a small push, no damage.</summary>
         public bool Kick;
     }
 }

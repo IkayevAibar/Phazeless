@@ -16,7 +16,6 @@ namespace Phazeless.Core
         public Vector2 MouseDelta;    // mouse movement since last frame, in pixels
         public float Zoom;            // scroll wheel
         public float Orbit;           // Q/E camera rotation, -1..1
-        public bool Run;              // Shift
         public bool AttackHeld;       // LMB: swing the sword with the mouse
         public bool BlockHeld;        // RMB: block
         public bool ThrustHeld;       // Left Alt: attack with a thrust (Committed combat mode)
@@ -26,7 +25,6 @@ namespace Phazeless.Core
         public bool RaiseHeld;        // V: raise a friend who is down (co-op dungeon)
         public bool ToggleLimpPressed;// R — debug: go limp / get up
         public bool ShoveDebugPressed;// F — debug: push yourself to test balance
-        public bool DashPressed;      // Space — dash (Committed combat mode)
         public bool EscapePressed;    // Esc — read by whoever needs it raw (ReadRaw): no claim takes it away
     }
 
@@ -39,7 +37,7 @@ namespace Phazeless.Core
     /// text fields has the keyboard focus / while the cursor is over it). A claim made in one
     /// frame also holds for the next and then runs out by itself, so a UI that disappears takes
     /// nothing with it. While the keyboard is claimed <see cref="Read"/> returns no movement, no
-    /// orbit, no run and no debug keys. While the pointer is claimed the wheel does not zoom and
+    /// orbit and no debug keys. While the pointer is claimed the wheel does not zoom and
     /// a mouse button that goes down belongs to the UI until it is let go, wherever the cursor
     /// goes meanwhile; a button that went down over the game stays the game's in the same way,
     /// so an attack is not cut short when the cursor crosses a panel. The cursor position and
@@ -137,14 +135,12 @@ namespace Phazeless.Core
             {
                 f.Move = Vector2.zero;
                 f.Orbit = 0f;
-                f.Run = false;
                 f.ThrustHeld = false;
                 f.LoadoutPressed = 0;
                 f.TakePressed = f.PutDownPressed = false;
                 f.RaiseHeld = false;
                 f.ToggleLimpPressed = false;
                 f.ShoveDebugPressed = false;
-                f.DashPressed = false;
             }
             bool pointer = all || ClaimHolds(s_pointerClaimFrame, frame);
             if (ClaimHolds(s_takeClaimFrame, frame)) f.TakePressed = false;
@@ -175,14 +171,12 @@ namespace Phazeless.Core
         public static readonly (string Keys, string Committed, string FreeAim)[] Bindings =
         {
             ("W A S D", "ходьба (относительно камеры)", null),
-            ("Shift", "бег", null),
             ("Мышь", "тело поворачивается к курсору", "куда смотрит и где клинок"),
             ("Левая кнопка мыши", "держать — удар идёт сам; отпустить рано — обманка", "держать и вести мышью — удар клинком"),
             ("Курсор правее тела", "в миг нажатия — удар слева направо", ""),
             ("Двойной щелчок", "второй раз держать — тяжёлый удар сверху", ""),
             ("Левый Alt + ЛКМ", "укол", ""),
-            ("Пробел", "рывок туда, куда идёте (стоя — назад)", ""),
-            ("Правая кнопка мыши", "пинок: толкает, сбивает защиту и замах", "блок"),
+            ("Правая кнопка мыши", "пинок: слегка отталкивает и сбивает замах (без урона)", "блок"),
             ("Q / E", "повернуть камеру", null),
             ("Колесо мыши", "приблизить / отдалить камеру", null),
             ("G", "поднять вещь; у алтаря — открыть награду", null),
@@ -206,7 +200,6 @@ namespace Phazeless.Core
                 float y = (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f);
                 f.Move = Vector2.ClampMagnitude(new Vector2(x, y), 1f);
                 f.Orbit = (kb.eKey.isPressed ? 1f : 0f) - (kb.qKey.isPressed ? 1f : 0f);
-                f.Run = kb.leftShiftKey.isPressed;
                 f.ThrustHeld = kb.leftAltKey.isPressed;
                 for (int i = 0; i < 10; i++)
                     if (kb[(Key)((int)Key.Digit1 + i)].wasPressedThisFrame) f.LoadoutPressed = i + 1; // Digit0 comes after Digit9
@@ -215,7 +208,6 @@ namespace Phazeless.Core
                 f.RaiseHeld = kb.vKey.isPressed;
                 f.ToggleLimpPressed = kb.rKey.wasPressedThisFrame;
                 f.ShoveDebugPressed = kb.fKey.wasPressedThisFrame;
-                f.DashPressed = kb.spaceKey.wasPressedThisFrame;
                 f.EscapePressed = kb.escapeKey.wasPressedThisFrame;
             }
             if (mouse != null)
@@ -231,7 +223,6 @@ namespace Phazeless.Core
             float y = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
             f.Move = Vector2.ClampMagnitude(new Vector2(x, y), 1f);
             f.Orbit = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.Q) ? 1f : 0f);
-            f.Run = Input.GetKey(KeyCode.LeftShift);
             f.ThrustHeld = Input.GetKey(KeyCode.LeftAlt);
             for (int i = 0; i < 10; i++)
                 if (Input.GetKeyDown(i < 9 ? KeyCode.Alpha1 + i : KeyCode.Alpha0)) f.LoadoutPressed = i + 1;
@@ -240,7 +231,6 @@ namespace Phazeless.Core
             f.RaiseHeld = Input.GetKey(KeyCode.V);
             f.ToggleLimpPressed = Input.GetKeyDown(KeyCode.R);
             f.ShoveDebugPressed = Input.GetKeyDown(KeyCode.F);
-            f.DashPressed = Input.GetKeyDown(KeyCode.Space);
             f.EscapePressed = Input.GetKeyDown(KeyCode.Escape);
             f.MouseScreen = Input.mousePosition;
             // Pixels, like the Input System path. (The "Mouse X/Y" axes are scaled by their sensitivity setting.)

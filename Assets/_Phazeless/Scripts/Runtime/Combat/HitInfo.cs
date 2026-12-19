@@ -33,17 +33,40 @@ namespace Phazeless.Combat
         public GameObject Attacker;
         /// <summary>What did it, if not the attacker's weapon (for the run's log; not sent to clients).</summary>
         public HitSource Source;
+        /// <summary>What a run's card made of it (a critical blow, a smite...): shown on the number, sent to clients.</summary>
+        public HitMark Mark;
+    }
+
+    /// <summary>What a run's card made of a blow (PlayerMoves.Perks). Four bits: they go over the wire beside the damage type.</summary>
+    [System.Flags]
+    public enum HitMark : byte
+    {
+        None = 0,
+        /// <summary>A critical blow: twice the damage.</summary>
+        Crit = 1,
+        /// <summary>The first blow on an enemy still whole: more damage.</summary>
+        Smite = 2,
+        /// <summary>A lightning bolt's own damage.</summary>
+        Lightning = 4,
+        /// <summary>The share of a killing blow that went on to the next enemy.</summary>
+        Cleave = 8,
     }
 
     /// <summary>What a hit came from: the attacker's weapon, or something it set going.</summary>
     public enum HitSource : byte
     {
         Weapon = 0,
-        Kick, WallSlam, BodyHit, Crate, Burst, Dash,
+        /// <summary>
+        /// The kick and what it threw: none of these hurts since 19 December (kept for old logs and
+        /// tests that check that none is dealt).
+        /// </summary>
+        Kick, WallSlam, BodyHit, Crate, Burst,
         /// <summary>A spike bed, floor spikes, burning floor (with whoever drove the body there as the attacker, if anybody).</summary>
         Spikes, FloorSpikes, Fire,
         /// <summary>An enemy's slam on the floor; its shove at close quarters.</summary>
         Shock, Shove,
+        /// <summary>A run's cards: a lightning bolt, the share of a killing blow that went on to the next enemy.</summary>
+        Lightning, Cleave,
     }
 
     /// <summary>A blade stopped by a weapon or a shield (<see cref="Sword.Clashed"/>): what there is to show of it.</summary>

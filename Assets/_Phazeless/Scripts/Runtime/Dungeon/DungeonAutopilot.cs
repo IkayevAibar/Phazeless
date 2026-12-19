@@ -93,13 +93,12 @@ namespace Phazeless.Dungeon
         /// </summary>
         public bool UseMoves = MovesByDefault;
         /// <summary>
-        /// The game's -phazelessAutopilot (alone or in co-op) kicks and dashes; tests and the AI duels do not unless they
+        /// The game's -phazelessAutopilot (alone or in co-op) kicks; tests and the AI duels do not unless they
         /// say so, so the duels and the blade-only checks measure what they always did.
         /// </summary>
         public static bool MovesByDefault;
-        /// <summary>Kicks and dashes it asked for.</summary>
+        /// <summary>Kicks it asked for.</summary>
         public int KicksAsked { get; private set; }
-        public int DashesAsked { get; private set; }
         float _nextMove;
 
         void TryMoves(ref CharacterIntent intent, Health enemy, Vector3 self, Vector3 to)
@@ -108,21 +107,11 @@ namespace Phazeless.Dungeon
             float d = to.magnitude;
             var arm = enemy.GetComponent<SwordArmController>();
             bool windup = arm != null && arm.Swing != null && arm.Swing.WindingUp;
-            bool live = arm != null && arm.Swing != null && arm.Swing.IsLive;
             if (d < MoveTuning.KickReach - 0.1f && (windup || SomethingBehind(enemy, to)))
             {
                 intent.Kick = true;
                 KicksAsked++;
                 _nextMove = Time.time + MoveTuning.KickCooldown;
-                return;
-            }
-            if (live && d < 1.7f && _health != null && _health.Current < _health.MaxHealth * 0.5f)
-            {
-                intent.Dash = true;
-                intent.Move = Vector2.zero; // standing: backwards
-                intent.Attack = false;
-                DashesAsked++;
-                _nextMove = Time.time + 1f;
             }
         }
 
@@ -324,10 +313,8 @@ namespace Phazeless.Dungeon
         /// <summary>The upgrades it likes, best first.</summary>
         static readonly UpgradeId[] Liked =
         {
-            UpgradeId.Vigour, UpgradeId.ToughSkin, UpgradeId.HeavyBoot, UpgradeId.Shards, UpgradeId.HeavyHand, UpgradeId.ThirdDash, UpgradeId.Bloodthirst,
-            UpgradeId.SpikeMaster, UpgradeId.BloodOnStone, UpgradeId.Ram, UpgradeId.ShockWave, UpgradeId.Riposte, UpgradeId.SureFeet, UpgradeId.QuickHands,
-            UpgradeId.LastPush, UpgradeId.RattleCrates, UpgradeId.Sweep, UpgradeId.Fury,
-            UpgradeId.SecondWind, UpgradeId.NoRespite, UpgradeId.SteadyGuard, UpgradeId.Breaker, UpgradeId.HelpingHand, UpgradeId.LightStep,
+            UpgradeId.SecondWind, UpgradeId.Bloodthirst, UpgradeId.Crit, UpgradeId.Lightning, UpgradeId.FollowUp, UpgradeId.Cleave,
+            UpgradeId.Smite, UpgradeId.Riposte, UpgradeId.Sweep, UpgradeId.Fury,
         };
 
         int BestCard(RunRewards.Offer offer)

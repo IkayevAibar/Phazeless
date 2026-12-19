@@ -86,62 +86,6 @@ namespace Phazeless.Tests
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Card_ThirdDash_ThreeDashesInARow()
-        {
-            var p = MakeCharacter("Dasher", Vector3.zero, 0f, Faction.Players);
-            var moves = WithCards(p, UpgradeId.ThirdDash);
-            var keys = Drive(p);
-            yield return Wait(1f);
-            for (int i = 0; i < 4; i++)
-            {
-                keys.Move = new Vector2(i % 2 == 0 ? 1f : -1f, 0f);
-                keys.Dash();
-                yield return Wait(0.4f);
-            }
-            Debug.Log($"[Moves] third dash: four presses in 1.6 s, {moves.Dashes} dashes");
-            Assert.AreEqual(3, moves.Dashes);
-        }
-
-        [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Card_HeavyBoot_DrivesFurther()
-        {
-            float plain = 0f, boot = 0f;
-            for (int pass = 0; pass < 2; pass++)
-            {
-                var kicker = MakeCharacter("Kicker " + pass, new Vector3(pass * 10f, 0f, 0f), 0f, Faction.Players);
-                var target = MakeCharacter("Target " + pass, new Vector3(pass * 10f, 0f, 1.1f), 180f, Faction.Undead);
-                if (pass == 1) WithCards(kicker, UpgradeId.HeavyBoot);
-                var keys = Drive(kicker);
-                keys.FaceTo = target;
-                yield return Wait(1.2f);
-                var from = target.Position;
-                keys.Kick();
-                yield return Wait(1.5f);
-                if (pass == 0) plain = Level(target.Position, from); else boot = Level(target.Position, from);
-            }
-            Debug.Log($"[Moves] heavy boot: plain kick {N(plain)} m, with the card {N(boot)} m");
-            Assert.That(boot, Is.GreaterThan(plain * 1.1f));
-        }
-
-        [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Card_Shards_ASlamHurtsTheEnemiesNearby()
-        {
-            MakeBox("Wall", new Vector3(0f, 1.25f, 1.1f + 1.1f + 0.25f), new Vector3(6f, 2.5f, 0.5f), loose: false);
-            Fighter kicker = null, target = null; Presses keys = null;
-            yield return KickSetup(1.1f, Faction.Undead, (a, b, k) => { kicker = a; target = b; keys = k; });
-            var nearby = MakeCharacter("Nearby", new Vector3(1.4f, 0f, 1.6f), 180f, Faction.Undead, armed: false);
-            WithCards(kicker, UpgradeId.Shards);
-            yield return Wait(0.8f);
-            float hp = nearby.Health.Current;
-            keys.Kick();
-            yield return Wait(1.5f);
-            var thrown = target.Go.GetComponent<Thrown>();
-            Debug.Log($"[Moves] shards: slams {thrown.Slams}, the one nearby lost {N(hp - nearby.Health.Current)}");
-            Assert.AreEqual(1, thrown.Slams);
-            Assert.That(hp - nearby.Health.Current, Is.GreaterThan(5f));
-        }
-
-        [UnityTest, InCombatMode(CombatMode.Committed)]
         public IEnumerator Card_Fury_FasterAndHarderWhenLow()
         {
             var p = MakeCharacter("Furious", Vector3.zero, 0f, Faction.Players);
@@ -153,6 +97,7 @@ namespace Phazeless.Tests
             Debug.Log($"[Moves] fury at {N(p.Health.Current)} health: furious {moves.Furious}, strike x{N(p.Arm.MomentBonus)}, speed x{N(p.Go.GetComponent<Phazeless.Character.CharacterIntentDriver>().SpeedFactor)}");
             Assert.IsTrue(moves.Furious);
             Assert.That(p.Arm.MomentBonus, Is.EqualTo(1.25f).Within(1e-4f));
+            Assert.That(p.Go.GetComponent<Phazeless.Character.CharacterIntentDriver>().SpeedFactor, Is.EqualTo(1.25f).Within(1e-4f));
         }
     }
 }

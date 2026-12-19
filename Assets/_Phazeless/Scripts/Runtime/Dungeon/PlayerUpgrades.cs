@@ -31,7 +31,7 @@ namespace Phazeless.Dungeon
         public Health Health { get; private set; }
         public SwordArmController Arm { get; private set; }
         public CharacterIntentDriver Driver { get; private set; }
-        /// <summary>The dash and the kick of this body (made for it when a card needs it, the Committed mode only): the cards that change the fight write here.</summary>
+        /// <summary>The kick and the cards' perks of this body (made for it, the Committed mode only acts on it): the cards that change the fight write here.</summary>
         public PlayerMoves Moves { get; private set; }
         /// <summary>Health given back for each enemy this player kills (RunRewards does it).</summary>
         public float HealPerKill { get; set; }
@@ -94,11 +94,7 @@ namespace Phazeless.Dungeon
             }
             HealPerKill = 0f;
             RaiseRate = 1f;
-            if (Moves != null)
-            {
-                Moves.Perks = default;
-                Moves.ExtraCharges = 0;
-            }
+            if (Moves != null) Moves.Perks = default;
         }
 
         /// <summary>

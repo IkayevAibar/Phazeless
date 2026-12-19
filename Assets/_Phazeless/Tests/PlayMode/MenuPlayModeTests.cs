@@ -318,11 +318,12 @@ namespace Phazeless.Tests
                 Assert.AreEqual(lines[i].Action, rows[i].Value());
             }
             Assert.IsTrue(rows.Any(r => r.Label == "Esc"), "Esc is not on the controls page");
-            // What a key does follows the combat mode: in Committed the right button kicks (defence is automatic), Space dashes.
+            // What a key does follows the combat mode: in Committed the right button kicks (defence is automatic). No dash, no run (19 December).
             var committed = GameShell.Controls(CombatMode.Committed);
             var free = GameShell.Controls(CombatMode.FreeAim);
             StringAssert.StartsWith("пинок", committed.First(l => l.Keys == "Правая кнопка мыши").Action);
-            Assert.IsTrue(committed.Any(l => l.Keys == "Пробел") && !free.Any(l => l.Keys == "Пробел"), "the dash is the Committed mode's only");
+            Assert.IsFalse(committed.Any(l => l.Keys == "Пробел") || free.Any(l => l.Keys == "Пробел"), "a dash is still on the controls page");
+            Assert.IsFalse(committed.Any(l => l.Keys == "Shift") || free.Any(l => l.Keys == "Shift"), "a run is still on the controls page");
             Assert.AreEqual("блок", free.First(l => l.Keys == "Правая кнопка мыши").Action);
             Assert.IsTrue(committed.Any(l => l.Keys.StartsWith("Левый Alt")) && !free.Any(l => l.Keys.StartsWith("Левый Alt")), "the thrust is the Committed mode's only");
             foreach (var b in PlayerInputReader.Bindings)
@@ -370,7 +371,7 @@ namespace Phazeless.Tests
             yield return Frames(3);
             var offer = rewards.Mine.In(room);
             Assert.IsNotNull(offer);
-            offer.Cards[0] = RewardCard.Of(UpgradeId.QuickHands);
+            offer.Cards[0] = RewardCard.Of(UpgradeId.Crit);
             boot.RewardScreen.ReadKeys = false;
             Assert.IsTrue(boot.RewardScreen.Open(room));
             yield return Frames(2);
@@ -383,8 +384,8 @@ namespace Phazeless.Tests
             yield return Frames(4);
             var taken = GameShell.TakenThisRun();
             Assert.AreEqual(1, taken.Count, string.Join("|", taken));
-            StringAssert.StartsWith("Быстрые руки", taken[0]);
-            StringAssert.Contains("10\u00A0%", taken[0]);
+            StringAssert.StartsWith("Верный глаз", taken[0]);
+            StringAssert.Contains("15\u00A0%", taken[0]);
             Assert.IsTrue(Shell.HandleEscape(), "Esc did not open the pause menu");
             Assert.IsTrue(Shell.PauseOpen);
             yield return Frames(2);
@@ -525,10 +526,10 @@ namespace Phazeless.Tests
                 Assert.IsTrue(PlayerInputReader.EverythingClaimed, test + ": the pause did not take the player's input");
                 var claimed = PlayerInputReader.ApplyClaims(new PlayerInputFrame
                 {
-                    Move = Vector2.right, Run = true, AttackHeld = true, BlockHeld = true, MouseScreen = new Vector2(400f, 300f), MouseDelta = new Vector2(5f, 5f), TakePressed = true, LoadoutPressed = 3,
+                    Move = Vector2.right, AttackHeld = true, BlockHeld = true, MouseScreen = new Vector2(400f, 300f), MouseDelta = new Vector2(5f, 5f), TakePressed = true, LoadoutPressed = 3,
                 });
                 Assert.AreEqual(Vector2.zero, claimed.Move, test + ": movement reached the game");
-                Assert.IsFalse(claimed.Run || claimed.AttackHeld || claimed.BlockHeld || claimed.TakePressed, test + ": a key or button reached the game");
+                Assert.IsFalse(claimed.AttackHeld || claimed.BlockHeld || claimed.TakePressed, test + ": a key or button reached the game");
                 Assert.AreEqual(0, claimed.LoadoutPressed);
                 Assert.AreEqual(Vector2.zero, claimed.MouseDelta, test + ": the mouse moved the aim");
 

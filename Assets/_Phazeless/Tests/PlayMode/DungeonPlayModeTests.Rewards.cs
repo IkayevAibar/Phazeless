@@ -89,7 +89,8 @@ namespace Phazeless.Tests
             for (int seed = 1; seed <= 200 && !coopCard; seed++)
                 foreach (var card in RewardOffers.Make(Context(seed, coop: true)))
                     coopCard |= card.Kind == RewardKind.Upgrade && Upgrades.Of(card.Upgrade).CoopOnly;
-            Assert.IsTrue(coopCard, "the co-op card is never offered in co-op");
+            // (No card is co-op only since 19 December: "Верная рука" was cut with the other plain numbers.)
+            if (System.Array.Exists(Upgrades.All, u => u.CoopOnly)) Assert.IsTrue(coopCard, "the co-op card is never offered in co-op");
             for (int seed = 1; seed <= 40; seed++)
                 foreach (var card in RewardOffers.Make(Context(seed, committed: false)))
                 {
@@ -107,7 +108,7 @@ namespace Phazeless.Tests
         public void Rewards_TheUpgradeTable_IsWhole_AndEachCardSaysItsNumber()
         {
             var ids = new HashSet<UpgradeId>();
-            Assert.That(Upgrades.All.Length, Is.InRange(22, Upgrades.MaxId));
+            Assert.That(Upgrades.All.Length, Is.InRange(10, Upgrades.MaxId));
             int changeTheFight = 0;
             foreach (var u in Upgrades.All) if (u.Behaviour) changeTheFight++;
             Assert.That(changeTheFight, Is.GreaterThanOrEqualTo(10), "at least ten cards that change the fight");
@@ -124,16 +125,23 @@ namespace Phazeless.Tests
                 Assert.AreSame(u, Upgrades.Of(u.Id));
             }
             foreach (UpgradeId id in System.Enum.GetValues(typeof(UpgradeId))) Assert.IsNotNull(Upgrades.Of(id), "no entry for " + id);
-            Assert.AreEqual("здоровье +25\u00A0%", Upgrades.Of(UpgradeId.Vigour).CardLine);
-            Assert.AreEqual("здоровье +50\u00A0%", Upgrades.Of(UpgradeId.Vigour).LineFor(2));
+            Assert.AreEqual("шанс 15\u00A0%, что удар критический: вдвое больше урона", Upgrades.Of(UpgradeId.Crit).CardLine);
+            Assert.AreEqual("шанс 30\u00A0%, что удар критический: вдвое больше урона", Upgrades.Of(UpgradeId.Crit).LineFor(2));
+            // Nothing in the table touches the kick, and nothing is left of the dash (19 December).
+            foreach (var u in Upgrades.All)
+            {
+                StringAssert.DoesNotContain("пин", u.Line, u.Name);
+                StringAssert.DoesNotContain("рыв", u.Line, u.Name);
+                StringAssert.DoesNotContain("стен", u.Line, u.Name);
+            }
             // Gear says what it replaces.
             Assert.AreEqual("в руки вместо меча", RewardText.Line(RewardCard.Of(ItemKind.Mace), Loadout.Sword, default, null));
             StringAssert.Contains("щит придётся бросить", RewardText.Line(RewardCard.Of(ItemKind.Greatsword), Loadout.SwordShield, default, null));
             Assert.AreEqual("надеть вместо стёганки", RewardText.Line(RewardCard.Of(ItemKind.Mail), Loadout.Sword, Outfit.Of(ItemKind.PaddedCoat), null));
             StringAssert.Contains("ничего", RewardText.Line(RewardCard.Of(ItemKind.Helmet), Loadout.Sword, default, null));
             var two = new UpgradeSet();
-            two.Add(UpgradeId.QuickHands);
-            StringAssert.Contains("уже 1 из 3", RewardText.Line(RewardCard.Of(UpgradeId.QuickHands), Loadout.Sword, default, two));
+            two.Add(UpgradeId.Crit);
+            StringAssert.Contains("уже 1 из 2", RewardText.Line(RewardCard.Of(UpgradeId.Crit), Loadout.Sword, default, two));
         }
 
         static MovePerks Perks(GameObject body) => body.TryGetComponent<PlayerMoves>(out var m) ? m.Perks : default;
@@ -164,50 +172,32 @@ namespace Phazeless.Tests
                 ["RunSpeed"] = driver.RunSpeed,
                 ["HealPerKill"] = u != null ? u.HealPerKill : 0f,
                 ["RaiseRate"] = u != null ? u.RaiseRate : 1f,
-                ["Riposte"] = Perks(body).Riposte,
+                ["Riposte"] = Perks(body).Riposte ? 1f : 0f,
                 ["Sweep"] = Perks(body).Sweep,
-                ["DashFells"] = Perks(body).DashFells ? 1f : 0f,
-                ["ExtraCharges"] = body.TryGetComponent<PlayerMoves>(out var m) ? m.ExtraCharges : 0f,
-                ["KickWave"] = Perks(body).KickWave,
-                ["KickShove"] = Perks(body).KickShove,
-                ["KickReach"] = Perks(body).KickReach,
-                ["CrateBurst"] = Perks(body).CrateBurst,
-                ["SlamBurst"] = Perks(body).SlamBurst,
-                ["KillThrow"] = Perks(body).KillThrow,
-                ["HazardFactor"] = Perks(body).HazardFactor,
                 ["Fury"] = Perks(body).Fury,
-                ["HealPerSlam"] = Perks(body).HealPerSlam,
+                ["FollowUp"] = Perks(body).FollowUp ? 1f : 0f,
+                ["CritChance"] = Perks(body).CritChance,
+                ["LightningChance"] = Perks(body).LightningChance,
+                ["Smite"] = Perks(body).Smite ? 1f : 0f,
+                ["Cleave"] = Perks(body).Cleave ? 1f : 0f,
+                ["SecondWind"] = Perks(body).SecondWind ? 1f : 0f,
             };
         }
 
         /// <summary>What one card of each upgrade must change, and to what share of the number it was made with.</summary>
         static readonly Dictionary<UpgradeId, (string Name, float Times)[]> Expected = new Dictionary<UpgradeId, (string, float)[]>
         {
-            [UpgradeId.Vigour] = new[] { ("MaxHealth", 1.25f) },
-            [UpgradeId.QuickHands] = new[] { ("SwingSpeed", 1.1f) },
-            [UpgradeId.HeavyHand] = new[] { ("StrikeBonus", 1.15f) },
-            [UpgradeId.SureFeet] = new[] { ("LossPerBlunt", 0.8f), ("LossPerPenetrating", 0.8f) },
-            [UpgradeId.Breaker] = new[] { ("GuardBreakBonus", 1.5f) },
-            [UpgradeId.LightStep] = new[] { ("WalkSpeed", 1.08f), ("RunSpeed", 1.08f) },
-            [UpgradeId.SecondWind] = new[] { ("RegenPerSecond", 1.3f) },
             [UpgradeId.Bloodthirst] = new[] { ("HealPerKill", float.NaN) },
-            [UpgradeId.SteadyGuard] = new[] { ("GuardWearFactor", 0.75f) },
-            [UpgradeId.HelpingHand] = new[] { ("RaiseRate", 1.4f) },
-            [UpgradeId.ToughSkin] = new[] { ("TakesBlunt", 0.9f), ("TakesCutting", 0.9f), ("TakesPiercing", 0.9f) },
-            [UpgradeId.NoRespite] = new[] { ("CooldownSeconds", 0.7f), ("CooldownPerRecovery", 0.7f) },
-            // The cards that change the fight write on the body's moves (0 before: the value itself; NaN: the card's Per).
-            [UpgradeId.Riposte] = new[] { ("Riposte", float.NaN) },
+            // The cards write on the body's perks (0 before: the value itself; NaN: the card's Per).
+            [UpgradeId.Riposte] = new[] { ("Riposte", 1f) },
             [UpgradeId.Sweep] = new[] { ("Sweep", float.NaN) },
-            [UpgradeId.Ram] = new[] { ("DashFells", 1f) },
-            [UpgradeId.ThirdDash] = new[] { ("ExtraCharges", 1f) },
-            [UpgradeId.ShockWave] = new[] { ("KickWave", float.NaN) },
-            [UpgradeId.HeavyBoot] = new[] { ("KickShove", 1.35f), ("KickReach", 1.15f) },
-            [UpgradeId.RattleCrates] = new[] { ("CrateBurst", float.NaN) },
-            [UpgradeId.Shards] = new[] { ("SlamBurst", float.NaN) },
-            [UpgradeId.LastPush] = new[] { ("KillThrow", float.NaN) },
-            [UpgradeId.SpikeMaster] = new[] { ("HazardFactor", 2f) },
             [UpgradeId.Fury] = new[] { ("Fury", float.NaN) },
-            [UpgradeId.BloodOnStone] = new[] { ("HealPerSlam", float.NaN) },
+            [UpgradeId.FollowUp] = new[] { ("FollowUp", 1f) },
+            [UpgradeId.Crit] = new[] { ("CritChance", float.NaN) },
+            [UpgradeId.Lightning] = new[] { ("LightningChance", float.NaN) },
+            [UpgradeId.Smite] = new[] { ("Smite", 1f) },
+            [UpgradeId.Cleave] = new[] { ("Cleave", 1f) },
+            [UpgradeId.SecondWind] = new[] { ("SecondWind", 1f) },
         };
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
@@ -285,159 +275,15 @@ namespace Phazeless.Tests
                 who.Feed.Source = null;
             }
             Assert.AreEqual(multiplier[0], multiplier[1], "the blow of a body without upgrades is not the blow it was");
-            // With Heavy hand the same swing is heavier by exactly its share.
+            // A card that acts per blow (a critical one) leaves the swing itself as it was.
             var set = new UpgradeSet();
-            set.Add(UpgradeId.HeavyHand);
+            set.Add(UpgradeId.Crit);
             PlayerUpgrades.Apply(none.Go, set);
             yield return Run(1.5f);
             none.Feed.Source = _ => new CharacterIntent { HasAim = true, AimPoint = none.Position + Vector3.forward * 3f, Attack = true };
             yield return RunUntil(() => none.Arm.Sword.CanDamage, 3f);
-            Assert.AreEqual(multiplier[0] * 1.15f, none.Arm.Sword.StrikeMultiplier, 1e-4f, "heavy hand");
+            Assert.AreEqual(multiplier[0], none.Arm.Sword.StrikeMultiplier, 1e-4f, "a per-blow card changed the swing");
             AssertNoErrors("no upgrades");
-        }
-
-        /// <summary>Quick hands: the same swing ends sooner, by the share it says.</summary>
-        [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Rewards_QuickHands_ASwingTakesLess_NoRespite_ThePauseAfterItIsShorter()
-        {
-            float[] seconds = new float[2];
-            float[] cooldown = new float[2];
-            for (int i = 0; i < 2; i++)
-            {
-                var f = MakeCharacter("Swinger " + i, new Vector3(4f * i, 0f, 0f), 0f, Faction.Players);
-                if (i == 1)
-                {
-                    var set = new UpgradeSet();
-                    set.Set(UpgradeId.QuickHands, 3);
-                    set.Set(UpgradeId.NoRespite, 2);
-                    PlayerUpgrades.Apply(f.Go, set);
-                }
-                yield return Run(0.5f);
-                int count = f.Arm.Swing.Count;
-                f.Feed.Source = _ => new CharacterIntent { HasAim = true, AimPoint = f.Position + Vector3.forward * 3f, Attack = true };
-                yield return RunUntil(() => f.Arm.Swing.Count > count, 2f);
-                double began = Time.timeAsDouble;
-                yield return RunUntil(() => !f.Arm.IsSwinging, 4f);
-                seconds[i] = (float)(Time.timeAsDouble - began);
-                cooldown[i] = f.Arm.Swing.Cooldown;
-                f.Feed.Source = null;
-                Object.Destroy(f.Go);
-                yield return null;
-            }
-            Debug.Log($"[TEST] a cut: {N(seconds[0])} s plain, {N(seconds[1])} s with quick hands x3; pause after it {N(cooldown[0])} s and {N(cooldown[1])} s");
-            Assert.AreEqual(seconds[0] / 1.3f, seconds[1], 0.08f, "quick hands x3 is 30 % faster");
-            Assert.AreEqual(cooldown[0] * 0.4f, cooldown[1], 1e-3f, "no respite x2");
-            AssertNoErrors("quick hands");
-        }
-
-        static GameObject Upgraded(string name, Vector3 at, params (UpgradeId Id, int Count)[] upgrades)
-        {
-            var f = MakeCharacter(name, at, 0f, Faction.Players);
-            var set = new UpgradeSet();
-            foreach (var (id, n) in upgrades) set.Set(id, n);
-            if (!set.IsEmpty) PlayerUpgrades.Apply(f.Go, set);
-            return f.Go;
-        }
-
-        /// <summary>
-        /// The upgrades that change how a body takes a fight, on two bodies side by side, one
-        /// without: the same blow does less (tough skin) or shakes less (sure feet), poise comes
-        /// back sooner (second wind), a blow on the guard wears it less (steady guard), the same
-        /// walk goes further (light step).
-        /// </summary>
-        [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Rewards_Upgrades_ActInTheFight_TheSameBlow_TheSameWalk()
-        {
-            // A floor to stand and walk on (the test's scene is empty).
-            var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            ground.name = "Ground";
-            ground.transform.position = new Vector3(0f, -0.5f, 0f);
-            ground.transform.localScale = new Vector3(40f, 1f, 40f);
-            Physics.SyncTransforms();
-            var plain = Upgraded("Plain", new Vector3(-6f, 0f, 0f));
-            var tough = Upgraded("Tough", new Vector3(-3f, 0f, 0f), (UpgradeId.ToughSkin, 2));
-            var sure = Upgraded("Sure", new Vector3(0f, 0f, 0f), (UpgradeId.SureFeet, 2));
-            var wind = Upgraded("Wind", new Vector3(3f, 0f, 0f), (UpgradeId.SecondWind, 2));
-            var steady = Upgraded("Steady", new Vector3(6f, 0f, 0f), (UpgradeId.SteadyGuard, 2));
-            yield return Run(1f);
-            var bodies = new[] { plain, tough, sure, wind, steady };
-            var dealt = new float[bodies.Length];
-            var poise = new float[bodies.Length];
-            for (int i = 0; i < bodies.Length; i++)
-            {
-                var h = bodies[i].GetComponent<Health>();
-                var hit = new HitInfo { Part = BodyPartId.Chest, Point = h.Ragdoll.Pelvis.position, Damage = 18f, Blunt = 8f, Cutting = 10f };
-                dealt[i] = h.ApplyHit(in hit);
-                poise[i] = h.Poise;
-            }
-            Debug.Log($"[TEST] the same blow: dealt {string.Join(", ", System.Array.ConvertAll(dealt, d => N(d)))}; poise after {string.Join(", ", System.Array.ConvertAll(poise, p => N(p, "F3")))}");
-            Assert.AreEqual(dealt[0] * 0.8f, dealt[1], 0.01f, "tough skin x2: 20 % less");
-            Assert.AreEqual(dealt[0], dealt[2], 0.01f, "sure feet changed the damage");
-            Assert.Greater(poise[2], poise[0] + 0.02f, "sure feet: the blow shook as much");
-            Assert.AreEqual(poise[0], poise[3], 1e-4f, "second wind changed the blow");
-            yield return Run(0.4f);
-            float plainBack = plain.GetComponent<Health>().Poise - poise[0], windBack = wind.GetComponent<Health>().Poise - poise[3];
-            Debug.Log($"[TEST] poise back in 0.4 s: {N(plainBack, "F3")} plain, {N(windBack, "F3")} with second wind x2");
-            Assert.Greater(windBack, plainBack * 1.3f, "second wind: poise came back no sooner");
-
-            var plainArm = plain.GetComponent<SwordArmController>();
-            var steadyArm = steady.GetComponent<SwordArmController>();
-            float a0 = plainArm.GuardStability, b0 = steadyArm.GuardStability;
-            plainArm.AbsorbBlow(6f);
-            steadyArm.AbsorbBlow(6f);
-            Assert.AreEqual((a0 - plainArm.GuardStability) * 0.5f, b0 - steadyArm.GuardStability, 1e-4f, "steady guard x2: half the wear");
-            foreach (var b in bodies) Object.Destroy(b);
-            yield return null;
-
-            // Light step: the same walk, side by side.
-            var walkers = new[] { MakeCharacter("Walker", new Vector3(-2f, 0f, 0f), 0f, Faction.Players), MakeCharacter("Light", new Vector3(2f, 0f, 0f), 0f, Faction.Players) };
-            var light = new UpgradeSet();
-            light.Set(UpgradeId.LightStep, 2);
-            PlayerUpgrades.Apply(walkers[1].Go, light);
-            yield return Run(0.5f);
-            var from = new[] { walkers[0].Position, walkers[1].Position };
-            foreach (var w in walkers) { var who = w; who.Feed.Source = _ => new CharacterIntent { Move = Vector2.up, HasAim = true, AimPoint = who.Position + Vector3.forward * 5f }; }
-            yield return Run(2.5f);
-            float went0 = Flat(walkers[0].Position, from[0]), went1 = Flat(walkers[1].Position, from[1]);
-            Debug.Log($"[TEST] 2.5 s of walking: {N(went0)} m, {N(went1)} m with light step x2");
-            Assert.Greater(went1, went0 * 1.08f, "light step: no further");
-            foreach (var w in walkers) Object.Destroy(w.Go);
-            Object.Destroy(ground);
-            AssertNoErrors("upgrades in the fight");
-        }
-
-        /// <summary>Helping hand: a friend is raised sooner, by the share it says (RunRules asks the raiser's upgrades).</summary>
-        [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Rewards_HelpingHand_RaisesSooner()
-        {
-            var seconds = new float[2];
-            for (int i = 0; i < 2; i++)
-            {
-                var boot = MakeBootstrap(7);
-                yield return Run(0.5f);
-                var raiser = Drive(boot);
-                if (i == 1)
-                {
-                    var set = new UpgradeSet();
-                    set.Set(UpgradeId.HelpingHand, 2);
-                    PlayerUpgrades.Apply(boot.Player, set);
-                }
-                var friend = MakeCharacter("Friend", raiser.Position + raiser.Ragdoll.Pelvis.rotation * Vector3.forward * 1f, 0f, Faction.Players);
-                yield return Run(0.5f);
-                Kill(friend.Health);
-                raiser.Feed.Source = _ => new CharacterIntent { Raise = true, HasAim = true, AimPoint = friend.Position };
-                double began = Time.timeAsDouble;
-                yield return RunUntil(() => !friend.Health.IsDead, 8f);
-                seconds[i] = (float)(Time.timeAsDouble - began);
-                Assert.IsFalse(friend.Health.IsDead, "not raised");
-                Object.Destroy(friend.Go);
-                Object.Destroy(boot.Player);
-                Object.Destroy(boot.gameObject);
-                yield return null;
-            }
-            Debug.Log($"[TEST] a raise: {N(seconds[0])} s, {N(seconds[1])} s with helping hand x2");
-            Assert.AreEqual(seconds[0] / 1.8f, seconds[1], 0.15f, "helping hand x2: 80 % faster");
-            AssertNoErrors("helping hand");
         }
 
         /// <summary>No altar stands where going to it takes one down the exit; every altar is on its room's floor.</summary>
@@ -572,7 +418,7 @@ namespace Phazeless.Tests
         }
 
         [UnityTest, InCombatMode(CombatMode.Committed)]
-        public IEnumerator Rewards_Healing_Vigour_Bloodthirst_AndGear_DoWhatTheySay()
+        public IEnumerator Rewards_Healing_Crit_Bloodthirst_AndGear_DoWhatTheySay()
         {
             var boot = MakeBootstrap(7, noEnemies: false);
             yield return Run(1f);
@@ -595,7 +441,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(Mathf.Min(me.MaxHealth, hurt + RewardDefaults.HealFraction * me.MaxHealth), me.Current, 0.01f, "healing");
             Assert.AreEqual(1, rewards.Mine.Heals);
 
-            // The next rooms' offers, made to order: vigour, bloodthirst, gear.
+            // The next rooms' offers, made to order: a critical eye, bloodthirst, gear.
             int next = room + 1;
             while (next < boot.Run.Layout.Rooms.Count && !rewards.HasReward(next)) next++;
             Assert.Less(next, boot.Run.Layout.Rooms.Count, "a second room with a reward");
@@ -603,35 +449,35 @@ namespace Phazeless.Tests
             yield return null;
             var second = rewards.Mine.In(next);
             second.Cards.Clear();
-            second.Cards.AddRange(new[] { RewardCard.Of(UpgradeId.Vigour), RewardCard.Of(UpgradeId.Bloodthirst), RewardCard.Of(ItemKind.Mace) });
+            second.Cards.AddRange(new[] { RewardCard.Of(UpgradeId.Crit), RewardCard.Of(UpgradeId.Bloodthirst), RewardCard.Of(ItemKind.Mace) });
             yield return WalkToAltar(boot, next, fighter);
-            float max = me.MaxHealth, now = me.Current;
             Assert.AreEqual(RewardRefusal.None, rewards.Choose(0, next, 0, me));
-            Assert.AreEqual(max * 1.25f, me.MaxHealth, 1e-3f, "vigour");
-            Assert.AreEqual(now + max * 0.25f, me.Current, 0.01f, "vigour gives the more health at once");
+            Assert.AreEqual(0.15f, PlayerUpgrades.Of(me).Moves.Perks.CritChance, 1e-5f, "the critical eye is not on the body");
             // The rest by hand, on a third offer of the same room (a test's liberty).
             second.Taken = -1;
             // Two open offers may hold an upgrade's last card: the second is refused and the offer stays for another.
-            var vigour = Upgrades.Of(UpgradeId.Vigour);
-            rewards.Mine.Have.Set(UpgradeId.Vigour, vigour.Max);
+            var crit = Upgrades.Of(UpgradeId.Crit);
+            rewards.Mine.Have.Set(UpgradeId.Crit, crit.Max);
             Assert.AreEqual(RewardRefusal.AtLimit, rewards.Choose(0, next, 0, me));
             Assert.IsTrue(second.Open, "a card that cannot be had used the offer up");
-            Assert.AreEqual(vigour.Max, rewards.Mine.Have.Count(UpgradeId.Vigour), "past its limit");
+            Assert.AreEqual(crit.Max, rewards.Mine.Have.Count(UpgradeId.Crit), "past its limit");
             boot.RewardScreen.ReadKeys = false;
             Assert.IsTrue(boot.RewardScreen.Open(next));
             Assert.AreEqual(RewardRefusal.AtLimit, boot.RewardScreen.Pick(0));
             Assert.IsTrue(boot.RewardScreen.IsOpen, "the cards closed on a card that cannot be had");
             boot.RewardScreen.Close();
-            rewards.Mine.Have.Set(UpgradeId.Vigour, 1);
+            rewards.Mine.Have.Set(UpgradeId.Crit, 1);
             Assert.AreEqual(RewardRefusal.None, rewards.Choose(0, next, 1, me));
             me.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = me.Ragdoll.Pelvis.position, Damage = 20f });
             yield return Run(2f);
             float beforeKill = me.Current;
             var victim = MakeCharacter("Victim", new Vector3(0f, 0f, -40f), 0f, Faction.Undead);
             yield return null; // the run's rules hear of it
+            int healsTold = PerkCues.Told[(int)PerkCueKind.Heal];
             victim.Health.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = victim.Position, Damage = 1e5f, Attacker = boot.Player });
             yield return null;
             Assert.AreEqual(beforeKill + Upgrades.Of(UpgradeId.Bloodthirst).Per, me.Current, 0.01f, "bloodthirst");
+            Assert.AreEqual(healsTold + 1, PerkCues.Told[(int)PerkCueKind.Heal], "the heal for a kill was not shown (no green number, no sound)");
             second.Taken = -1;
             var field = boot.Run.Items;
             int lying = field.Items.Count;
@@ -659,31 +505,32 @@ namespace Phazeless.Tests
             KillRoom(boot, room);
             yield return null;
             var offer = rewards.Mine.In(room);
-            offer.Cards[0] = RewardCard.Of(UpgradeId.Vigour);
+            offer.Cards[0] = RewardCard.Of(UpgradeId.Crit);
             var me = boot.Player.GetComponent<Health>();
             Assert.AreEqual(RewardRefusal.None, rewards.Choose(0, room, 0, me, 100f));
-            float upgraded = me.MaxHealth;
-            Assert.AreEqual(boot.PlayerHealth * 1.25f, upgraded, 1e-3f);
+            float upgraded = PlayerUpgrades.Of(me).Moves.Perks.CritChance;
+            Assert.AreEqual(0.15f, upgraded, 1e-5f);
 
             // Raised (as a friend would: the same body back on its feet): still upgraded.
             me.ApplyHit(new HitInfo { Part = BodyPartId.Chest, Point = me.Ragdoll.Pelvis.position, Damage = 1e5f });
             me.Revive(RunDefaults.RaiseHealthFraction);
-            Assert.AreEqual(upgraded, me.MaxHealth, "raised without the upgrade");
+            Assert.AreEqual(upgraded, PlayerUpgrades.Of(me).Moves.Perks.CritChance, "raised without the upgrade");
 
             // The next floor: a new body, with it; the offers of the old floor are gone.
             boot.Run.NextFloor();
             yield return Run(0.5f);
             var body = boot.Player.GetComponent<Health>();
             Assert.AreNotSame(me, body);
-            Assert.AreEqual(upgraded, body.MaxHealth, "the next floor's body lost the upgrade");
-            Assert.AreEqual(upgraded, body.Current, "the next floor's body is not at full health");
+            Assert.IsNotNull(PlayerUpgrades.Of(body), "the next floor's body has no upgrades");
+            Assert.AreEqual(upgraded, PlayerUpgrades.Of(body).Moves.Perks.CritChance, "the next floor's body lost the upgrade");
+            Assert.AreEqual(body.MaxHealth, body.Current, "the next floor's body is not at full health");
             Assert.AreEqual(0, rewards.Mine.Offers.Count, "an offer of the old floor is left");
-            Assert.AreEqual(1, rewards.Mine.Have.Count(UpgradeId.Vigour));
+            Assert.AreEqual(1, rewards.Mine.Have.Count(UpgradeId.Crit));
 
             // Death, a new run: nothing.
             Kill(body);
             yield return RunUntil(() => boot.Rules.IsOver, 3f);
-            Assert.IsTrue(ScreenOf(boot).TakenText().Contains("Крепость"), "the end screen does not say what was taken: " + ScreenOf(boot).TakenText());
+            Assert.IsTrue(ScreenOf(boot).TakenText().Contains("Верный глаз"), "the end screen does not say what was taken: " + ScreenOf(boot).TakenText());
             ScreenOf(boot).PressNewRun();
             yield return Run(0.5f);
             Assert.IsTrue(rewards.Mine.Have.IsEmpty, "a new run kept the upgrades");

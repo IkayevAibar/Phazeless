@@ -20,7 +20,6 @@ namespace Phazeless.Net
         public float WalkSeconds;
         /// <summary>Hold Attack and sweep the aim from side to side while walking.</summary>
         public bool Swing;
-        public bool Run;
         /// <summary>Whenever it attacks: with the thrust modifier / as the second press of a double-click (Committed combat mode).</summary>
         public bool Thrust, Heavy;
 
@@ -79,7 +78,6 @@ namespace Phazeless.Net
 
             var dir = Direction.normalized;
             intent.Move = dir;
-            intent.Run = Run;
             // Look where it walks.
             intent.HasAim = true;
             intent.AimPoint = position + new Vector3(dir.x, 0f, dir.y) * 5f;
@@ -114,7 +112,6 @@ namespace Phazeless.Net
             {
                 state.Cutting = false;
                 intent.Move = to / distance;
-                intent.Run = Run;
                 return intent;
             }
 
@@ -142,7 +139,7 @@ namespace Phazeless.Net
         }
 
         /// <summary>
-        /// "dx,dz,seconds[,swing][,run]", e.g. "1,0,3" or "0,1,4,swing"; or "hunt,x,z[,run]",
+        /// "dx,dz,seconds[,swing]", e.g. "1,0,3" or "0,1,4,swing"; or "hunt,x,z",
         /// e.g. "hunt,0,3.5" (walk up to world point x, z and cut at it).
         /// </summary>
         public static bool TryParse(string text, out BotScript script)
@@ -176,7 +173,6 @@ namespace Phazeless.Net
             for (int i = options; i < parts.Length; i++)
             {
                 if (parts[i] == "swing" && !hunt) script.Swing = true;
-                else if (parts[i] == "run") script.Run = true;
                 else return false;
             }
             return true;
@@ -203,12 +199,11 @@ namespace Phazeless.Net
         CharacterIntentAccumulator _pending;
         BotScript.State _state;
 
-        bool _dash, _kick;
+        bool _kick;
 
         void Awake() => _ragdoll = GetComponent<ActiveRagdoll>();
 
-        /// <summary>The next frame's intent has a dash press (Space) / a kick press (RMB) in it.</summary>
-        public void PressDash() => _dash = true;
+        /// <summary>The next frame's intent has a kick press (RMB) in it.</summary>
         public void PressKick() => _kick = true;
 
         /// <summary>As PlayerController.ConsumeIntent: what was collected since the previous call.</summary>
@@ -219,9 +214,8 @@ namespace Phazeless.Net
             float dt = Time.deltaTime;
             Elapsed += dt;
             var intent = Script.Evaluate(Elapsed, dt, _ragdoll.Pelvis.position, ref _state);
-            intent.Dash = _dash;
             intent.Kick = _kick;
-            _dash = _kick = false;
+            _kick = false;
             LastIntent = intent;
             _pending.Add(intent);
             if (!ApplyLocally) return;

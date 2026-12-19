@@ -367,6 +367,17 @@ namespace Phazeless.Combat
         }
 
         /// <summary>
+        /// Steady at once (a run's card, second wind): the poise is whole again and the body stands as
+        /// a steady one does. The Committed mode only; nothing for the dead or a replica.
+        /// </summary>
+        public void Steady()
+        {
+            if (Mode != CombatMode.Committed || IsDead || IsReplica || _ragdoll == null) return;
+            Poise = 1f;
+            _ragdoll.Stagger(PoiseTuning.StrengthFor(Poise));
+        }
+
+        /// <summary>
         /// Gives back up to <paramref name="amount"/> health to each pool (never above
         /// <see cref="MaxHealth"/>); a pool that is full stays so. Nothing for the dead (that is
         /// <see cref="Revive(float)"/>) and for a replica. Returns what the lower pool gained.

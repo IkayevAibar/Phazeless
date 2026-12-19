@@ -290,8 +290,8 @@ namespace Phazeless.Tests
             Assert.IsNotNull(table, "Netcode's __rpc_func_table is gone");
             var ofCharacter = (IDictionary)((IDictionary)table.GetValue(null))[typeof(NetCharacter)];
             Assert.IsNotNull(ofCharacter, "NetCharacter has no RPC table");
-            // Three: a hit, a clash and (protocol 14) an enemy's cue. The bytes written below are more than a cue reads: it is forged too.
-            Assert.AreEqual(3, ofCharacter.Count, "NetCharacter no longer has exactly three RPCs: forge the new one too");
+            // Four: a hit, a clash, (protocol 14) an enemy's cue and (protocol 15) a card's effect. Each gets the bytes below: all are forged.
+            Assert.AreEqual(4, ofCharacter.Count, "NetCharacter no longer has exactly four RPCs: forge the new one too");
             var begin = typeof(NetworkBehaviour).GetMethod("__beginSendRpc", AnyMember);
             var end = typeof(NetworkBehaviour).GetMethod("__endSendRpc", AnyMember);
             Assert.IsNotNull(begin, "Netcode's __beginSendRpc is gone");
@@ -334,6 +334,7 @@ namespace Phazeless.Tests
             dummy.Health.Damaged += (hit, final) => seenByHost.Add((hit, final));
 
             var player = host.Session.LocalPlayer;
+            int perksBefore = onOther.PerksTold + On(other, player).PerksTold;
             int clashesSeen = 0;
             On(other, player).SwordArm.Sword.Clashed += _ => clashesSeen++;
             player.SwordArm.Sword.Clashed += _ => clashesSeen++;
@@ -348,6 +349,7 @@ namespace Phazeless.Tests
             Assert.AreEqual(0, seenByOther.Count, "a hit made up by one client was shown to another");
             Assert.AreEqual(0, seenByHost.Count, "a hit made up by a client reached the host's dummy");
             Assert.AreEqual(0, clashesSeen, "a clash made up by a client was shown to somebody");
+            Assert.AreEqual(perksBefore, onOther.PerksTold + On(other, player).PerksTold, "a card effect made up by a client was shown to another");
             Assert.AreEqual(100f, dummy.Health.Current);
             Assert.AreEqual(100f, onOther.Health.Current);
             Assert.AreEqual(100f, host.Session.LocalPlayer.Health.Current);

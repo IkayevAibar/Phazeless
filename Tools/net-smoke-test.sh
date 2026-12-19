@@ -562,13 +562,13 @@ for f in "$DH" "$E" "$F"; do
   if [ "$ghouls" -ge 1 ] && [ "$ghouls" -eq "$all" ]; then pass "$(basename "$f"): every enemy is a ghoul with a dagger ($ghouls)"; else fail "$(basename "$f"): $ghouls ghoul(s) with a dagger among $all enemies"; fi
 done
 # Real blows: every loss of a skeleton's health on the host that a weapon made was a blow of a player's sword
-# (kicks, walls, hazards and cards hurt too: their lines say so, source=...).
+# (hazards and cards hurt too: their lines say so, source=...; kicks and slams hurt nobody since protocol 15).
 skel_ids=$(facts "$DH" "\[PhazelessNet\] spawned Skeleton net=" | value x net | sort -u)
 player_ids=$(facts "$DH" "\[PhazelessNet\] spawned player net=" | value x net | sort -u | tr '\n' '|' | sed 's/|$//')
 hurt=0; other=0; all_hurt=0
 for id in $skel_ids; do
   hurt=$((hurt + $(count "$DH" "\[PhazelessNet\] damaged net=$id kind=Skeleton .*source=Weapon")))
-  other=$((other + $(count "$DH" "\[PhazelessNet\] damaged net=$id kind=Skeleton .*source=(Kick|WallSlam|BodyHit|Crate|Burst|Dash|Spikes|FloorSpikes|Fire|Shock|Shove)")))
+  other=$((other + $(count "$DH" "\[PhazelessNet\] damaged net=$id kind=Skeleton .*source=(Kick|WallSlam|BodyHit|Crate|Burst|Spikes|FloorSpikes|Fire|Shock|Shove|Lightning|Cleave)")))
   all_hurt=$((all_hurt + $(count "$DH" "\[PhazelessNet\] damaged net=$id kind=Skeleton")))
 done
 # The players' blows on skeletons. An id is used again after a floor is gone, so it may be a player's on one
@@ -581,7 +581,11 @@ cut=$(tr -d '\r' < "$DH" | awk -v players="^net=($player_ids)\$" '
 # (A skeleton that fell out of the dungeon is killed with one hit that is no blow: logged as "lost skeleton".)
 lost=$(count "$DH" "\[PhazelessDungeon\] lost skeleton=")
 if [ "$hurt" -ge 2 ] && [ "$hurt" -eq $((cut + lost)) ]; then pass "dungeon host: the skeletons lost health $hurt time(s): $cut sword blow(s), $lost fall(s) out of the dungeon"; else fail "dungeon host: skeletons hurt $hurt time(s), sword blows on them $cut, lost $lost"; fi
-if [ "$all_hurt" -eq $((hurt + other)) ]; then pass "dungeon host: $other more loss(es) of a skeleton's health to kicks, walls, hazards and cards, each with its source"; else fail "dungeon host: skeletons hurt $all_hurt time(s), $hurt by weapons, $other by the rest"; fi
+if [ "$all_hurt" -eq $((hurt + other)) ]; then pass "dungeon host: $other more loss(es) of a skeleton's health to hazards and cards, each with its source"; else fail "dungeon host: skeletons hurt $all_hurt time(s), $hurt by weapons, $other by the rest"; fi
+# Since 19 December (protocol 15) the kick and what it throws hurt nobody: no loss of health with such a source.
+kicked=$(count "$DH" "\[PhazelessNet\] damaged net=[0-9]+ kind=[A-Za-z]+ .*source=(Kick|WallSlam|BodyHit|Crate|Burst)")
+kicks=$(count "$DH" "\[PhazelessDungeon\] kick by=")
+check "dungeon host: $kicks kick(s), none of them nor any slam hurt anybody" test "$kicked" -eq 0
 read pairs max where <<<"$(compare_traces "$DH" "$E")"
 # (Bodies are kicked into walls here: the sharpest stop there is. Seen: 0.044 m for one sample at a wall slam.)
 if [ "$pairs" -ge 100 ] && less_than "$max" "$THROWN_TOLERANCE"; then pass "client E vs dungeon host: $pairs (body, host time) pairs, max distance $max m (at $where)"; else fail "client E vs dungeon host: $pairs pairs, max distance $max m (at $where), tolerance $THROWN_TOLERANCE"; fi
