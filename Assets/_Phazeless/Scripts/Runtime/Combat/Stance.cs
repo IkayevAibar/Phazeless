@@ -25,7 +25,7 @@ namespace Phazeless.Combat
         /// <summary>Quick: times the speed of a swing, times its damage.</summary>
         public const float QuickSpeed = 1.25f, QuickDamage = 0.8f;
         /// <summary>Heavy: times the speed of the (heavy) swing, times what it takes from a guard and the poise behind it.</summary>
-        public const float HeavySpeed = 0.85f, HeavyGuardBreak = 1.5f;
+        public const float HeavySpeed = 0.85f, HeavyGuardBreak = 2f; // the stance's blow is slower and lands with about 0.73 of a heavy blow's impact: about 1.45 times the guard in the end (measured, 19 December)
         /// <summary>Storm: blows that land before the lightning comes down (the last of them calls it), times the blade's own damage.</summary>
         public const int StormCharges = 3;
         public const float StormDamage = 0.85f;

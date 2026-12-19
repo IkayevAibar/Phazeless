@@ -130,10 +130,12 @@ namespace Phazeless.Combat
         /// <summary>A blow of one's own landed (after the cards): the storm's charge, the executioner.</summary>
         void PathsOnOwnHit(in HitInfo hit, Health target)
         {
-            if (target == null || !MayHurt(_health, target)) return;
+            if (target == null) return;
+            // The killing blow first: MayHurt says no to the dead, and this one is for the dead (an enemy, not a friend).
+            if (Paths.Executioner && target.IsDead && target != _health && (_health == null || target.Faction != _health.Faction)) Execute(hit, target);
+            if (!MayHurt(_health, target)) return;
             if ((hit.Mark & HitMark.Crit) != 0) OnOwnCrit(target);
             if (Stance == Stance.Storm) Charge(target);
-            if (Paths.Executioner && target.IsDead) Execute(hit, target);
         }
 
         /// <summary>One more charge; a full charge comes down as a bolt on <paramref name="on"/> (or waits for the next blow that lands).</summary>

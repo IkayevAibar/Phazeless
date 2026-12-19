@@ -277,8 +277,8 @@ namespace Phazeless.Dungeon
                 Apply = (u, v) => u.Moves.Paths.Flourish = true },
             // ---------------------------------------------------------------- the brute
             new UpgradeSpec { Id = UpgradeId.StanceHeavy, Name = "Тяжёлая стойка", LogName = "stance-heavy", Path = UpgradePath.Brute, Tier = 1, Opens = Stance.Heavy,
-                Per = StanceTuning.HeavyGuardBreak - 1f, Max = 1, CommittedOnly = true,
-                Line = "стойка (Tab): каждый удар — тяжёлый, сверху, без двойного щелчка; защиту и равновесие за ней сбивает на {0} сильнее; удар на 15\u00A0% медленнее",
+                Per = StanceTuning.HeavyGuardBreak, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "стойка (Tab): каждый удар — тяжёлый, сверху, без двойного щелчка, на 15\u00A0% медленнее; по защите и равновесию за ней бьёт ×{0} (медленный удар слабее, так что выходит примерно в полтора раза)",
                 Apply = (u, v) => u.Moves.Paths.Stances |= PathPerks.Bit(Stance.Heavy) },
             new UpgradeSpec { Id = UpgradeId.Sweep, Name = "Размах", LogName = "sweep", Path = UpgradePath.Brute, Tier = 2, Needs = new[] { UpgradeId.StanceHeavy },
                 Per = 0.5f, Max = 1, CommittedOnly = true,
@@ -331,11 +331,11 @@ namespace Phazeless.Dungeon
                 Apply = (u, v) => u.Moves.Paths.Spark = true },
             new UpgradeSpec { Id = UpgradeId.Thunderclap, Name = "Раскат", LogName = "thunderclap", Path = UpgradePath.Duo, Tier = 2, Needs = new[] { UpgradeId.StanceHeavy, UpgradeId.StanceStorm },
                 Per = PathTuning.ThunderclapEvery, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "громила и гроза: тяжёлый удар, сбивший защиту, вызывает молнию на её хозяина (не чаще раза в 1,5 с)",
+                Line = "громила и гроза: тяжёлый удар, сбивший защиту, вызывает молнию на её хозяина (не чаще раза в {0} с)",
                 Apply = (u, v) => u.Moves.Paths.Thunderclap = true },
             new UpgradeSpec { Id = UpgradeId.BladeMaster, Name = "Мастер клинка", LogName = "blade-master", Path = UpgradePath.Duo, Tier = 2, Needs = new[] { UpgradeId.StanceQuick, UpgradeId.StanceHeavy },
-                Per = 0f, Percent = false, Max = 1, CommittedOnly = true,
-                Line = "дуэлянт и громила: стойка меняется мгновенно, и первый удар после смены — критический",
+                Per = PerkTuning.CritFactor, Percent = false, Max = 1, CommittedOnly = true,
+                Line = "дуэлянт и громила: стойка меняется мгновенно, и первый удар после смены — критический: урон ×{0}",
                 Apply = (u, v) => u.Moves.Paths.BladeMaster = true },
         };
 
@@ -540,6 +540,8 @@ namespace Phazeless.Dungeon
             DropSeen(bag, seenAll);
 
             // Without a stance yet, one card of the offer is a stance (the first step of a path).
+            // It is one of the offer's cards that change the fight, so the last card may still be gear or a number.
+            int stancesOffered = 0;
             if (c.Committed && !HasStance(c.Have) && cards.Count < RewardDefaults.CardsPerOffer)
             {
                 var stances = new List<(RewardCard Card, int Weight)>();
@@ -552,13 +554,14 @@ namespace Phazeless.Dungeon
                 {
                     var stance = Draw(stances, ref rng);
                     cards.Add(stance);
+                    stancesOffered++;
                     behaviour.RemoveAll(b => b.Card.Equals(stance));
                 }
             }
 
             // First the cards that change the fight, then one from everything (them included).
             int gear = 0;
-            int wantBehaviour = Mathf.Min(RewardDefaults.MinBehaviourCards, RewardDefaults.CardsPerOffer - cards.Count);
+            int wantBehaviour = Mathf.Min(RewardDefaults.MinBehaviourCards - stancesOffered, RewardDefaults.CardsPerOffer - cards.Count);
             int got = 0;
             while (got < wantBehaviour && behaviour.Count > 0)
             {

@@ -106,6 +106,7 @@ namespace Phazeless.Tests
                 var a = MakeCharacter("Striker " + pass, new Vector3(10f + pass * 10f, 0f, 0f), 0f, Faction.Players);
                 var g = MakeCharacter("Guard " + pass, new Vector3(10f + pass * 10f, 0f, 1.4f), 180f, Faction.Undead);
                 g.Health.MaxHealth = 100000f;
+                g.Arm.GuardWearFactor = 0.3f; // so that no heavy blow takes the whole guard (the drop stops at nothing, and the stance's share would not show)
                 if (pass == 1) InStance(a, Stance.Heavy, UpgradeId.StanceHeavy);
                 yield return Wait(0.5f);
                 float before = g.Arm.GuardStability;
@@ -254,13 +255,17 @@ namespace Phazeless.Tests
             var moves = InStance(p, Stance.Heavy, UpgradeId.StanceHeavy, UpgradeId.Smite, UpgradeId.Cleave);
             yield return Wait(0.5f);
             float cleft = 0f, poiseAtKill = 1f;
+            bool shook = false;
             next.Health.Damaged += (hit, d) => { if (hit.Source == HitSource.Cleave) cleft += d; };
             victim.Health.Damaged += (hit, d) => { if (victim.Health.IsDead) poiseAtKill = p.Health.Poise; };
             p.Feed.Source = Hunt(p, victim);
             double end = EndOf(12f);
             while (Time.timeAsDouble < end && !victim.Health.IsDead)
             {
-                if (p.Health.Poise > 0.6f) p.Health.TakePoise(0.3f); // shaken, so that being steadied shows
+                // Shaken a little once per swing, late in it (not below the poise a swing needs), so that being steadied shows.
+                float progress = p.Arm.Swing.Progress;
+                if (progress < 0.3f) shook = false;
+                else if (progress > 0.6f && !shook) { p.Health.TakePoise(0.15f); shook = true; }
                 yield return null;
             }
             yield return null;
