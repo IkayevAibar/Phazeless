@@ -130,6 +130,11 @@ namespace Phazeless.Tests
             Assert.AreEqual(PathScreen.NodeState.Shut, PathScreen.StateOf(Upgrades.Of(UpgradeId.Spark), have, false, true));
             Assert.AreEqual(2, PathScreen.StepsTaken(UpgradePath.Duelist, have));
             StringAssert.Contains("Грозовая стойка", Upgrades.NeedsText(Upgrades.Of(UpgradeId.Spark), have));
+            // A node says it in one short line; the panel under the tree says it in full.
+            Assert.AreEqual("нужна «Грозовая стойка»", PathScreen.ShortNeeds(Upgrades.Of(UpgradeId.Spark), have));
+            Assert.AreEqual("нужны обе стойки", PathScreen.ShortNeeds(Upgrades.Of(UpgradeId.Thunderclap), have));
+            Assert.AreEqual("нужен ещё шаг этого пути", PathScreen.ShortNeeds(Upgrades.Of(UpgradeId.Tempest), Having(UpgradeId.StanceStorm)));
+            Assert.AreEqual("", PathScreen.ShortNeeds(Upgrades.Of(UpgradeId.Flourish), have));
             yield return null; // drawn once (no exception in OnGUI)
             screen.Toggle();
             Assert.IsFalse(screen.Shown);

@@ -234,7 +234,9 @@ namespace Phazeless.Dungeon
 
         // (A no-break space: a card's line must not break between the number and its sign.)
         public string Number(float value) =>
-            Percent ? Mathf.RoundToInt(value * 100f).ToString(CultureInfo.InvariantCulture) + "\u00A0%" : Mathf.RoundToInt(value).ToString(CultureInfo.InvariantCulture);
+            Percent ? Mathf.RoundToInt(value * 100f).ToString(CultureInfo.InvariantCulture) + "\u00A0%"
+            : Mathf.Approximately(value, Mathf.Round(value)) ? Mathf.RoundToInt(value).ToString(CultureInfo.InvariantCulture)
+            : value.ToString("0.#", CultureInfo.InvariantCulture).Replace('.', ','); // 1,5 (Russian), not 2
 
         /// <summary>The card's line: what one more card gives.</summary>
         public string CardLine => string.Format(CultureInfo.InvariantCulture, Line, Number(Per));

@@ -82,12 +82,17 @@ namespace Phazeless.Dungeon
             _intent.Attack = false;
             yield return new WaitForSeconds(1.5f);
 
-            // 5. Tab: the heavy stance (the word under the bar, the blade's light).
-            _waitFor = PerkCueKind.StanceChanged;
-            _came = false;
-            _tab = true;
-            float until = Time.time + 2f;
-            while (!_came && Time.time < until) yield return null;
+            // 5. Tab round to the heavy stance (storm, normal, heavy): the word under the bar, the blade's light.
+            var arm = player.GetComponent<SwordArmController>();
+            for (int press = 0; press < 3 && arm.Stance != Stance.Heavy; press++)
+            {
+                _waitFor = PerkCueKind.StanceChanged;
+                _came = false;
+                _tab = true;
+                float until = Time.time + 2f;
+                while (!_came && Time.time < until) yield return null;
+                if (arm.Stance != Stance.Heavy) yield return new WaitForSeconds(0.6f); // the change holds blows (and the next change) back
+            }
             yield return new WaitForSeconds(0.08f);
             yield return Shot("5-stance-heavy");
             _intent.Attack = true;

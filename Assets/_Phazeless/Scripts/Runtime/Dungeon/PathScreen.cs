@@ -64,7 +64,7 @@ namespace Phazeless.Dungeon
         // ------------------------------------------------------------------ drawing
 
         const float CanvasHeight = 720f;
-        GUIStyle _title, _head, _node, _small, _hint;
+        GUIStyle _title, _head, _node, _small, _hint, _line;
         Texture2D _white;
 
         void Styles()
@@ -75,7 +75,8 @@ namespace Phazeless.Dungeon
             _title = new GUIStyle(label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.93f, 0.89f, 0.8f) } };
             _head = new GUIStyle(label) { fontSize = 19, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(0.08f, 0.07f, 0.07f) } };
             _node = new GUIStyle(label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperCenter, wordWrap = true };
-            _small = new GUIStyle(label) { fontSize = 12, alignment = TextAnchor.UpperCenter, wordWrap = true };
+            _small = new GUIStyle(label) { fontSize = 12, alignment = TextAnchor.UpperCenter, wordWrap = false, clipping = TextClipping.Clip };
+            _line = new GUIStyle(label) { fontSize = 15, alignment = TextAnchor.UpperLeft, wordWrap = true };
             _hint = new GUIStyle(label) { fontSize = 15, alignment = TextAnchor.MiddleCenter, wordWrap = true, normal = { textColor = new Color(0.75f, 0.73f, 0.68f) } };
         }
 
@@ -89,10 +90,11 @@ namespace Phazeless.Dungeon
 
         void OnGUI()
         {
+            GUI.depth = -550; // on every event, or IMGUI does not order it over the bars over heads
             if (!Shown || Rewards == null || Event.current.type != EventType.Repaint) return;
             Styles();
-            GUI.depth = -550;
             float scale = Screen.height / CanvasHeight;
+            _mouse = Event.current.mousePosition / scale;
             var oldMatrix = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             try { Draw(Screen.width / scale); }
@@ -100,19 +102,23 @@ namespace Phazeless.Dungeon
         }
 
         static readonly UpgradePath[] Columns = { UpgradePath.Duelist, UpgradePath.Brute, UpgradePath.Storm, UpgradePath.Blood };
+        const float NodeHeight = 46f, NodeGap = 6f;
+        Vector2 _mouse;
+        UpgradeSpec _pointed;
 
         void Draw(float width)
         {
             var have = Rewards.Mine.Have;
             bool coop = Rewards.Rules != null && Rewards.Rules.Coop;
             bool committed = CombatSettings.CurrentMode == CombatMode.Committed;
-            Fill(new Rect(0f, 0f, width, CanvasHeight), new Color(0f, 0f, 0f, 0.62f));
-            GUI.Label(new Rect(0f, 26f, width, 40f), "ПУТЬ БОЙЦА", _title);
+            _pointed = null;
+            Fill(new Rect(0f, 0f, width, CanvasHeight), new Color(0f, 0f, 0f, 0.72f));
+            GUI.Label(new Rect(0f, 22f, width, 40f), "ПУТЬ БОЙЦА", _title);
             var stance = StanceNow != null ? StanceNow() : Stance.Normal;
-            GUI.Label(new Rect(0f, 64f, width, 22f), "Сейчас: " + StanceTuning.Name(stance) + "    (Tab — сменить стойку;  " + Key + " — закрыть)", _hint);
+            GUI.Label(new Rect(0f, 60f, width, 22f), "Сейчас: " + StanceTuning.Name(stance) + "    (Tab — сменить стойку;  " + Key + " — закрыть;  наведите на карточку — что она делает)", _hint);
 
             float cw = 230f, gap = 18f, total = Columns.Length * cw + (Columns.Length - 1) * gap;
-            float x0 = Mathf.Round((width - total) / 2f), top = 100f;
+            float x0 = Mathf.Round((width - total) / 2f), top = 92f;
             for (int c = 0; c < Columns.Length; c++)
             {
                 var path = Columns[c];
@@ -120,53 +126,86 @@ namespace Phazeless.Dungeon
                 var head = new Rect(x, top, cw, 28f);
                 Fill(head, UpgradePaths.Colour(path));
                 GUI.Label(head, UpgradePaths.Title(path), _head);
-                float y = top + 36f;
-                if (path != UpgradePath.Blood)
-                {
-                    GUI.Label(new Rect(x, top + 28f, cw, 18f), UpgradePaths.Motto(path) + "  ·  " + StepsTaken(path, have) + " / " + Count(path), _hint);
-                }
-                else GUI.Label(new Rect(x, top + 28f, cw, 18f), UpgradePaths.Motto(path), _hint);
-                y += 20f;
+                string motto = UpgradePaths.Motto(path);
+                if (path != UpgradePath.Blood) motto += "  ·  " + StepsTaken(path, have) + " / " + Count(path);
+                GUI.Label(new Rect(x, top + 29f, cw, 18f), motto, _hint);
+                float y = top + 52f;
                 foreach (var u in InPath(path))
                 {
-                    float h = Node(new Rect(x, y, cw, 0f), u, have, coop, committed);
-                    y += h + 8f;
+                    Node(new Rect(x, y, cw, NodeHeight), u, have, coop, committed);
+                    y += NodeHeight + NodeGap;
                 }
             }
-            // The cards of two paths, in a row under the columns.
-            float dy = 520f;
-            GUI.Label(new Rect(0f, dy - 26f, width, 22f), "Связки двух путей (откроются, когда у вас обе стойки):", _hint);
+            // The cards of two paths, in a row under the columns (the longest column has five).
+            float dy = top + 52f + 5f * (NodeHeight + NodeGap) + 26f;
+            GUI.Label(new Rect(0f, dy - 24f, width, 22f), "Связки двух путей — откроются, когда у вас обе стойки:", _hint);
             var duos = new List<UpgradeSpec>(InPath(UpgradePath.Duo));
             float dw = 300f, dgap = 18f, dtotal = duos.Count * dw + (duos.Count - 1) * dgap, dx = Mathf.Round((width - dtotal) / 2f);
-            for (int i = 0; i < duos.Count; i++) Node(new Rect(dx + i * (dw + dgap), dy, dw, 0f), duos[i], have, coop, committed);
+            for (int i = 0; i < duos.Count; i++) Node(new Rect(dx + i * (dw + dgap), dy, dw, NodeHeight), duos[i], have, coop, committed);
+
+            // What the card under the mouse does, in full (with nothing pointed at: the stance one is in).
+            var shown = _pointed ?? StanceCard(stance);
+            if (shown != null)
+            {
+                var panel = new Rect(Mathf.Round((width - 760f) / 2f), dy + NodeHeight + 12f, 760f, 82f);
+                Fill(panel, new Color(0.1f, 0.09f, 0.09f, 0.95f));
+                Fill(new Rect(panel.x, panel.y, 4f, panel.height), UpgradePaths.Colour(shown.Path));
+                _node.normal.textColor = new Color(0.96f, 0.93f, 0.86f);
+                GUI.Label(new Rect(panel.x + 12f, panel.y + 6f, panel.width - 24f, 22f), shown.Name + "  —  " + UpgradePaths.Word(shown.Path) + RewardScreen.StepWord(shown), _node);
+                _line.normal.textColor = new Color(0.85f, 0.83f, 0.78f);
+                string needs = StateOf(shown, have, coop, committed) == NodeState.Shut ? Upgrades.NeedsText(shown, have) : "";
+                GUI.Label(new Rect(panel.x + 12f, panel.y + 30f, panel.width - 24f, panel.height - 34f), Capital(shown.CardLine) + (needs.Length > 0 ? "\n" + Capital(needs) : ""), _line);
+            }
         }
 
-        /// <summary>One step: its box, name, line and what opens it; returns its height.</summary>
-        float Node(Rect r, UpgradeSpec u, UpgradeSet have, bool coop, bool committed)
+        /// <summary>What a shut step needs, short enough for one line of a node (the panel says it in full).</summary>
+        public static string ShortNeeds(UpgradeSpec u, UpgradeSet have)
+        {
+            int missing = 0;
+            string first = null;
+            if (u.Needs != null)
+                foreach (var id in u.Needs)
+                    if (have == null || have.Count(id) == 0) { missing++; first ??= Upgrades.Of(id).Name; }
+            if (missing > 1) return "нужны обе стойки";
+            if (missing == 1) return "нужна «" + first + "»";
+            return Upgrades.NeedsText(u, have).Length > 0 ? "нужен ещё шаг этого пути" : "";
+        }
+
+        static UpgradeSpec StanceCard(Stance s)
+        {
+            foreach (var u in Upgrades.All) if (u.Opens == s && s != Stance.Normal) return u;
+            return null;
+        }
+
+        /// <summary>One step: its box, its name, and a short line (taken, open, or what it needs).</summary>
+        void Node(Rect r, UpgradeSpec u, UpgradeSet have, bool coop, bool committed)
         {
             var state = StateOf(u, have, coop, committed);
             int n = have != null ? have.Count(u.Id) : 0;
             string name = u.Name + (u.Max > 1 ? $"  {n}/{u.Max}" : "");
-            string line = Capital(u.CardLine);
-            string needs = state == NodeState.Shut ? Upgrades.NeedsText(u, have) : "";
-            if (state == NodeState.Shut && needs.Length == 0 && !Upgrades.Fits(u, committed, coop)) needs = "не в этом режиме боя";
-            float h = 30f + _small.CalcHeight(new GUIContent(line), r.width - 16f) + (needs.Length > 0 ? _small.CalcHeight(new GUIContent(needs), r.width - 16f) + 4f : 0f) + 8f;
-            r.height = h;
+            string step = RewardScreen.StepWord(u).Replace(" · ", "");
+            string line = state == NodeState.Taken ? "взято" : state == NodeState.Open ? "можно взять у алтаря" : ShortNeeds(u, have);
+            if (state == NodeState.Shut && line.Length == 0) line = !Upgrades.Fits(u, committed, coop) ? "не в этом режиме боя" : "закрыто";
+            if (step.Length > 0) line = step + "  ·  " + line;
+            bool pointed = r.Contains(_mouse);
+            if (pointed) _pointed = u;
             var colour = UpgradePaths.Colour(u.Path);
             Fill(r, state == NodeState.Taken ? new Color(colour.r * 0.45f, colour.g * 0.45f, colour.b * 0.45f, 0.97f)
-                  : state == NodeState.Open ? new Color(0.14f, 0.13f, 0.13f, 0.95f) : new Color(0.08f, 0.08f, 0.08f, 0.9f));
+                  : state == NodeState.Open ? new Color(0.16f, 0.15f, 0.15f, 0.95f) : new Color(0.07f, 0.07f, 0.07f, 0.92f));
             if (state == NodeState.Taken) Fill(new Rect(r.x, r.y, 4f, r.height), colour);
-            _node.normal.textColor = state == NodeState.Shut ? new Color(0.45f, 0.45f, 0.45f) : new Color(0.96f, 0.93f, 0.86f);
-            _small.normal.textColor = state == NodeState.Shut ? new Color(0.42f, 0.42f, 0.42f) : new Color(0.82f, 0.8f, 0.76f);
-            GUI.Label(new Rect(r.x + 8f, r.y + 5f, r.width - 16f, 22f), name, _node);
-            float lh = _small.CalcHeight(new GUIContent(line), r.width - 16f);
-            GUI.Label(new Rect(r.x + 8f, r.y + 28f, r.width - 16f, lh), line, _small);
-            if (needs.Length > 0)
-            {
-                _small.normal.textColor = new Color(0.75f, 0.55f, 0.35f);
-                GUI.Label(new Rect(r.x + 8f, r.y + 32f + lh, r.width - 16f, h - lh - 34f), needs, _small);
-            }
-            return h;
+            if (pointed) Frame(r, new Color(0.95f, 0.9f, 0.75f));
+            _node.normal.textColor = state == NodeState.Shut ? new Color(0.5f, 0.5f, 0.5f) : new Color(0.96f, 0.93f, 0.86f);
+            _small.normal.textColor = state == NodeState.Shut ? new Color(0.78f, 0.58f, 0.38f) : state == NodeState.Taken ? new Color(0.9f, 0.88f, 0.8f) : new Color(0.7f, 0.85f, 0.7f);
+            GUI.Label(new Rect(r.x + 8f, r.y + 4f, r.width - 16f, 22f), name, _node);
+            GUI.Label(new Rect(r.x + 6f, r.y + 26f, r.width - 12f, 18f), line, _small);
+        }
+
+        void Frame(Rect r, Color c)
+        {
+            Fill(new Rect(r.x, r.y, r.width, 1f), c);
+            Fill(new Rect(r.x, r.yMax - 1f, r.width, 1f), c);
+            Fill(new Rect(r.x, r.y, 1f, r.height), c);
+            Fill(new Rect(r.xMax - 1f, r.y, 1f, r.height), c);
         }
 
         static int Count(UpgradePath path)
